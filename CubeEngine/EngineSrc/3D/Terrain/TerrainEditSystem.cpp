@@ -332,11 +332,11 @@ TerrainEditResult TerrainEditSystem::applyInternal(const TerrainEditOperation& o
 			}
 		}
 	}
-	finishEdit(result);
+	finishEdit(result, operation.mode != TerrainEditMode::PaintMaterial);
 	return result;
 }
 
-void TerrainEditSystem::finishEdit(TerrainEditResult& result)
+void TerrainEditSystem::finishEdit(TerrainEditResult& result, bool densityChanged)
 {
 	if (!result.changed)
 	{
@@ -348,7 +348,7 @@ void TerrainEditSystem::finishEdit(TerrainEditResult& result)
 		result.dirtiedNodeCount = m_octree->markDirtyInBounds(result.affectedBounds);
 		if (m_cache)
 		{
-			m_cache->invalidateInBounds(result.affectedBounds, m_octree->config());
+			m_cache->invalidateInBounds(result.affectedBounds, m_octree->config(), densityChanged);
 		}
 	}
 }
@@ -375,6 +375,7 @@ bool TerrainEditSystem::surfaceHeightNear(vec3 position, float reach, float& hei
 TerrainEditResult TerrainEditSystem::applySurfaceBrush(const TerrainSurfaceBrush& brush)
 {
 	TerrainEditResult result;
+	bool densityChanged = false;
 	if (!m_map || brush.radius <= 0 || (brush.tool != TerrainSurfaceTool::Paint && brush.strength <= 0))
 	{
 		return result;
@@ -470,6 +471,7 @@ TerrainEditResult TerrainEditSystem::applySurfaceBrush(const TerrainSurfaceBrush
 			{
 				const float density = std::clamp(kIsoLevel + (y - next) * 127.f, 0.f, 255.f);
 				bool changed = m_map->writeVoxelDensity(x, y, z, static_cast<unsigned char>(std::round(density)));
+				densityChanged |= changed;
 				if (paint >= 0 && std::abs(y - next) <= 1.5f)
 				{
 					changed |= m_map->writeVoxelMaterial(x, y, z, paint);
@@ -481,7 +483,7 @@ TerrainEditResult TerrainEditSystem::applySurfaceBrush(const TerrainSurfaceBrush
 			}
 		}
 	}
-	finishEdit(result);
+	finishEdit(result, densityChanged);
 	return result;
 }
 

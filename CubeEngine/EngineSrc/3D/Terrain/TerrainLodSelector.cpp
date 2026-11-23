@@ -53,6 +53,7 @@ int TerrainLodSelector::updateCompatibleRenderSet(TerrainOctree& octree, Terrain
 		return 0;
 	}
 
+	cache.beginStitchPlan();
 	int refinedCount = 0;
 	bool refined = true;
 	while (refined)
@@ -67,16 +68,8 @@ int TerrainLodSelector::updateCompatibleRenderSet(TerrainOctree& octree, Terrain
 				{
 					continue;
 				}
-				TerrainMeshCacheEntry& entry = cache.ensure(node->key());
-				entry.lastTouchedTimeSeconds = currentTimeSeconds;
-				auto found = entry.stitchCompatibility.find(neighbor.key);
-				if (found == entry.stitchCompatibility.end())
-				{
-					const TerrainMeshRequest request = makeTerrainMeshRequest(*node, octree.config(), 0);
-					found = entry.stitchCompatibility.emplace(neighbor.key,
-						sampler.canStitchNeighbor(map, request, neighbor)).first;
-				}
-				if (!found->second && octree.refineRenderNode(neighbor.key, context))
+				if (!cache.canStitch(*node, neighbor, octree.config(), sampler, map, currentTimeSeconds)
+					&& octree.refineRenderNode(neighbor.key, context))
 				{
 					++refinedCount;
 					refined = true;

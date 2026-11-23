@@ -81,7 +81,7 @@ public:
 	int currentRevision() const;
 
 private:
-	void finishEdit(TerrainEditResult& result);
+	void finishEdit(TerrainEditResult& result, bool densityChanged);
 	TerrainEditResult applyInternal(const TerrainEditOperation& operation);
 
 	GameMap* m_map = nullptr;

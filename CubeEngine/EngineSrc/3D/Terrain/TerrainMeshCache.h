@@ -10,6 +10,16 @@
 
 namespace tzw {
 
+class GameMap;
+class TerrainOctree;
+class TerrainSampler;
+
+struct TerrainStitchCompatibility
+{
+	bool compatible = false;
+	uint64_t plan = 0;
+};
+
 struct TerrainMeshCacheEntry
 {
 	TerrainMeshState state = TerrainMeshState::Empty;
@@ -20,7 +30,7 @@ struct TerrainMeshCacheEntry
 	float lastTouchedTimeSeconds = -1.0f;
 	int revision = 0;
 	int meshRevision = 0;
-	std::unordered_map<TerrainNodeKey, bool> stitchCompatibility;
+	std::unordered_map<TerrainNodeKey, TerrainStitchCompatibility> stitchCompatibility;
 };
 
 class TerrainMeshCache
@@ -39,10 +49,17 @@ public:
 	bool storeReady(const TerrainMeshRequest& request, std::unique_ptr<Mesh> mesh);
 	bool storePending(const TerrainMeshRequest& request, std::unique_ptr<Mesh> mesh);
 	bool commitReadyMeshes(const TerrainRenderSet& renderSet);
+	void publishReadyMeshes(const TerrainRenderSet& target, const std::vector<TerrainMeshSeamSet>& seams,
+		TerrainRenderSet& active);
 	void releaseRetiredMeshes();
 	bool markFailed(const TerrainMeshRequest& request);
 	void invalidate(const TerrainNodeKey& key);
-	void invalidateInBounds(const TerrainEditBounds& bounds, const TerrainOctreeConfig& config);
+	void invalidateInBounds(const TerrainEditBounds& bounds, const TerrainOctreeConfig& config, bool densityChanged = true);
+	void beginStitchPlan();
+	bool canStitch(const TerrainOctreeNode& fine, const TerrainMeshNeighbor& coarse, const TerrainOctreeConfig& config,
+		const TerrainSampler& sampler, GameMap* map, float currentTimeSeconds);
+	bool stitchRequirementsChanged(const TerrainOctree& octree, const TerrainSampler& sampler,
+		GameMap* map, float currentTimeSeconds);
 	void touchRenderSet(const TerrainRenderSet& renderSet, float currentTimeSeconds);
 	int finishReadyMeshesForRender(const TerrainRenderSet& renderSet);
 	void evictUnused(const TerrainRenderSet& renderSet, const TerrainOctreeConfig& config,
@@ -50,12 +67,18 @@ public:
 		float unloadDistance, float keepAliveSeconds);
 	void clear();
 	size_t size() const;
-	uint64_t invalidationVersion() const { return m_invalidationVersion; }
 
 private:
 	std::unordered_map<TerrainNodeKey, TerrainMeshCacheEntry> m_entries;
 	std::vector<std::unique_ptr<Mesh>> m_retiredMeshes;
-	uint64_t m_invalidationVersion = 0;
+	struct InvalidatedStitch
+	{
+		TerrainNodeKey fine;
+		TerrainNodeKey coarse;
+		bool wasCompatible;
+	};
+	std::vector<InvalidatedStitch> m_invalidatedStitches;
+	uint64_t m_stitchPlan = 0;
 };
 
 } // namespace tzw

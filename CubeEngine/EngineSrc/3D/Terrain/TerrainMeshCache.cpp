@@ -1,9 +1,44 @@
 #include "TerrainMeshCache.h"
 #include "GameMapConfig.h"
+#include "TerrainOctree.h"
+#include "TerrainSampler.h"
 
 #include <algorithm>
 
 namespace tzw {
+
+namespace
+{
+bool hasReadyRevision(const TerrainMeshCacheEntry* entry)
+{
+	return entry && entry->state == TerrainMeshState::Ready && entry->request.revision == entry->revision
+		&& ((entry->pendingMesh && entry->pendingRevision == entry->revision)
+			|| (entry->mesh && entry->meshRevision == entry->revision));
+}
+
+TerrainOctreeNode* findCoveringNode(const TerrainRenderSet& cut, TerrainOctreeNode* node)
+{
+	for (; node; node = node->parent())
+	{
+		if (cut.contains(node->key()))
+		{
+			return node;
+		}
+	}
+	return nullptr;
+}
+
+bool touchesCoarseSamples(const TerrainEditBounds& edit, const TerrainRegion& coarse)
+{
+	// canStitchNeighbor reads fine and coarse corners inside the coarse owner,
+	// including its positive endpoint. The caller already clipped to the fine halo.
+	const TerrainInt3 low = coarse.voxelMin;
+	const TerrainInt3 high = coarse.cellMaxExclusive();
+	return edit.voxelMin.x <= high.x && edit.voxelMaxExclusive.x > low.x
+		&& edit.voxelMin.y <= high.y && edit.voxelMaxExclusive.y > low.y
+		&& edit.voxelMin.z <= high.z && edit.voxelMaxExclusive.z > low.z;
+}
+}
 
 TerrainMeshCacheEntry* TerrainMeshCache::find(const TerrainNodeKey& key)
 {
@@ -39,8 +74,7 @@ bool TerrainMeshCache::hasFreshReadyMesh(const TerrainNodeKey& key,
 	const TerrainMeshSeamSet& seams) const
 {
 	const TerrainMeshCacheEntry* entry = find(key);
-	return entry && entry->state == TerrainMeshState::Ready
-		&& entry->request.seams == seams;
+	return hasReadyRevision(entry) && entry->request.seams == seams;
 }
 
 bool TerrainMeshCache::hasMatchingRequest(const TerrainNodeKey& key,
@@ -97,10 +131,7 @@ bool TerrainMeshCache::commitReadyMeshes(const TerrainRenderSet& renderSet)
 	for (TerrainOctreeNode* node : renderSet.nodes())
 	{
 		const TerrainMeshCacheEntry* entry = find(node->key());
-		if (!entry || entry->state != TerrainMeshState::Ready
-			|| entry->request.revision != entry->revision
-			|| !((entry->pendingMesh && entry->pendingRevision == entry->revision)
-				|| (entry->mesh && entry->meshRevision == entry->revision)))
+		if (!hasReadyRevision(entry))
 		{
 			return false;
 		}
@@ -124,6 +155,64 @@ bool TerrainMeshCache::commitReadyMeshes(const TerrainRenderSet& renderSet)
 	return true;
 }
 
+void TerrainMeshCache::publishReadyMeshes(const TerrainRenderSet& target,
+	const std::vector<TerrainMeshSeamSet>& seams, TerrainRenderSet& active)
+{
+	std::unordered_set<TerrainOctreeNode*> waitingTargets;
+	std::unordered_set<TerrainOctreeNode*> heldAncestors;
+	for (size_t i = 0; i < target.size(); ++i)
+	{
+		TerrainOctreeNode* node = target.nodes()[i];
+		if (node->isDirty() || !hasFreshReadyMesh(node->key(), seams[i]))
+		{
+			waitingTargets.insert(node);
+			if (auto* cover = findCoveringNode(active, node))
+			{
+				heldAncestors.insert(cover);
+			}
+		}
+	}
+
+	TerrainRenderSet publish;
+	for (TerrainOctreeNode* node : target.nodes())
+	{
+		if (waitingTargets.count(node) || heldAncestors.count(findCoveringNode(active, node)))
+		{
+			continue;
+		}
+		if (!active.contains(node->key()) || find(node->key())->pendingMesh)
+		{
+			publish.addNode(node);
+		}
+	}
+	std::vector<TerrainNodeKey> remove;
+	for (TerrainOctreeNode* node : active.nodes())
+	{
+		// A waiting fine leaf holds its displayed ancestor. A waiting coarse
+		// leaf holds all displayed descendants, even across multiple levels.
+		if (!target.contains(node->key()) && !heldAncestors.count(node)
+			&& !waitingTargets.count(findCoveringNode(target, node)))
+		{
+			remove.push_back(node->key());
+		}
+	}
+	if (!commitReadyMeshes(publish))
+	{
+		return;
+	}
+	for (const TerrainNodeKey& key : remove)
+	{
+		active.removeNode(key);
+	}
+	for (TerrainOctreeNode* node : publish.nodes())
+	{
+		if (!active.contains(node->key()))
+		{
+			active.addNode(node);
+		}
+	}
+}
+
 void TerrainMeshCache::releaseRetiredMeshes()
 {
 	m_retiredMeshes.clear();
@@ -144,19 +233,24 @@ bool TerrainMeshCache::markFailed(const TerrainMeshRequest& request)
 
 void TerrainMeshCache::invalidate(const TerrainNodeKey& key)
 {
-	++m_invalidationVersion;
 	TerrainMeshCacheEntry& entry = ensure(key);
 	entry.state = TerrainMeshState::Empty;
 	entry.pendingMesh.reset();
 	entry.pendingRevision = 0;
+	for (const auto& [coarse, check] : entry.stitchCompatibility)
+	{
+		if (check.plan == m_stitchPlan)
+		{
+			m_invalidatedStitches.push_back({key, coarse, check.compatible});
+		}
+	}
 	entry.stitchCompatibility.clear();
 	++entry.revision;
 	entry.request.revision = entry.revision;
 }
 
-void TerrainMeshCache::invalidateInBounds(const TerrainEditBounds& bounds, const TerrainOctreeConfig& config)
+void TerrainMeshCache::invalidateInBounds(const TerrainEditBounds& bounds, const TerrainOctreeConfig& config, bool densityChanged)
 {
-	++m_invalidationVersion;
 	if (!config.isValid())
 	{
 		return;
@@ -194,10 +288,66 @@ void TerrainMeshCache::invalidateInBounds(const TerrainEditBounds& bounds, const
 		entry.state = TerrainMeshState::Empty;
 		entry.pendingMesh.reset();
 		entry.pendingRevision = 0;
-		entry.stitchCompatibility.clear();
+		if (densityChanged)
+		{
+			for (auto it = entry.stitchCompatibility.begin(); it != entry.stitchCompatibility.end();)
+			{
+				if (!touchesCoarseSamples(bounds, config.regionForKey(it->first)))
+				{
+					++it;
+					continue;
+				}
+				if (it->second.plan == m_stitchPlan)
+				{
+					m_invalidatedStitches.push_back({key, it->first, it->second.compatible});
+				}
+				it = entry.stitchCompatibility.erase(it);
+			}
+		}
 		++entry.revision;
 		entry.request.revision = entry.revision;
 	}
+}
+
+void TerrainMeshCache::beginStitchPlan()
+{
+	++m_stitchPlan;
+	m_invalidatedStitches.clear();
+}
+
+bool TerrainMeshCache::canStitch(const TerrainOctreeNode& fine, const TerrainMeshNeighbor& coarse,
+	const TerrainOctreeConfig& config, const TerrainSampler& sampler, GameMap* map, float currentTimeSeconds)
+{
+	TerrainMeshCacheEntry& entry = ensure(fine.key());
+	entry.lastTouchedTimeSeconds = currentTimeSeconds;
+	auto [it, inserted] = entry.stitchCompatibility.try_emplace(coarse.key);
+	if (inserted)
+	{
+		it->second.compatible = sampler.canStitchNeighbor(map, makeTerrainMeshRequest(fine, config, 0), coarse);
+	}
+	it->second.plan = m_stitchPlan;
+	return it->second.compatible;
+}
+
+bool TerrainMeshCache::stitchRequirementsChanged(const TerrainOctree& octree, const TerrainSampler& sampler,
+	GameMap* map, float currentTimeSeconds)
+{
+	// Track rejected pairs as well: removing a feature can make a previously
+	// forced subdivision unnecessary. Unrelated edits do not reach this path.
+	bool changed = false;
+	for (const InvalidatedStitch& check : m_invalidatedStitches)
+	{
+		const TerrainOctreeNode* fine = octree.findNode(check.fine);
+		const TerrainRegion region = octree.config().regionForKey(check.coarse);
+		const TerrainMeshNeighbor coarse{check.coarse, region, region.sampleStride(octree.config().meshCellCount)};
+		if (!fine || canStitch(*fine, coarse, octree.config(), sampler, map, currentTimeSeconds) != check.wasCompatible)
+		{
+			changed = true;
+			break;
+		}
+	}
+	m_invalidatedStitches.clear();
+	return changed;
 }
 
 void TerrainMeshCache::touchRenderSet(const TerrainRenderSet& renderSet, float currentTimeSeconds)
@@ -275,7 +425,7 @@ void TerrainMeshCache::evictUnused(const TerrainRenderSet& renderSet, const Terr
 
 void TerrainMeshCache::clear()
 {
-	++m_invalidationVersion;
+	beginStitchPlan();
 	m_entries.clear();
 	m_retiredMeshes.clear();
 }

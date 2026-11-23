@@ -54,12 +54,10 @@ public:
 
 private:
 	void resetStreaming();
-	void updateTarget(const TerrainLodContext& context);
+	bool updateTarget(const TerrainLodContext& context);
 
-	static constexpr float initialSplitScale = 1.0f;
-	float m_streamingSplitScale = initialSplitScale;
+	bool m_hasTarget = false;
 	TerrainLodContext m_plannedLod;
-	uint64_t m_plannedEditVersion = 0;
 	std::vector<TerrainMeshSeamSet> m_targetSeams;
 	std::unique_ptr<TerrainOctree> m_octree;
 	std::unique_ptr<TerrainMeshCache> m_meshCache;

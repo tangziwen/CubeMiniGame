@@ -26,7 +26,7 @@ struct TerrainMeshBuildCandidate
 {
 	TerrainOctreeNode* node = nullptr;
 	const TerrainMeshSeamSet* seams = nullptr;
-	float distanceSq = 0.0f;
+	float distance = 0.0f;
 	int sampleLodPower = 0;
 };
 
@@ -69,18 +69,18 @@ void TerrainRuntime::resetStreaming()
 {
 	m_activeRenderSet.clear();
 	m_targetSeams.clear();
-	m_streamingSplitScale = initialSplitScale;
+	m_hasTarget = false;
 }
 
-void TerrainRuntime::updateTarget(const TerrainLodContext& context)
+bool TerrainRuntime::updateTarget(const TerrainLodContext& context)
 {
 	const vec3& p = m_plannedLod.viewerPosition;
-	if (!m_targetSeams.empty() && m_plannedEditVersion == m_meshCache->invalidationVersion()
+	if (m_hasTarget
 		&& p.x == context.viewerPosition.x && p.y == context.viewerPosition.y && p.z == context.viewerPosition.z
 		&& m_plannedLod.maxViewDistance == context.maxViewDistance
-		&& m_plannedLod.splitDistanceScale == context.splitDistanceScale)
+		&& !m_meshCache->stitchRequirementsChanged(*m_octree, *m_sampler, GameMap::shared(), m_runtimeSeconds))
 	{
-		return;
+		return false;
 	}
 	m_octree->update(context);
 	m_octree->lodSelector().updateCompatibleRenderSet(
@@ -93,8 +93,9 @@ void TerrainRuntime::updateTarget(const TerrainLodContext& context)
 	{
 		m_targetSeams.push_back(makeTerrainMeshSeams(*m_octree, target, *node));
 	}
-	m_plannedEditVersion = m_meshCache->invalidationVersion();
 	m_plannedLod = context;
+	m_hasTarget = true;
+	return true;
 }
 
 void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float deltaSeconds)
@@ -118,12 +119,8 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 	TerrainLodContext lodContext;
 	lodContext.viewerPosition = lodViewerPosition;
 	lodContext.maxViewDistance = m_viewDistance;
-	const float finalSplitScale = lodContext.splitDistanceScale;
-	lodContext.splitDistanceScale = std::min(m_streamingSplitScale, finalSplitScale);
-	updateTarget(lodContext);
-
+	const bool targetChanged = updateTarget(lodContext);
 	const TerrainRenderSet& renderSet = m_octree->renderSet();
-	const bool initialCoverage = m_streamingSplitScale == initialSplitScale;
 	const bool firstBatch = m_activeRenderSet.empty();
 
 	// 2. Touch current render set in mesh cache
@@ -132,18 +129,12 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 
 	// 3. Collect and sort mesh generation candidates before spending the per-frame build budget.
 	std::vector<TerrainMeshBuildCandidate> buildCandidates;
-	size_t matchingActiveNodes = 0;
 	for (size_t i = 0; i < renderSet.size(); ++i)
 	{
 		TerrainOctreeNode* node = renderSet.nodes()[i];
 		const TerrainMeshSeamSet& seams = m_targetSeams[i];
-		const TerrainMeshCacheEntry* entry = m_meshCache->find(node->key());
-		if (!node->isDirty() && entry && entry->state == TerrainMeshState::Ready && entry->request.seams == seams)
+		if (!node->isDirty() && m_meshCache->hasFreshReadyMesh(node->key(), seams))
 		{
-			if (initialCoverage && m_activeRenderSet.contains(node->key()) && entry->meshRevision == entry->revision)
-			{
-				++matchingActiveNodes;
-			}
 			continue;
 		}
 
@@ -151,17 +142,22 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 		TerrainMeshBuildCandidate candidate;
 		candidate.node = node;
 		candidate.seams = &seams;
-		candidate.distanceSq = bounds.distanceSquaredToPoint(lodViewerPosition);
+		const vec3 low = bounds.min() - lodViewerPosition;
+		const vec3 high = lodViewerPosition - bounds.max();
+		candidate.distance = std::max({0.0f, low.x, high.x})
+			+ std::max({0.0f, low.y, high.y}) + std::max({0.0f, low.z, high.z});
 		candidate.sampleLodPower = node->region().sampleLodPower(m_octree->config().meshCellCount);
 		buildCandidates.push_back(candidate);
 	}
 
-	std::sort(buildCandidates.begin(), buildCandidates.end(),
+	constexpr size_t maxBatch = 8;
+	const auto batchEnd = buildCandidates.begin() + std::min(maxBatch, buildCandidates.size());
+	std::partial_sort(buildCandidates.begin(), batchEnd, buildCandidates.end(),
 		[](const TerrainMeshBuildCandidate& left, const TerrainMeshBuildCandidate& right)
 	{
-		if (left.distanceSq != right.distanceSq)
+		if (left.distance != right.distance)
 		{
-			return left.distanceSq < right.distanceSq;
+			return left.distance < right.distance;
 		}
 		if (left.sampleLodPower != right.sampleLodPower)
 		{
@@ -170,22 +166,19 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 		return left.node->key() < right.node->key();
 	});
 
-	// The initial cut can grow into uncovered space if every visible mesh still
-	// belongs to this target with exactly the same face, edge and corner neighbors.
-	const bool canExtendCoverage = initialCoverage && matchingActiveNodes == m_activeRenderSet.size();
-	TerrainRenderSet additions;
+	bool meshReady = false;
 	// Empty nodes are cheap. Use spare time to drain them without making a
 	// frame wait for eight expensive surface meshes after the first batch.
 	const auto buildDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
 	size_t syncMeshBuildsThisFrame = 0;
-	for (const TerrainMeshBuildCandidate& candidate : buildCandidates)
+	for (auto it = buildCandidates.begin(); it != batchEnd; ++it)
 	{
-		if (syncMeshBuildsThisFrame >= 8 || (!firstBatch && syncMeshBuildsThisFrame >= 2
-			&& std::chrono::steady_clock::now() >= buildDeadline))
+		if (!firstBatch && syncMeshBuildsThisFrame >= 2 && std::chrono::steady_clock::now() >= buildDeadline)
 		{
 			break;
 		}
 
+		const auto& candidate = *it;
 		TerrainMeshRequest request = m_meshCache->makeRequest(
 			*candidate.node, m_octree->config(), *candidate.seams);
 		m_meshCache->markRequested(request);
@@ -195,12 +188,10 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 		if (m_sampler->sample(request, sampleBuffer))
 		{
 			TerrainMeshBuildResult result = m_mesher->build(request, sampleBuffer);
-			if (result.state == TerrainMeshState::Ready)
+			if (result.state == TerrainMeshState::Ready && m_meshCache->storePending(request, std::move(result.mesh)))
 			{
-				if (m_meshCache->storePending(request, std::move(result.mesh)) && canExtendCoverage)
-				{
-					additions.addNode(candidate.node);
-				}
+				candidate.node->setDirty(false);
+				meshReady = true;
 			}
 			else
 			{
@@ -212,26 +203,12 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 			m_meshCache->markFailed(request);
 		}
 
-		candidate.node->setDirty(false);
 		++syncMeshBuildsThisFrame;
 	}
 
-	if (syncMeshBuildsThisFrame == buildCandidates.size() && m_meshCache->commitReadyMeshes(renderSet))
+	if (meshReady || targetChanged)
 	{
-		m_activeRenderSet = renderSet;
-		if (!renderSet.empty())
-		{
-			// Keep the last complete cut visible until the next ring and all
-			// neighbors whose seam topology changes can be published together.
-			m_streamingSplitScale = std::min(finalSplitScale, m_streamingSplitScale + 0.5f);
-		}
-	}
-	else if (!additions.empty() && m_meshCache->commitReadyMeshes(additions))
-	{
-		for (TerrainOctreeNode* node : additions.nodes())
-		{
-			m_activeRenderSet.addNode(node);
-		}
+		m_meshCache->publishReadyMeshes(renderSet, m_targetSeams, m_activeRenderSet);
 	}
 
 	// 4. Finish ready meshes on the render thread before drawables can submit commands.
@@ -251,7 +228,7 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 	}
 
 	// 7. Evict unused cache entries
-	m_meshCache->evictUnused(m_activeRenderSet, m_octree->config(), viewerPosition, m_runtimeSeconds,
+	m_meshCache->evictUnused(m_activeRenderSet, m_octree->config(), lodViewerPosition, m_runtimeSeconds,
 		m_viewDistance + m_cacheUnloadMargin, m_cacheKeepAliveSeconds);
 }
 

@@ -305,32 +305,50 @@ void testEditRechecksCompatibility(MapFixture& mapFixture)
         fixture.octree.markDirtyInBounds(edit);
         fixture.cache.invalidateInBounds(edit, fixture.octree.config());
     };
+    auto changed = [&] { return fixture.cache.stitchRequirementsChanged(fixture.octree,
+        fixture.sampler, mapFixture.map, 0.f); };
+    auto cachedPair = [&] {
+        return fixture.cache.find(fixture.fineKey)->stitchCompatibility.count(fixture.coarseKey) != 0;
+    };
+    TerrainEditBounds interior{TerrainInt3(39,39,39), TerrainInt3(40,40,40)};
+    fixture.cache.invalidateInBounds(interior, fixture.octree.config());
+    expect(cachedPair() && !changed(), "An interior edit preserves the cached boundary check");
+    fixture.cache.invalidateInBounds(edit, fixture.octree.config(), false);
+    expect(cachedPair() && !changed(), "Painting a seam preserves its cached density classification");
+    fixture.cache.invalidateInBounds(edit, fixture.octree.config());
+    expect(!changed(), "An unchanged boundary classification keeps the target LOD");
     write(0);
+    expect(changed(), "A newly incompatible boundary changes the target");
     expect(update() > 0, "An edit must invalidate the cached compatible classification");
     write(255);
+    expect(changed(), "A repaired boundary releases its forced refinement");
     fixture.resetCut();
     expect(update() == 0, "Removing an edit must allow the original coarse LOD again");
 }
 
 void testEditFootprint()
 {
-    const auto config = TerrainOctreeConfig::fromVoxelDomain(512, 512, 512, 16, 1, vec3(0, 0, 0));
+    const auto config = TerrainOctreeConfig::fromVoxelDomain(1024, 1024, 1024, 16, 1, vec3(0, 0, 0));
     for (int power = 0; power < 4; ++power)
     {
         TerrainOctree octree(config);
         TerrainMeshCache cache;
-        const TerrainNodeKey key(5 - power, 2, 2, 2);
-        TerrainOctreeNode* node = octree.ensureNode(key);
         const int stride = 1 << power;
-        const int origin = 32 * stride;
-        const int end = 48 * stride;
         for (int axis = 0; axis < 3; ++axis)
         {
             for (int side : { -1, 1 })
             {
+                int f[3] = {2,2,2}, c[3] = {1,1,1};
+                f[axis] = side < 0 ? 2 : 3;
+                c[axis] = side < 0 ? 0 : 2;
+                const TerrainNodeKey key(config.maxDepth - power, f[0], f[1], f[2]);
+                const TerrainNodeKey neighbor(key.level - 1, c[0], c[1], c[2]);
+                auto* node = octree.ensureNode(key);
+                const int origin = f[axis] * 16 * stride;
+                const int end = origin + 16 * stride;
                 for (int outside = 0; outside <= 1; ++outside)
                 {
-                    int p[3] = { origin + 4 * stride, origin + 4 * stride, origin + 4 * stride };
+                    int p[3] = {36 * stride, 36 * stride, 36 * stride};
                     p[axis] = side < 0 ? origin - 2 * stride - outside : end + 2 * stride + outside;
                     TerrainEditBounds edit;
                     edit.voxelMin = TerrainInt3(p[0], p[1], p[2]);
@@ -339,12 +357,12 @@ void testEditFootprint()
                     {
                         auto& entry = cache.ensure(key);
                         entry.state = state;
-                        entry.stitchCompatibility[key.parent()] = false;
+                        entry.stitchCompatibility[neighbor] = {};
                         node->setDirty(false);
                         octree.markDirtyInBounds(edit);
                         cache.invalidateInBounds(edit, config);
                         expect(node->isDirty() == (outside == 0), "Dirty footprint must include coarse endpoints only");
-                        expect(entry.stitchCompatibility.empty() == (outside == 0), "Edits must invalidate seam checks, even without a cached mesh");
+                        expect((entry.stitchCompatibility.count(neighbor) == 0) == (outside == 0), "Edits must invalidate seam checks, even without a cached mesh");
                         if (!outside)
                         {
                             expect(entry.state == TerrainMeshState::Empty, "Coarse-corner edits must invalidate mesh data");
@@ -680,6 +698,85 @@ void testAtomicMeshCommit()
     expect(cache.find(target.nodes()[0]->key())->pendingMesh == nullptr, "Editing must discard pending results");
 }
 
+void testLocalHandoffs()
+{
+    const auto config = TerrainOctreeConfig::fromVoxelDomain(128,128,128,16,1,vec3());
+    TerrainOctree octree(config);
+    TerrainMeshCache cache;
+    TerrainRenderSet active, target;
+    auto build = [&](TerrainOctreeNode* node, const TerrainMeshSeamSet& seams = {})
+    {
+        auto request = cache.makeRequest(*node, config, seams);
+        cache.markRequested(request);
+        cache.storePending(request, std::make_unique<Mesh>());
+        node->setDirty(false);
+    };
+    auto publish = [&] {
+        cache.publishReadyMeshes(target, std::vector<TerrainMeshSeamSet>(target.size()), active);
+    };
+    auto* a = octree.ensureNode(TerrainNodeKey(1,0,0,0));
+    auto* b = octree.ensureNode(TerrainNodeKey(1,1,0,0));
+    auto* far = octree.ensureNode(TerrainNodeKey(1,1,1,1));
+    target.addNode(a);
+    target.addNode(b);
+    target.addNode(far);
+    build(a);
+    publish();
+    expect(active.size() == 1 && active.contains(a->key()), "Cold start shows a ready leaf immediately");
+    build(b);
+    publish();
+
+    target.clear();
+    std::vector<TerrainOctreeNode*> leaves;
+    for (int i = 0; i < 8; ++i)
+    {
+        auto key = a->key().child(i);
+        if (i == 7)
+        {
+            for (int j = 0; j < 8; ++j) leaves.push_back(octree.ensureNode(key.child(j)));
+        }
+        else leaves.push_back(octree.ensureNode(key));
+        target.addNode(octree.ensureNode(b->key().child(i)));
+    }
+    for (auto* leaf : leaves) target.addNode(leaf);
+    target.addNode(far);
+    for (size_t i = 0; i + 1 < leaves.size(); ++i) build(leaves[i]);
+    TerrainMeshSeamSet staleSeams;
+    staleSeams.faces[0].mode = TerrainMeshSeamMode::Boundary;
+    build(leaves.back(), staleSeams);
+    build(far);
+    publish();
+    expect(active.size() == 3 && active.contains(a->key()) && active.contains(b->key())
+        && active.contains(far->key()), "Hold a parent while its mixed-depth replacements load; publish unrelated space");
+    build(leaves.back());
+    publish();
+    expect(!active.contains(a->key()) && active.contains(b->key()) && active.size() == leaves.size()+2,
+        "One branch refines without waiting for another, including known empty leaves");
+
+    target.clear();
+    target.addNode(a);
+    cache.invalidate(a->key());
+    publish();
+    expect(active.size() == leaves.size(), "Keep all descendants while coarsening; evict out-of-view branches");
+    // The camera reverses while the coarse replacement is still unavailable.
+    target.clear();
+    for (auto* leaf : leaves) target.addNode(leaf);
+    build(a);
+    publish();
+    expect(active.size() == leaves.size() && !active.contains(a->key()), "Ignore an obsolete parent after retargeting");
+    target.clear();
+    target.addNode(a);
+    publish();
+    expect(active.size() == 1 && active.contains(a->key()), "A ready parent replaces all displayed descendants");
+    Mesh* displayed = cache.find(a->key())->mesh.get();
+    cache.invalidate(a->key());
+    publish();
+    expect(active.contains(a->key()) && cache.find(a->key())->mesh.get() == displayed, "Keep displayed dirty geometry");
+    build(a);
+    publish();
+    expect(cache.find(a->key())->mesh.get() != displayed && active.size() == 1, "Refresh an edited leaf in place");
+}
+
 }
 
 int main()
@@ -697,5 +794,6 @@ int main()
     testDiagonalBalance();
     testDiagonalSeamIdentity();
     testAtomicMeshCommit();
+    testLocalHandoffs();
     return failures == 0 ? 0 : 1;
 }
