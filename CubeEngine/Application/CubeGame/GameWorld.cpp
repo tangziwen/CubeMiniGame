@@ -1,4 +1,6 @@
 #include "GameWorld.h"
+#include "GameState.h"
+#include "Game/EditorCamera.h"
 #include "EngineSrc/3D/Terrain/GameMap.h"
 #include "EngineSrc/3D/Terrain/GameMapConfig.h"
 #include "EngineSrc/Event/EventMgr.h"
@@ -199,7 +201,7 @@ void GameWorld::onFrameUpdate(float delta)
 	}
 	if (m_railSystem)
 	{
-		m_railSystem->update(m_mainRoot, delta);
+		m_railSystem->update(m_mainRoot, delta, GameState::shared()->getPlayerMode() == PlayerMode::Builder);
 	}
 
 	BuildingSystem::shared()->update(delta);
@@ -227,14 +229,14 @@ void GameWorld::startGame(WorldInfo worldInfo)
 		vec2 startPos = GameMap::shared()->getCenterOfMap();
 		float height = GameMap::shared()->getHeight(startPos);
 		m_player->setPos(vec3(startPos.x, height + 0.5, startPos.y));
-		//m_player->setIsOpenJetPack(true);
+		m_player->enterBuilderView();
 	}));
 	WorkerThreadSystem::shared()->pushMainThreadOrder(WorkerJob([&]()
 	{
 		//call Script
 		ScriptPyMgr::shared()->callFunPyVoid("tzw", "on_game_start");
 		
-		m_currentState = GAME_STATE_RUNNING;
+		setCurrentState(GAME_STATE_RUNNING);
 	}));
 	
 }
@@ -271,7 +273,7 @@ void GameWorld::loadGame(std::string worldName)
 	{
 		//call Script
 		//ScriptPyMgr::shared()->callFunPyVoid("on_game_start");
-		m_currentState = GAME_STATE_RUNNING;
+		setCurrentState(GAME_STATE_RUNNING);
 	}));
 }
 
@@ -373,6 +375,11 @@ void GameWorld::init()
 
 	m_mainMenu = GameUISystem::shared();
 	m_mainMenu->init();
+	GameState::shared()->addPlayerModeChangedListener([this](PlayerMode mode)
+	{
+		if (m_player)
+			m_player->onPlayerModeChanged(mode);
+	});
 	m_mainMenu->hide();
     m_mainRoot = new Node();
 	g_GetCurrScene()->addNode(m_mainRoot);
@@ -399,8 +406,11 @@ bool GameWorld::savePlayerInfo()
 	std::filesystem::path worldLocation = getWorldLocation();
 	rapidjson::Document doc;
 	doc.SetObject();
-	JsonUtility::shared()->addV3(doc, doc, "PlayerPos", getPlayer()->getPos());
-	JsonUtility::shared()->addV4(doc, doc, "PlayerRot", getPlayer()->getRotateQ().toVec4());
+	auto camera = m_player->editorCamera();
+	JsonUtility::shared()->addV3(doc, doc, "PlayerPos", camera->getPos());
+	JsonUtility::shared()->addV4(doc, doc, "PlayerRot", camera->getRotateQ().toVec4());
+	if (camera->mode() == EditorCamera::Mode::CityBuilder)
+		doc.AddMember("BuilderFocusDistance", camera->focusDistance(), doc.GetAllocator());
 	return writeJsonFile(worldLocation / "player.json", doc);
 }
 
@@ -411,6 +421,9 @@ void GameWorld::loadPlayerInfo()
 	auto doc = Tfile::shared()->getJsonObject(filePath.string());
 	m_player->setPos(JsonUtility::shared()->getV3(doc["PlayerPos"]));
 	m_player->setRotateQ(JsonUtility::shared()->getV4(doc["PlayerRot"]));
+	const float distance = doc.HasMember("BuilderFocusDistance") && doc["BuilderFocusDistance"].IsNumber()
+		? doc["BuilderFocusDistance"].GetFloat() : 0.0f;
+	m_player->enterBuilderView(distance);
 }
 
 std::filesystem::path GameWorld::getWorldLocation()
@@ -461,6 +474,7 @@ GameUISystem *GameWorld::getMainMenu() const
 
 void GameWorld::unloadGame()
 {
+	GameState::shared()->returnToBuilder();
 	if (m_terrainRuntime)
 	{
 		m_terrainRuntime->clear();
@@ -481,7 +495,12 @@ int GameWorld::getCurrentState() const
 
 void GameWorld::setCurrentState(const int &currentState)
 {
-    m_currentState = currentState;
+	m_currentState = currentState;
+	if (currentState == GAME_STATE_RUNNING)
+	{
+		GameState::shared()->returnToBuilder();
+		m_mainMenu->refreshCursorAndCrosshair();
+	}
 }
 
 Node *GameWorld::getMainRoot() const

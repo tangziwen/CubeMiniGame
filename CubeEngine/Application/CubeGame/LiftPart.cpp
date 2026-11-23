@@ -1,4 +1,6 @@
 #include "LiftPart.h"
+#include "Scene/ScenePickingSystem.h"
+#include <limits>
 #include "3D/Primitive/CubePrimitive.h"
 #include "Scene/SceneMgr.h"
 #include "Collision/PhysicsMgr.h"
@@ -151,12 +153,23 @@ void LiftPart::setPos(vec3 v)
 	m_node->setPos(v);
 }
 
-bool LiftPart::isHit(Ray ray)
+bool LiftPart::isHit(Ray ray, float* distance)
 {
-	bool isHitPlatform = m_plaftormPart->isHit(ray);
-	bool isHitBase = m_basePart->isHit(ray);
-	bool isHitCylinder = m_pipePart->isHit(ray);
-	return isHitBase || isHitPlatform || isHitCylinder;
+	if (!distance)
+		return m_plaftormPart->isHit(ray) || m_basePart->isHit(ray) || m_pipePart->isHit(ray);
+	Drawable3D* pieces[] = { m_plaftormPart, m_basePart, m_pipePart };
+	*distance = std::numeric_limits<float>::max();
+	bool picked = false;
+	for (auto piece : pieces)
+	{
+		PickHit hit;
+		if (BoxPickShape(piece->localAABB(), piece->getTransform()).hit(ray, hit) && hit.distance < *distance)
+		{
+			*distance = hit.distance;
+			picked = true;
+		}
+	}
+	return picked;
 }
 
 Drawable3D* LiftPart::getNode() const

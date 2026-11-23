@@ -1,4 +1,5 @@
 #include "RailSpline.h"
+#include "Math/Ray.h"
 
 #include <algorithm>
 #include <cmath>
@@ -123,6 +124,26 @@ RailSplineNearestPoint RailSpline::nearestPoint(const vec3& point, int sampleCou
 	return result;
 }
 
+bool RailSpline::pickTrack(const Ray& ray, float halfWidth, float& maxDistance) const
+{
+	bool hit = false;
+	const vec3 railHeight(0.0f, 0.08f, 0.0f);
+	for (size_t i = 1; i < m_arcSamples.size(); ++i)
+	{
+		const vec3 a = m_arcSamples[i - 1].position + railHeight;
+		const vec3 b = m_arcSamples[i].position + railHeight;
+		const vec3 side = safeNormalized(vec3(b.z - a.z, 0, a.x - b.x), vec3(1, 0, 0)) * halfWidth;
+		float distance;
+		if ((ray.intersectTriangle(a - side, a + side, b + side, &distance)
+			|| ray.intersectTriangle(a - side, b + side, b - side, &distance)) && distance < maxDistance)
+		{
+			maxDistance = distance;
+			hit = true;
+		}
+	}
+	return hit;
+}
+
 vec3 RailSpline::positionByT(float t) const
 {
 	t = clamp01(t);
@@ -179,6 +200,7 @@ void RailSpline::rebuildArcLengthTable()
 	m_length = 0.0f;
 
 	ArcSample first;
+	first.position = m_start;
 	first.t = 0.0f;
 	first.distance = 0.0f;
 	m_arcSamples.push_back(first);
@@ -192,6 +214,7 @@ void RailSpline::rebuildArcLengthTable()
 		m_length += curr.distance(prev);
 
 		ArcSample sample;
+		sample.position = curr;
 		sample.t = t;
 		sample.distance = m_length;
 		m_arcSamples.push_back(sample);

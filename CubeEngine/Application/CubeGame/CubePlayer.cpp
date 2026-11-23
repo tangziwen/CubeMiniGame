@@ -1,9 +1,13 @@
 #include "CubePlayer.h"
+#include "AvatarCamera.h"
 #include "EngineSrc/Base/Camera.h"
 #include "EngineSrc/Game/EditorCamera.h"
 #include "EngineSrc/Scene/SceneMgr.h"
 #include "EngineSrc/3D/Model/Model.h"
+#include "EngineSrc/3D/Terrain/GameMap.h"
 #include "EngineSrc/3D/Terrain/GameMapConfig.h"
+#include <algorithm>
+#include <cmath>
 #include "EngineSrc/3D/Terrain/TerrainEditSystem.h"
 #include "GameWorld.h"
 #include "GameState.h"
@@ -75,8 +79,8 @@ namespace tzw
 		m_editorCamera = EditorCamera::create(g_GetCurrScene()->defaultCamera());
 		mainRoot->addChild(m_orbitcamera);
 		mainRoot->addChild(m_editorCamera);
-		GameState::shared()->addPlayerModeChangedListener(
-			std::bind(&CubePlayer::onPlayerModeChanged, this, std::placeholders::_1));
+		m_avatarCamera = new AvatarCamera(*m_editorCamera);
+		mainRoot->addChild(m_avatarCamera);
 
 		auto pos = getPos();
 
@@ -88,19 +92,10 @@ namespace tzw
 
 		m_gunDict["AR"] = m_gunModel;
 		m_gunDict["Hammer"] = FPGunMgr::shared()->loadGun("Guns/Hammer.json");
-		ADSPos = vec3(0.0,-0.015, -0.07);
-		hipPos = vec3(0.12,0.0, -0.22);
 
-		
-		//m_gunModel->setPos(0.12,0.6, -0.22);
-		//m_gunModel->setRotateE(vec3(0, -90.f, 0));
-		float scale = 0.01;
-		//m_gunModel->setScale(vec3(scale, scale, scale));
-		//m_gunModel->setIsAccpectOcTtree(false);
 		m_camera->addChild(m_gunModel->getModel());
 		m_camera->addChild(m_gunDict["Hammer"]->getModel());
 
-		m_footstep = AudioSystem::shared()->createSound("Audio/footstep.wav");
 		m_hitGroundSound = AudioSystem::shared()->createSound("Audio/land.ogg");
 
 
@@ -132,46 +127,81 @@ namespace tzw
 		return defaultCamera ? defaultCamera : m_camera;
 	}
 
+	namespace
+	{
+		void constrainBuilderFocus(vec3& focus)
+		{
+			auto map = GameMap::shared();
+			const vec3 origin = map->getMapOffset();
+			const float cell = map->blockSize();
+			focus.x = std::clamp(focus.x, origin.x, origin.x + (map->widthVoxels() - 2) * cell);
+			focus.z = std::clamp(focus.z, origin.z, origin.z + (map->depthVoxels() - 2) * cell);
+			auto terrain = GameWorld::shared()->getTerrainEditSystem();
+			float height;
+			if (terrain && terrain->surfaceHeightNear(focus, cell * 4.0f, height))
+			{
+				focus.y = height;
+				return;
+			}
+			const float baseHeight = map->getHeight(vec2(focus.x, focus.z));
+			focus.y = terrain && terrain->surfaceHeightNear(vec3(focus.x, baseHeight, focus.z),
+				map->heightVoxels() * cell, height) ? height : baseHeight;
+		}
+	}
+
+	void CubePlayer::enterBuilderView(float savedFocusDistance)
+	{
+		m_editorCamera->setFocusConstraint(constrainBuilderFocus);
+		m_editorCamera->setSurfaceRaycast([](const Ray& ray, float reach, vec3& hit)
+		{
+			auto terrain = GameWorld::shared()->getTerrainEditSystem();
+			return terrain && terrain->raycast(ray.origin(), ray.direction(), reach, hit);
+		});
+		m_editorCamera->setRotateQ(m_camera->getRotateQ());
+		vec3 focus = m_camera->getPos();
+		if (savedFocusDistance > 0.0f)
+		{
+			focus += m_editorCamera->getTransform().forward() * savedFocusDistance;
+		}
+		else
+		{
+			constrainBuilderFocus(focus);
+			const vec3 forward = m_editorCamera->getTransform().forward();
+			Quaternion overview;
+			overview.fromEulerAngle(vec3(-50.0f, std::atan2(-forward.x, -forward.z) * 57.29578f, 0));
+			m_editorCamera->setRotateQ(overview);
+			savedFocusDistance = 42.0f;
+		}
+		m_editorCamera->setCityBuilderView(focus, savedFocusDistance);
+		m_editorCamera->reCache();
+		m_camera->resetMovementInput();
+		m_camera->setEnableFPSFeature(false);
+		m_camera->setIsVisible(false);
+		g_GetCurrScene()->setDefaultCamera(m_editorCamera);
+	}
+
+	bool CubePlayer::visitLayout()
+	{
+		auto world = GameWorld::shared();
+		auto terrain = world->getTerrainEditSystem();
+		if (world->getCurrentState() != GAME_STATE_RUNNING || activeViewCamera() != m_editorCamera
+			|| !terrain || !m_avatarCamera->beginVisit(*m_editorCamera, *terrain))
+			return false;
+
+		GameState::shared()->enterAvatar();
+		return true;
+	}
+
 	void CubePlayer::onPlayerModeChanged(PlayerMode mode)
 	{
-		if (!m_editorCamera || !m_camera)
-			return;
-
-		if (mode == PlayerMode::Editor)
+		if (mode == PlayerMode::Avatar)
 		{
-			const vec3 fpsCameraPos = m_camera->getPos();
-			vec3 terrainFocus;
-			bool hasTerrainFocus = false;
-			if (TerrainEditSystem* editSystem = GameWorld::shared()->getTerrainEditSystem())
-			{
-				hasTerrainFocus = editSystem->raycast(
-					fpsCameraPos,
-					vec3(0.0f, -1.0f, 0.0f),
-					10000.0f,
-					terrainFocus);
-			}
-			m_editorCamera->setPos(m_camera->getPos());
-			m_editorCamera->setRotateQ(m_camera->getRotateQ());
-			if (hasTerrainFocus)
-			{
-				m_editorCamera->setCityBuilderFocus(terrainFocus);
-			}
-			else
-			{
-				m_editorCamera->clearCityBuilderFocus();
-			}
-			m_editorCamera->reCache();
-			m_camera->setEnableFPSFeature(false);
-			g_GetCurrScene()->setDefaultCamera(m_editorCamera);
+			g_GetCurrScene()->setDefaultCamera(m_avatarCamera);
 		}
-		else if (g_GetCurrScene()->defaultCamera() == m_editorCamera)
+		else
 		{
-			m_camera->setCamPos(m_editorCamera->getPos());
-			m_camera->setRotateQ(m_editorCamera->getRotateQ());
-			m_camera->resetMovementInput();
-			m_camera->reCache();
-			m_camera->setEnableFPSFeature(true);
-			g_GetCurrScene()->setDefaultCamera(m_camera);
+			m_avatarCamera->endVisit();
+			g_GetCurrScene()->setDefaultCamera(m_editorCamera);
 		}
 	}
 
@@ -191,204 +221,17 @@ namespace tzw
 
 	void CubePlayer::onFrameUpdate(float dt)
 	{
+		if (GameWorld::shared()->getPlayer() != this)
+			return;
 		AudioSystem::shared()->setListenerParam(getPos(), getForward(), vec3(0,1, 0));
-		if (GameState::shared()->getPlayerMode() == PlayerMode::Editor)
-			return;
-		static float theTime = 0.0f;
-		static float stepLoopTime = 0.0f;
-		//vec3 oldPos = m_gunModel->getPos();
-		float offset = 0.002;
-		if(isAdsMode)
-		{
-			offset = 0.0005;
-		}
-		float freq = 1.2;
-		if (m_camera->getIsMoving() && m_camera->isOnGround())
-		{
-			stepLoopTime += dt;
-			if(stepLoopTime > 0.35)
-			{
-				auto event = m_footstep->playWithOutCare();
-				event.setVolume(1.2f);
-				stepLoopTime = 0.0;
-			}
-			if(isAdsMode)
-			{
-				offset = 0.0008;
-			}
-			else
-			{
-				offset = 0.006;
-			}
-			freq = 8;
-		}
-		theTime += freq * dt;
-		if(isAdsMode)
-		{
-			//m_gunModel->setPos(vec3(ADSPos.x, ADSPos.y + sinf(theTime) * offset, ADSPos.z));
-		}
-		else
-		{
-			//m_gunModel->setPos(vec3(hipPos.x, hipPos.y + sinf(theTime) * offset, hipPos.z));
-		}
-		m_gunModel->tick(m_camera->getIsMoving() && m_camera->isOnGround(), dt);
-		auto seat = BuildingSystem::shared()->getCurrentControlPart();
-		if(seat && seat->getIsActivate()) 
-		{
-			auto label = GameUISystem::shared()->getCrossHairTipsInfo();
-			if(!label) return;
-			label->setIsVisible(false);
-			return;
-		}
-		m_previewItem->handlePreview(m_currSelectedItem, getPos(),m_camera->getTransform().forward());
-		GamePart * part = nullptr;
-		bool isInXray = BuildingSystem::shared()->isIsInXRayMode();
-		if(isInXray)
-		{
-			part = BuildingSystem::shared()->rayTestPartXRay(getPos(), m_camera->getTransform().forward(), 10.0);
-		}else
-		{
-			part = BuildingSystem::shared()->rayTestPart(getPos(), m_camera->getTransform().forward(), 10.0);
-		}
-		if(part)
-		{
-			if(m_currPointPart != part)
-			{
-				if(m_currPointPart)
-				{
-					static_cast<GamePartRenderNode *>(m_currPointPart->getNode())->setIsHovering(false);
-				}
-				
-
-				m_currPointPart = part;
-				if(m_currPointPart)
-				{
-					static_cast<GamePartRenderNode *>(m_currPointPart->getNode())->setIsHovering(true);
-				}
-				updateCrossHairTipsInfo();
-			}
-		}else
-		{
-			if(m_currPointPart)
-			{
-				static_cast<GamePartRenderNode *>(m_currPointPart->getNode())->setIsHovering(false);
-				m_currPointPart = nullptr;
-				updateCrossHairTipsInfo();
-			}
-		}
-	}
-
-	static PhysicsRigidBody *wheelFrontLeft = nullptr;
-	static PhysicsRigidBody *wheelFrontRight = nullptr;
-
-	static PhysicsHingeConstraint * constraint1 = nullptr;
-	static PhysicsHingeConstraint * constraint2 = nullptr;
-	bool CubePlayer::onKeyPress(int keyCode)
-	{
-		switch (keyCode)
-		{		
-
-		default:
-		  break;
-		}
-		return false;
 	}
 
 	bool CubePlayer::onKeyRelease(int keyCode)
 	{
-		//if (MainMenu::shared()->isVisible()) return false;
-		switch (keyCode)
-		{
-	    case TZW_KEY_ESCAPE:
-	        GameUISystem::shared()->closeCurrentWindow();
-	        break;
-        case TZW_KEY_H:
-			{
-        		//m_camera->setUseCustomFrustumUpdate(true);
-        		
-
-
-				CropSystem::shared()->getCropByName("Wheat")->plantCrop(getPos());
-
-
-				/*
-        		auto pointLight = new PointLight();
-        		pointLight->setRadius(10);
-        		pointLight->setLightColor(vec3(1, 0, 0));
-        		pointLight->setPos(getPos());
-        		g_GetCurrScene()->addNode(pointLight);
-				*/
-            }
-			break;
-        case TZW_KEY_TAB:
-			{
-        		if(!IMGUISystem::shared()->isUiCapturingInput())
-				GameState::shared()->togglePlayerMode();
-            }
-			break;
-        case TZW_KEY_X:
-			{
-				m_camera->setIsEnableGravity(!m_camera->getIsEnableGravity());
-			}
-			break;
-		case TZW_KEY_T:
-			{
-				if(GameState::shared()->getPlayerMode() == PlayerMode::Gameplay
-					&& !IMGUISystem::shared()->isUiCapturingInput())
-				{
-					auto toggleXray = !BuildingSystem::shared()->isIsInXRayMode();
-					BuildingSystem::shared()->setIsInXRayMode(toggleXray);
-					AssistDrawSystem::shared()->setIsShowAssistInfo(toggleXray);
-				}
-			}
-			break;
-		case TZW_KEY_I:
-		{
-			GameUISystem::shared()->setIsShowAssetEditor(true);
-		}
-		break;
-		case TZW_KEY_V:
-			{
-				if(getSeatViewMode() == InSeatViewMode::ORBIT) 
-				{
-					setSeatViewMode(InSeatViewMode::FPV);
-				}
-				else
-				{
-					setSeatViewMode(InSeatViewMode::ORBIT);
-				}
-				auto seat = BuildingSystem::shared()->getCurrentControlPart();
-				if(seat && seat->getIsActivate()) 
-				{
-					handleSitDown();
-                }
-			}
-			break;
-			case TZW_KEY_P:
-			{
-				// auto cube = new CubePrimitive(20.f, 20.0f, 1.0f);
-				// 	cube->setPos(getPos());
-				// 	g_GetCurrScene()->addNode(cube);
-				GameUISystem::shared()->setWindowShow(WindowType::PAINTER, true);
-			}
-			break;
-		default:
-			break;
-		}
-		return false;
-	}
-
-	bool CubePlayer::onMousePress(int button, vec2 thePos)
-	{
-		printf("button %d\n", button);
-		if(button == 1)
-		{
-			isAdsMode = !isAdsMode;
-			//m_gunModel->toggleADS(false);
-		}
-		
-		if (GameUISystem::shared()->isVisible())
-				return false;
+		if (GameWorld::shared()->getPlayer() != this || keyCode != TZW_KEY_ESCAPE
+			|| GameState::shared()->getPlayerMode() != PlayerMode::Builder)
+			return false;
+		GameUISystem::shared()->closeCurrentWindow();
 		return true;
 	}
 
@@ -734,7 +577,7 @@ namespace tzw
 
 	Quaternion CubePlayer::getRotateQ() const
 	{
-		return m_camera->getRotateQ();
+		return activeViewCamera()->getRotateQ();
 	}
 
 	void CubePlayer::setRotateQ(const Quaternion& rotateQ)

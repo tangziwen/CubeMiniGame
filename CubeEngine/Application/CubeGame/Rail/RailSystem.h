@@ -28,7 +28,7 @@ public:
 	~RailSystem();
 
 	void init();
-	void update(Node* sceneRoot, float deltaSeconds);
+	void update(Node* sceneRoot, float deltaSeconds, bool showEditorVisuals);
 	void clear();
 	void serialize(rapidjson::Value& railData, rapidjson::Document::AllocatorType& allocator) const;
 	bool unserialize(const rapidjson::Value& railData);
@@ -36,6 +36,10 @@ public:
 	bool handleTrackAddPrimaryClick(PlacementMode placementMode);
 	bool handleTrackDeletePrimaryClick(PlacementMode placementMode);
 	void cancelTrackEdit();
+	RailSegmentId pickTrack(const Ray& ray, float& maxDistance) const;
+	bool deleteTrack(RailSegmentId segmentId);
+	bool deleteObject(const RailInspectTarget& target);
+	bool pickInspectTarget(const Ray& ray, RailInspectTarget& target, float& maxDistance) const;
 
 	RailNetwork& network();
 	const RailNetwork& network() const;

@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.12)
 # Application source files (explicitly listed)
 set(APP_SOURCES
     CubeGame/AssistDrawSystem.cpp
+    CubeGame/AvatarCamera.cpp
     CubeGame/Attachment.cpp
     CubeGame/BearPart.cpp
     CubeGame/BehaviorNode.cpp
@@ -69,6 +70,7 @@ set(APP_SOURCES
     CubeGame/Projectile.cpp
     CubeGame/ProjectileBullet.cpp
     CubeGame/ResNode.cpp
+    CubeGame/Editor/BulldozerTarget.cpp
     CubeGame/Editor/EditorController.cpp
     CubeGame/Editor/RailEditingController.cpp
     CubeGame/Editor/TerrainBrushPreview.cpp
@@ -160,6 +162,7 @@ set(APP_SOURCES
 
 set(APP_HEADERS
     CubeGame/AssistDrawSystem.h
+    CubeGame/AvatarCamera.h
     CubeGame/Attachment.h
     CubeGame/BearPart.h
     CubeGame/BehaviorNode.h
@@ -229,6 +232,7 @@ set(APP_HEADERS
     CubeGame/Projectile.h
     CubeGame/ProjectileBullet.h
     CubeGame/ResNode.h
+    CubeGame/Editor/BulldozerTarget.h
     CubeGame/Editor/EditorController.h
     CubeGame/Editor/EditorState.h
     CubeGame/Editor/RailEditingController.h

@@ -12,6 +12,8 @@ struct RailSplineNearestPoint
 	vec3 position;
 };
 
+class Ray;
+
 class RailSpline
 {
 public:
@@ -24,6 +26,7 @@ public:
 	const vec3& startTangent() const;
 	const vec3& endTangent() const;
 	float length() const;
+	bool pickTrack(const Ray& ray, float halfWidth, float& maxDistance) const;
 
 	vec3 positionByDistance(float distance) const;
 	vec3 tangentByDistance(float distance) const;
@@ -34,6 +37,7 @@ private:
 	{
 		float t = 0.0f;
 		float distance = 0.0f;
+		vec3 position;
 	};
 
 	vec3 positionByT(float t) const;

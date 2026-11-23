@@ -64,7 +64,7 @@ private:
     int m_currentState;
     int m_width, m_depth, m_height;
     Scene  * m_scene;
-    CubePlayer * m_player;
+    CubePlayer * m_player = nullptr;
     static GameWorld *m_instance;
     GameWorld();
     GameUISystem * m_mainMenu;

@@ -70,6 +70,18 @@ if(MSVC)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(BuilderInteractionTests Tests/BuilderInteractionTests.cpp)
+    target_compile_features(BuilderInteractionTests PRIVATE cxx_std_17)
+    target_include_directories(BuilderInteractionTests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/CubeEngine
+        ${CMAKE_CURRENT_SOURCE_DIR}/CubeEngine/Application
+    )
+    target_link_libraries(BuilderInteractionTests PRIVATE CubeGame)
+    if(MSVC)
+        target_compile_options(BuilderInteractionTests PRIVATE /utf-8)
+    endif()
+    add_test(NAME BuilderInteractionTests COMMAND BuilderInteractionTests)
+
     add_executable(TerrainSeamTests Tests/TerrainSeamTests.cpp)
     target_compile_features(TerrainSeamTests PRIVATE cxx_std_17)
     target_link_libraries(TerrainSeamTests PRIVATE CubeEngine)

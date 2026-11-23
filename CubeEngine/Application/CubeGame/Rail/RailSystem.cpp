@@ -1,4 +1,5 @@
 #include "RailSystem.h"
+#include <limits>
 
 #include "CubeGame/BuildingSystem.h"
 #include "EngineSrc/Scene/ScenePickingSystem.h"
@@ -227,7 +228,7 @@ void RailSystem::init()
 	m_persistentVisuals.markDirty();
 }
 
-void RailSystem::update(Node* sceneRoot, float deltaSeconds)
+void RailSystem::update(Node* sceneRoot, float deltaSeconds, bool showEditorVisuals)
 {
 	if (!sceneRoot)
 	{
@@ -239,6 +240,11 @@ void RailSystem::update(Node* sceneRoot, float deltaSeconds)
 	m_trainManager.updateWorldPoses(m_network, m_lineManager);
 	m_persistentVisuals.sync(sceneRoot, m_network, m_config, m_anchorManager, m_stationManager,
 		m_routePointManager, m_lineManager, m_trainManager);
+	if (!showEditorVisuals)
+	{
+		m_editorVisuals.hideAll();
+		return;
+	}
 	if (m_lineOverviewVisible)
 	{
 		m_editorVisuals.showLineOverview(sceneRoot, m_network, m_lineManager, m_previewLineId);
@@ -651,6 +657,22 @@ bool RailSystem::handleTrackDeletePrimaryClick(PlacementMode placementMode)
 	{
 		return false;
 	}
+	return deleteTrack(segmentId);
+}
+
+RailSegmentId RailSystem::pickTrack(const Ray& ray, float& maxDistance) const
+{
+	RailSegmentId picked = InvalidRailSegmentId;
+	for (const auto& entry : m_network.segments())
+	{
+		if (entry.second.spline.pickTrack(ray, m_config.segmentPickRadius, maxDistance))
+			picked = entry.first;
+	}
+	return picked;
+}
+
+bool RailSystem::deleteTrack(RailSegmentId segmentId)
+{
 	m_buildTool.clearPending();
 	const bool deletedSegment = m_network.deleteSegment(segmentId);
 	if (!deletedSegment)
@@ -824,8 +846,14 @@ bool RailSystem::pickInspectTarget(PlacementMode placementMode, RailInspectTarge
 		return false;
 	}
 
+	float distance = std::numeric_limits<float>::max();
+	return pickInspectTarget(pickRay, outTarget, distance);
+}
+
+bool RailSystem::pickInspectTarget(const Ray& pickRay, RailInspectTarget& outTarget, float& maxDistance) const
+{
 	PickResult pickResult;
-	if (!ScenePickingSystem::shared()->pick(pickRay, RailInspectPickCategory, pickResult))
+	if (!ScenePickingSystem::shared()->pick(pickRay, RailInspectPickCategory, pickResult) || pickResult.distance > maxDistance)
 	{
 		return false;
 	}
@@ -836,6 +864,7 @@ bool RailSystem::pickInspectTarget(PlacementMode placementMode, RailInspectTarge
 	case RailInspectTargetKind::Train:
 		if (m_trainManager.train(pickResult.payload.id0))
 		{
+			maxDistance = pickResult.distance;
 			outTarget = RailInspectTarget::train(pickResult.payload.id0);
 			return true;
 		}
@@ -843,6 +872,7 @@ bool RailSystem::pickInspectTarget(PlacementMode placementMode, RailInspectTarge
 	case RailInspectTargetKind::Station:
 		if (m_stationManager.station(pickResult.payload.id0))
 		{
+			maxDistance = pickResult.distance;
 			outTarget = RailInspectTarget::station(pickResult.payload.id0);
 			return true;
 		}
@@ -850,6 +880,7 @@ bool RailSystem::pickInspectTarget(PlacementMode placementMode, RailInspectTarge
 	case RailInspectTargetKind::RoutePoint:
 		if (m_routePointManager.routePoint(pickResult.payload.id0))
 		{
+			maxDistance = pickResult.distance;
 			outTarget = RailInspectTarget::routePoint(pickResult.payload.id0);
 			return true;
 		}
@@ -860,6 +891,27 @@ bool RailSystem::pickInspectTarget(PlacementMode placementMode, RailInspectTarge
 	}
 
 	return false;
+}
+
+bool RailSystem::deleteObject(const RailInspectTarget& target)
+{
+	switch (target.kind)
+	{
+	case RailInspectTargetKind::Train:
+		return m_trainManager.deleteTrain(target.trainId);
+	case RailInspectTargetKind::Station:
+		if (!m_stationManager.deleteStation(target.stationId, m_anchorManager))
+			return false;
+		break;
+	case RailInspectTargetKind::RoutePoint:
+		if (!m_routePointManager.deleteRoutePoint(target.routePointId, m_anchorManager))
+			return false;
+		break;
+	default:
+		return false;
+	}
+	rebuildAllRailLines();
+	return true;
 }
 
 void RailSystem::setTrainOutline(RailTrainId trainId, bool enabled, vec4 color)

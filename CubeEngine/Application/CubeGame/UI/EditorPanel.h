@@ -17,6 +17,7 @@ namespace tzw
 	public:
 		void drawIMGUI(bool * isOpen) override;
 		void onFrameUpdate(float delta) override;
+		bool onKeyRelease(int keyCode) override;
 		bool onMousePress(int button, vec2 pos) override;
 		bool onMouseMove(vec2 pos) override;
 		bool onMouseRelease(int button, vec2 pos) override;
@@ -24,6 +25,7 @@ namespace tzw
 		std::function<void (std::string)> m_onCreate;
 		void prepare();
 	private:
+		void toggleBulldozer();
 		void drawCameraModeWindow(vec2 screenSize);
 		void drawCameraModeCombo();
 		void drawParameterPanel();

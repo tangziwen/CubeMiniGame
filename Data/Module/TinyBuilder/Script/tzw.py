@@ -10,10 +10,10 @@ def tzw_engine_init():
 	Main.onEngineInit()
 
 def tzw_engine_ui_update(dt):
-	Main.handleUIUpdate(dt)
+	"""Builder tools and avatar walking update in CubeGame."""
 	
 def tzw_engine_input_event(eventInfo):
-	Main.onEngineInputEvent(eventInfo)
+	"""CubeGame owns world input in both the workbench and its avatar visit."""
 
 def tzw_on_game_ready():
 	print("on Game Ready")

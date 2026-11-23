@@ -41,7 +41,9 @@ bool pickSurface(TerrainEditSystem& edits, vec2 cursor, vec3& hit)
 {
 	Ray ray;
 	float distance;
-	return !overInterface(cursor) && ScenePickingSystem::makeScreenRay(cursor, ray, &distance)
+	return !Engine::shared()->getMouseButton(TZW_MOUSE_BUTTON_RIGHT)
+		&& !Engine::shared()->getMouseButton(TZW_MOUSE_BUTTON_MIDDLE) && !overInterface(cursor)
+		&& ScenePickingSystem::makeScreenRay(cursor, ray, &distance)
 		&& edits.raycast(ray.origin(), ray.direction(), distance, hit);
 }
 }
@@ -131,7 +133,7 @@ void TerrainEditingController::dragTo(const EditorState& state, vec2 cursor, boo
 	auto* world = GameWorld::shared();
 	auto* edits = world->getTerrainEditSystem();
 	vec3 hit;
-	if (GameState::shared()->getPlayerMode() != PlayerMode::Editor || m_stroke != state.terrainAction
+	if (GameState::shared()->getPlayerMode() != PlayerMode::Builder || m_stroke != state.terrainAction
 		|| world->getCurrentState() != GAME_STATE_RUNNING || !edits || !pickSurface(*edits, cursor, hit))
 	{
 		endStroke();

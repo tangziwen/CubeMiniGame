@@ -8,22 +8,23 @@ namespace tzw
 
 enum class PlayerMode
 {
-	Gameplay,
-	Editor,
+	Builder,
+	Avatar,
 };
 
 class GameState : public Singleton<GameState>
 {
 public:
 	PlayerMode getPlayerMode() const;
-	void setPlayerMode(PlayerMode mode);
-	void togglePlayerMode();
+	void enterAvatar();
+	void returnToBuilder();
 	void addPlayerModeChangedListener(std::function<void(PlayerMode)> listener);
 
 	std::function<void(PlayerMode)> onPlayerModeChanged;
 
 private:
-	PlayerMode m_playerMode = PlayerMode::Gameplay;
+	void setPlayerMode(PlayerMode mode);
+	PlayerMode m_playerMode = PlayerMode::Builder;
 	std::vector<std::function<void(PlayerMode)>> m_playerModeChangedListeners;
 };
 

@@ -1,4 +1,5 @@
 #include "GamePart.h"
+#include "Scene/ScenePickingSystem.h"
 #include "Island.h"
 #include "BearPart.h"
 #include "GamePartRenderNode.h"
@@ -496,24 +497,15 @@ namespace tzw
 		m_attachment.push_back(newAttach);
 	}
 
-	bool GamePart::isHit(Ray ray)
+	bool GamePart::isHit(Ray ray, float* distance)
 	{
-		auto island = m_parent;
 		auto node = getNode();
-		auto invertedMat = node->getTransform().inverted();
-		vec4 dirInLocal = invertedMat * vec4(ray.direction(), 0.0);
-		vec4 originInLocal = invertedMat * vec4(ray.origin(), 1.0);
-
-		auto r = Ray(originInLocal.toVec3(), dirInLocal.toVec3());
-		RayAABBSide side;
-		vec3 hitPoint;
-		auto isHit = r.intersectAABB(node->localAABB(), &side, hitPoint);
-		GamePart* newPart = nullptr;
-		if (isHit)
-		{
-			return true;
-		}
-		return false;
+		PickHit hit;
+		if (!BoxPickShape(node->localAABB(), node->getTransform()).hit(ray, hit))
+			return false;
+		if (distance)
+			*distance = hit.distance;
+		return true;
 	}
 
 	void GamePart::drawInspect()

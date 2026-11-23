@@ -587,7 +587,7 @@ namespace tzw
 		return nullptr;
 	}
 
-	GamePart* BuildingSystem::rayTestPart(vec3 pos, vec3 dir, float dist)
+	std::vector<GamePart*> BuildingSystem::rayTestCandidates() const
 	{
 		std::vector<GamePart*> tmp;
 		for(auto vehicle : m_vehicleList)
@@ -625,6 +625,27 @@ namespace tzw
 			tmp.push_back(m_liftPart);
 		}
 		
+		return tmp;
+	}
+
+	GamePart* BuildingSystem::pickPart(const Ray& ray, float maxDistance)
+	{
+		GamePart* picked = nullptr;
+		for (GamePart* part : rayTestCandidates())
+		{
+			float distance;
+			if (part->isHit(ray, &distance) && distance < maxDistance)
+			{
+				maxDistance = distance;
+				picked = part;
+			}
+		}
+		return picked;
+	}
+
+	GamePart* BuildingSystem::rayTestPart(vec3 pos, vec3 dir, float dist)
+	{
+		auto tmp = rayTestCandidates();
 		std::sort(tmp.begin(), tmp.end(), [&](GamePart* left, GamePart* right)
 		{
 			float distl = left->getWorldPos().distance(pos);

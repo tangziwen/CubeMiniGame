@@ -9,6 +9,7 @@ enum class EditorModuleId
 	Terrain,
 	Rail,
 	Placement,
+	Bulldozer,
 };
 
 enum class TerrainToolAction

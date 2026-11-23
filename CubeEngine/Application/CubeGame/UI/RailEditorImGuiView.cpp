@@ -100,7 +100,7 @@ void RailEditorImGuiView::drawParameterPanel(EditorState& state, RailEditingCont
 		if (state.rail.trackAction == RailTrackAction::AddTrack)
 		{
 			ImGui::TextUnformatted(u8"轨道建造");
-			ImGui::TextWrapped(u8"左键选择起点和终点，右键取消当前起点。");
+			ImGui::TextWrapped(u8"左键铺轨，右键单击取消当前起点，右键拖动查看地形。");
 		}
 		else
 		{
@@ -134,7 +134,7 @@ void RailEditorImGuiView::drawParameterPanel(EditorState& state, RailEditingCont
 		}
 	}
 
-	if (ImGui::Button(u8"退出编辑", ImVec2(-1.0f, 28.0f)))
+	if (ImGui::Button(u8"收起工具", ImVec2(-1.0f, 28.0f)))
 	{
 		state.clear();
 	}
@@ -172,19 +172,13 @@ void RailEditorImGuiView::drawRailTrackPanel(EditorState& state, RailEditingCont
 {
 	float buttonWidth = 95.0f;
 	drawRailToolButton(state, controller, u8"增加铁轨", trackState(RailTrackAction::AddTrack), buttonWidth);
-	ImGui::SameLine();
-	drawRailToolButton(state, controller, u8"删除铁轨", trackState(RailTrackAction::DeleteTrack), buttonWidth);
 }
 
 void RailEditorImGuiView::drawRailPointPanel(EditorState& state, RailEditingController& controller)
 {
 	float buttonWidth = 95.0f;
 	drawRailToolButton(state, controller, u8"创建站点", pointState(RailPointAction::AddStation), buttonWidth);
-	ImGui::SameLine();
-	drawRailToolButton(state, controller, u8"删除站点", pointState(RailPointAction::DeleteStation), buttonWidth);
 	drawRailToolButton(state, controller, u8"创建路点", pointState(RailPointAction::AddRoutePoint), buttonWidth);
-	ImGui::SameLine();
-	drawRailToolButton(state, controller, u8"删除路点", pointState(RailPointAction::DeleteRoutePoint), buttonWidth);
 }
 
 void RailEditorImGuiView::drawRailManagementPanel(InspectPanel& inspectPanel)

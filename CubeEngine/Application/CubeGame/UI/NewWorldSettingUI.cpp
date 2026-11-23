@@ -22,18 +22,6 @@ namespace tzw
 			m_worldInfo.m_terrainProceduralType = 1;
 		}
 
-		ImGui::Text("GamePlay Type:");
-		ImGui::SameLine();
-		if(ImGui::RadioButton(TRC("Survival Mode"), m_worldInfo.m_gameMode == 0))
-		{
-			m_worldInfo.m_gameMode = 0;
-		}
-		ImGui::SameLine();
-		if(ImGui::RadioButton(TRC("SandBox Mode"), m_worldInfo.m_gameMode == 1))
-		{
-			m_worldInfo.m_gameMode = 1;
-		}
-
 		if(ImGui::Button("Create"))
 		{
 			if(m_onCreate)

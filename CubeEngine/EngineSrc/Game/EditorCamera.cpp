@@ -3,6 +3,7 @@
 #include "EngineSrc/Engine/Engine.h"
 #include "EngineSrc/Event/EventMgr.h"
 #include "EngineSrc/Scene/SceneMgr.h"
+#include "EngineSrc/Scene/ScenePickingSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,13 +18,11 @@ namespace
 	constexpr float kMinProjectedLengthSq = 0.000001f;
 	constexpr float kMinPitch = -85.0f;
 	constexpr float kMaxPitch = 85.0f;
-	constexpr float kFakeFocusPlaneY = 0.0f;
 	constexpr float kMinFocusDistance = 2.0f;
-	constexpr float kMaxFocusDistance = 1000.0f;
-	constexpr float kFocusPlaneMinT = 0.1f;
-	constexpr float kOrbitStartDownAmount = 0.18f;
-	constexpr float kOrbitFullDownAmount = 0.45f;
-	constexpr float kWheelFallbackStep = 5.0f;
+	constexpr float kShallowestPitch = -15.0f;
+	constexpr float kMouseDegreesPerPixel = 0.25f;
+	constexpr float kDragThreshold = 4.0f;
+	constexpr float kEdgeWidth = 6.0f;
 	constexpr float kDegreeToRadian = 3.14159265359f / 180.0f;
 
 	vec3 projectToXZ(vec3 direction)
@@ -41,6 +40,8 @@ namespace
 EditorCamera::EditorCamera()
 {
 	setLocalPriority(-1);
+	// Resolve camera drags before editor tools interpret a secondary click.
+	setStandaloneEventPriority(101);
 }
 
 EditorCamera* EditorCamera::create(Camera* cloneObj)
@@ -52,177 +53,148 @@ EditorCamera* EditorCamera::create(Camera* cloneObj)
 
 bool EditorCamera::onKeyPress(int keyCode)
 {
-	if (isInputBlocked() || g_GetCurrScene()->defaultCamera() != this)
-		return false;
-
-	switch (keyCode)
+	if (!isInputBlocked() && g_GetCurrScene()->defaultCamera() == this
+		&& keyCode >= TZW_KEY_A && keyCode <= TZW_KEY_Z)
 	{
-	case TZW_KEY_W:
-		m_forward = 1;
-		break;
-	case TZW_KEY_S:
-		m_forward = -1;
-		break;
-	case TZW_KEY_A:
-		m_slide = -1;
-		break;
-	case TZW_KEY_D:
-		m_slide = 1;
-		break;
-	case TZW_KEY_Q:
-		m_yawRotate = 1;
-		break;
-	case TZW_KEY_E:
-		m_yawRotate = -1;
-		break;
-	case TZW_KEY_T:
-		if (m_mode == Mode::CityBuilder)
-		{
-			m_pitchRotate = -1;
-		}
-		break;
-	case TZW_KEY_G:
-		if (m_mode == Mode::CityBuilder)
-		{
-			m_pitchRotate = 1;
-		}
-		break;
-	default:
-		break;
+		m_letterKeys.set(keyCode - TZW_KEY_A);
 	}
 	return false;
 }
 
 bool EditorCamera::onKeyRelease(int keyCode)
 {
-	switch (keyCode)
-	{
-	case TZW_KEY_W:
-		if (m_forward > 0)
-			m_forward = 0;
-		break;
-	case TZW_KEY_S:
-		if (m_forward < 0)
-			m_forward = 0;
-		break;
-	case TZW_KEY_A:
-		if (m_slide < 0)
-			m_slide = 0;
-		break;
-	case TZW_KEY_D:
-		if (m_slide > 0)
-			m_slide = 0;
-		break;
-	case TZW_KEY_Q:
-		if (m_yawRotate > 0)
-			m_yawRotate = 0;
-		break;
-	case TZW_KEY_E:
-		if (m_yawRotate < 0)
-			m_yawRotate = 0;
-		break;
-	case TZW_KEY_T:
-		if (m_pitchRotate < 0)
-			m_pitchRotate = 0;
-		break;
-	case TZW_KEY_G:
-		if (m_pitchRotate > 0)
-			m_pitchRotate = 0;
-		break;
-	default:
-		break;
-	}
-	return false;
-}
-
-bool EditorCamera::onMouseRelease(int button, vec2 pos)
-{
+	if (keyCode >= TZW_KEY_A && keyCode <= TZW_KEY_Z)
+		m_letterKeys.reset(keyCode - TZW_KEY_A);
 	return false;
 }
 
 bool EditorCamera::onMousePress(int button, vec2 pos)
 {
-	return false;
+	if (m_mode != Mode::CityBuilder || isMouseInputBlocked() || g_GetCurrScene()->defaultCamera() != this)
+		return false;
+	if (m_dragButton >= 0 && m_dragButton != button)
+		return true;
+	if (button != TZW_MOUSE_BUTTON_RIGHT && button != TZW_MOUSE_BUTTON_MIDDLE)
+		return false;
+	m_dragButton = button;
+	m_dragStarted = false;
+	m_oldMousePos = pos;
+	return true;
 }
 
 bool EditorCamera::onMouseMove(vec2 pos)
 {
-	return false;
+	if (m_dragButton < 0 || isMouseInputBlocked() || g_GetCurrScene()->defaultCamera() != this)
+		return false;
+	const vec2 delta = pos - m_oldMousePos;
+	if ((delta.x == 0.0f && delta.y == 0.0f) || (!m_dragStarted && delta.length() < kDragThreshold))
+		return true;
+	m_dragStarted = true;
+	m_oldMousePos = pos;
+	if (m_dragButton == TZW_MOUSE_BUTTON_MIDDLE)
+	{
+		orbit(delta.x * kMouseDegreesPerPixel, -delta.y * kMouseDegreesPerPixel);
+	}
+	else
+	{
+		const float windowHeight = Engine::shared()->windowHeight();
+		const float height = windowHeight > 0 ? windowHeight : m_height;
+		const float unitsPerPixel = 2.0f * m_cityBuilderFocusDistance * std::tan(m_fov * kDegreeToRadian * 0.5f)
+			/ std::max(height, 1.0f);
+		const float down = -std::sin(m_pitch * kDegreeToRadian);
+		pan((yawRight() * -delta.x + yawForward() * (-delta.y / down)) * unitsPerPixel);
+	}
+	return true;
+}
+
+bool EditorCamera::onMouseRelease(int button, vec2 pos)
+{
+	if (m_mode != Mode::CityBuilder || g_GetCurrScene()->defaultCamera() != this)
+		return false;
+	if (button != m_dragButton)
+		return button == TZW_MOUSE_BUTTON_RIGHT || button == TZW_MOUSE_BUTTON_MIDDLE;
+	onMouseMove(pos);
+	const bool isSecondaryClick = button == TZW_MOUSE_BUTTON_RIGHT && !m_dragStarted && !isMouseInputBlocked();
+	m_dragButton = -1;
+	return !isSecondaryClick;
 }
 
 bool EditorCamera::onScroll(vec2 offset)
 {
-	if (m_mode != Mode::CityBuilder
-		|| isMouseInputBlocked()
-		|| g_GetCurrScene()->defaultCamera() != this)
-	{
+	if (m_mode != Mode::CityBuilder || isMouseInputBlocked()
+		|| g_GetCurrScene()->defaultCamera() != this || offset.y == 0.0f)
 		return false;
-	}
-
-	if (std::abs(offset.getY()) <= 0.0001f)
+	vec3 target = m_cityBuilderFocus;
+	Ray ray;
+	if (offset.y > 0.0f && ScenePickingSystem::makeCursorRay(ray))
 	{
-		return false;
+		if (m_surfaceRaycast)
+		{
+			vec3 hit;
+			if (m_surfaceRaycast(ray, m_far, hit))
+				target = hit;
+		}
+		else if (ray.direction().y < -0.001f)
+		{
+			const float distance = (target.y - ray.origin().y) / ray.direction().y;
+			if (distance > 0 && distance < m_far)
+				target = ray.origin() + ray.direction() * distance;
+		}
 	}
-
-	if (!m_cityBuilderFocusValid)
-	{
-		refreshFocusFromCenterPlane();
-	}
-
-	if (m_cityBuilderFocusValid)
-	{
-		m_cityBuilderFocusDistance *= std::pow(m_zoomSpeed, offset.getY());
-		m_cityBuilderFocusDistance = std::clamp(
-			m_cityBuilderFocusDistance,
-			kMinFocusDistance,
-			kMaxFocusDistance);
-		placeOnFocusArm(1.0f);
-	}
-	else
-	{
-		setPos(getPos() + getForward() * (offset.getY() * kWheelFallbackStep));
-	}
+	zoom(offset.y, target);
 	return true;
 }
 
 void EditorCamera::logicUpdate(float dt)
 {
-	if (g_GetCurrScene()->defaultCamera() != this)
+	const bool active = g_GetCurrScene()->defaultCamera() == this;
+	if (!active || isInputBlocked())
+		m_letterKeys.reset();
+	if (!active || isMouseInputBlocked())
+		m_dragButton = -1;
+	if (!active)
 		return;
 
+	auto down = [this](int code) -> int { return m_letterKeys.test(code - TZW_KEY_A); };
+	float forward = static_cast<float>(down(TZW_KEY_W) - down(TZW_KEY_S));
+	float right = static_cast<float>(down(TZW_KEY_D) - down(TZW_KEY_A));
+	const float turn = (down(TZW_KEY_Q) - down(TZW_KEY_E)) * m_rotateSpeed * dt;
 	if (m_mode == Mode::CityBuilder)
 	{
-		updateCityBuilderRotation(dt);
+		const float tilt = (down(TZW_KEY_F) - down(TZW_KEY_R)) * m_rotateSpeed * dt;
+		if (turn || tilt)
+			orbit(turn, tilt);
+		const int zoomDirection = down(TZW_KEY_X) - (down(TZW_KEY_Y) || down(TZW_KEY_Z));
+		if (zoomDirection)
+			zoom(zoomDirection * 6.0f * dt, m_cityBuilderFocus);
+		if (edgeScrolling && !isMouseInputBlocked() && m_dragButton < 0)
+		{
+			const vec2 mouse = Engine::shared()->getMousePos();
+			const vec2 size = Engine::shared()->winSize();
+			if (mouse.x >= 0 && mouse.y >= 0 && mouse.x < size.x && mouse.y < size.y)
+			{
+				right += (mouse.x >= size.x - kEdgeWidth) - (mouse.x < kEdgeWidth);
+				forward += (mouse.y < kEdgeWidth) - (mouse.y >= size.y - kEdgeWidth);
+			}
+		}
 	}
-	else if (m_yawRotate != 0)
+	else if (turn)
 	{
-		m_yaw += static_cast<float>(m_yawRotate) * m_rotateSpeed * dt;
+		m_yaw += turn;
 		applyEulerRotation();
 	}
 
-	vec3 movement(0.0f, 0.0f, 0.0f);
-	if (m_forward != 0)
-	{
-		movement += (m_mode == Mode::CityBuilder ? yawForward() : projectedForward()) * static_cast<float>(m_forward);
-	}
-	if (m_slide != 0)
-	{
-		movement += (m_mode == Mode::CityBuilder ? yawRight() : projectedRight()) * static_cast<float>(m_slide);
-	}
-
-	if (movement.squaredLength() > kMinProjectedLengthSq)
+	vec3 movement = (m_mode == Mode::CityBuilder ? yawForward() : projectedForward()) * forward
+		+ (m_mode == Mode::CityBuilder ? yawRight() : projectedRight()) * right;
+	m_isMoving = movement.squaredLength() > kMinProjectedLengthSq;
+	if (m_isMoving)
 	{
 		movement.normalize();
-		setPos(getPos() + movement * (m_moveSpeed * dt));
-		if (m_mode == Mode::CityBuilder && m_cityBuilderFocusValid)
-		{
-			m_cityBuilderFocus += movement * (m_moveSpeed * dt);
-		}
-		m_isMoving = true;
-	}
-	else
-	{
-		m_isMoving = false;
+		const vec3 step = movement * (m_moveSpeed * dt);
+		if (m_mode == Mode::CityBuilder)
+			pan(step * (m_cityBuilderFocusDistance / 10.0f));
+		else
+			setPos(getPos() + step);
 	}
 }
 
@@ -238,11 +210,17 @@ void EditorCamera::setMode(Mode mode)
 		return;
 
 	m_mode = mode;
-	m_forward = 0;
-	m_slide = 0;
-	m_yawRotate = 0;
-	m_pitchRotate = 0;
-	syncEulerFromRotation();
+	m_letterKeys.reset();
+	m_dragButton = -1;
+	if (mode == Mode::CityBuilder)
+	{
+		m_pitch = std::clamp(m_pitch, kMinPitch, kShallowestPitch);
+		applyEulerRotation();
+		vec3 focus = getPos() + getTransform().forward() * m_cityBuilderFocusDistance;
+		if (m_constrainFocus)
+			m_constrainFocus(focus);
+		setCityBuilderView(focus, m_cityBuilderFocusDistance);
+	}
 }
 
 EditorCamera::Mode EditorCamera::mode() const
@@ -250,19 +228,23 @@ EditorCamera::Mode EditorCamera::mode() const
 	return m_mode;
 }
 
-void EditorCamera::setCityBuilderFocus(vec3 focusWorld)
+void EditorCamera::setCityBuilderView(vec3 focus, float distance)
 {
-	m_cityBuilderFocus = focusWorld;
-	m_cityBuilderFocusDistance = std::clamp(
-		getPos().distance(focusWorld),
-		kMinFocusDistance,
-		kMaxFocusDistance);
-	m_cityBuilderFocusValid = true;
+	m_cityBuilderFocus = focus;
+	m_cityBuilderFocusDistance = std::clamp(distance, kMinFocusDistance, m_far * 0.8f);
+	m_pitch = std::clamp(m_pitch, kMinPitch, kShallowestPitch);
+	applyEulerRotation();
+	placeOnFocusArm();
 }
 
-void EditorCamera::clearCityBuilderFocus()
+void EditorCamera::setFocusConstraint(std::function<void(vec3&)> constraint)
 {
-	m_cityBuilderFocusValid = false;
+	m_constrainFocus = std::move(constraint);
+}
+
+void EditorCamera::setSurfaceRaycast(std::function<bool(const Ray&, float, vec3&)> raycast)
+{
+	m_surfaceRaycast = std::move(raycast);
 }
 
 void EditorCamera::setMoveSpeed(float speed)
@@ -327,12 +309,9 @@ void EditorCamera::init(Camera* cloneObj)
 
 void EditorCamera::syncEulerFromRotation()
 {
-	float x = 0.0f;
-	float y = 0.0f;
-	float z = 0.0f;
-	getRotateQ().toEulserAngel(&x, &y, &z);
-	m_pitch = std::clamp(x, kMinPitch, kMaxPitch);
-	m_yaw = y;
+	const vec3 forward = getTransform().forward();
+	m_pitch = std::clamp(std::asin(std::clamp(forward.y, -1.0f, 1.0f)) / kDegreeToRadian, kMinPitch, kMaxPitch);
+	m_yaw = std::atan2(-forward.x, -forward.z) / kDegreeToRadian;
 	applyEulerRotation();
 }
 
@@ -341,77 +320,45 @@ void EditorCamera::applyEulerRotation()
 	setRotateE(vec3(m_pitch, m_yaw, 0.0f));
 }
 
-void EditorCamera::updateCityBuilderRotation(float dt)
+void EditorCamera::orbit(float yawDelta, float pitchDelta)
 {
-	if (m_yawRotate == 0 && m_pitchRotate == 0)
-	{
-		return;
-	}
-
-	if (!m_cityBuilderFocusValid)
-	{
-		refreshFocusFromCenterPlane();
-	}
-
-	m_yaw += static_cast<float>(m_yawRotate) * m_rotateSpeed * dt;
-	m_pitch = std::clamp(
-		m_pitch + static_cast<float>(m_pitchRotate) * m_rotateSpeed * dt,
-		kMinPitch,
-		kMaxPitch);
+	m_yaw = std::remainder(m_yaw + yawDelta, 360.0f);
+	m_pitch = std::clamp(m_pitch + pitchDelta, kMinPitch, kShallowestPitch);
 	applyEulerRotation();
-
-	if (m_cityBuilderFocusValid)
-	{
-		placeOnFocusArm(cityBuilderOrbitWeight());
-	}
+	placeOnFocusArm();
 }
 
-bool EditorCamera::refreshFocusFromCenterPlane()
+void EditorCamera::zoom(float steps, const vec3& target)
 {
-	vec2 winSize = Engine::shared()->winSize();
-	vec3 nearPt = unproject(vec3(winSize.x * 0.5f, winSize.y * 0.5f, 0.0f));
-	vec3 farPt = unproject(vec3(winSize.x * 0.5f, winSize.y * 0.5f, 1.0f));
-	vec3 dir = farPt - nearPt;
-	if (dir.squaredLength() <= kMinProjectedLengthSq)
+	const float oldDistance = m_cityBuilderFocusDistance;
+	m_cityBuilderFocusDistance = std::clamp(oldDistance * std::pow(m_zoomSpeed, steps), kMinFocusDistance, m_far * 0.8f);
+	const vec3 shift = (target - m_cityBuilderFocus) * (1.0f - m_cityBuilderFocusDistance / oldDistance);
+	if (shift.squaredLength() > kMinProjectedLengthSq && m_surfaceRaycast)
 	{
-		return false;
+		// Move the eye towards the cursor hit, then find the new orbit pivot on the center ray.
+		const vec3 forward = getTransform().forward();
+		const vec3 eye = m_cityBuilderFocus + shift - forward * m_cityBuilderFocusDistance;
+		vec3 pivot;
+		if (m_surfaceRaycast(Ray(eye, forward), m_far * 0.8f, pivot))
+		{
+			setCityBuilderView(pivot, eye.distance(pivot));
+			return;
+		}
 	}
-	dir.normalize();
-	if (dir.y >= -0.0001f)
-	{
-		return false;
-	}
-
-	const float t = (kFakeFocusPlaneY - getPos().y) / dir.y;
-	if (t < kFocusPlaneMinT || t > kMaxFocusDistance)
-	{
-		return false;
-	}
-
-	setCityBuilderFocus(getPos() + dir * t);
-	return true;
+	pan(shift);
 }
 
-void EditorCamera::placeOnFocusArm(float weight)
+void EditorCamera::pan(vec3 offset)
 {
-	if (!m_cityBuilderFocusValid || weight <= 0.0f)
-	{
-		return;
-	}
-
-	weight = std::clamp(weight, 0.0f, 1.0f);
-	const vec3 desiredPos = m_cityBuilderFocus - getForward() * m_cityBuilderFocusDistance;
-	const vec3 currentPos = getPos();
-	setPos(currentPos + (desiredPos - currentPos) * weight);
+	m_cityBuilderFocus += offset;
+	if (m_constrainFocus)
+		m_constrainFocus(m_cityBuilderFocus);
+	placeOnFocusArm();
 }
 
-float EditorCamera::cityBuilderOrbitWeight()
+void EditorCamera::placeOnFocusArm()
 {
-	const float downAmount = std::clamp(-getForward().y, 0.0f, 1.0f);
-	return std::clamp(
-		(downAmount - kOrbitStartDownAmount) / (kOrbitFullDownAmount - kOrbitStartDownAmount),
-		0.0f,
-		1.0f);
+	setPos(m_cityBuilderFocus - getTransform().forward() * m_cityBuilderFocusDistance);
 }
 
 vec3 EditorCamera::projectedForward() const

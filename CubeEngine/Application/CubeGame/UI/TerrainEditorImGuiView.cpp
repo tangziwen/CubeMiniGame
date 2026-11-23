@@ -91,7 +91,7 @@ void TerrainEditorImGuiView::drawParameterPanel(EditorState& state, TerrainEditi
 		ImGui::TextUnformatted(u8"按住左键拖动笔刷");
 	}
 
-	if (ImGui::Button(u8"退出编辑", ImVec2(-1.0f, 28.0f)))
+	if (ImGui::Button(u8"收起工具", ImVec2(-1.0f, 28.0f)))
 	{
 		state.clear();
 	}

@@ -2,6 +2,8 @@
 
 #include "2D/IMGUISystem.h"
 #include "CubeGame/GameWorld.h"
+#include "CubeGame/GameState.h"
+#include "CubeGame/Editor/BulldozerTarget.h"
 #include "EngineSrc/Game/EditorCamera.h"
 #include "Event/EventMgr.h"
 
@@ -15,9 +17,9 @@ namespace tzw
 		}
 
 		const int TerrainTabIndex = 0;
-		const int RailTabIndex = 1;
-		const int PlacementTabIndex = 2;
-		const int VegetationTabIndex = 3;
+		const int PlacementTabIndex = 1;
+		const int VegetationTabIndex = 2;
+		const int RailTabIndex = 3;
 	}
 
 	void EditorPanel::drawCameraModeCombo()
@@ -31,9 +33,9 @@ namespace tzw
 			return;
 		}
 
-		const char* items[] = { "Free", "City Builder" };
+		const char* items[] = { u8"自由镜头", u8"建造镜头" };
 		int currentItem = camera->mode() == EditorCamera::Mode::CityBuilder ? 1 : 0;
-		if (ImGui::BeginCombo("Camera Mode", items[currentItem], 0))
+		if (ImGui::BeginCombo(u8"镜头", items[currentItem], 0))
 		{
 			for (int n = 0; n < 2; ++n)
 			{
@@ -50,6 +52,14 @@ namespace tzw
 			}
 			ImGui::EndCombo();
 		}
+		if (camera->mode() == EditorCamera::Mode::CityBuilder)
+		{
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip(u8"右键拖动平移，中键拖动旋转或俯仰，滚轮缩放。\nWASD 平移，Q/E 旋转，R/F 俯仰，X 拉近，Y/Z 拉远。");
+			ImGui::Checkbox(u8"边缘滚动", &camera->edgeScrolling);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip(u8"光标靠近窗口边缘时平移地图");
+		}
 	}
 
 	void EditorPanel::drawCameraModeWindow(vec2 screenSize)
@@ -58,7 +68,7 @@ namespace tzw
 			ImVec2(15.0f, screenSize.y - 15.0f),
 			ImGuiCond_Always,
 			ImVec2(0.0f, 1.0f));
-		ImGui::SetNextWindowSize(ImVec2(220.0f, 58.0f), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(220.0f, 74.0f), ImGuiCond_Always);
 		ImGui::Begin("EditorCameraMode", nullptr,
 			ImGuiWindowFlags_NoDecoration
 			| ImGuiWindowFlags_NoMove
@@ -71,6 +81,12 @@ namespace tzw
 	void EditorPanel::drawParameterPanel()
 	{
 		EditorState& state = m_editorController.state();
+		if (state.module == EditorModuleId::Bulldozer)
+		{
+			ImGui::TextUnformatted(u8"推土机");
+			ImGui::TextWrapped(u8"指向物件查看拆除目标，左键拆除。按 B 或 Esc 收起工具。");
+			return;
+		}
 		if (state.module == EditorModuleId::Terrain)
 		{
 			m_terrainView.drawParameterPanel(state, m_editorController.terrain());
@@ -119,8 +135,12 @@ namespace tzw
 		ImVec2 window_pos_pivot = ImVec2(0.5f, 1.0f);
 
 		ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, window_pos_pivot);
-		ImGui::SetNextWindowSize(ImVec2(280.0f, 200.0f), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(280.0f, 236.0f), ImGuiCond_Always);
 		ImGui::Begin("Editor", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar);
+
+		bool bulldozing = m_editorController.state().module == EditorModuleId::Bulldozer;
+		if (ImGui::Selectable(u8"推土机  [B]", bulldozing))
+			toggleBulldozer();
 
 		if (ImGui::BeginTabBar("EditorTabBar", ImGuiTabBarFlags_None))
 		{
@@ -130,22 +150,22 @@ namespace tzw
 				m_terrainView.drawMainTab(m_editorController.state(), m_editorController.terrain());
 				ImGui::EndTabItem();
 			}
-			if (ImGui::BeginTabItem(u8"火车"))
-			{
-				m_editorController.switchToTab(RailTabIndex, EditorModuleId::Rail);
-				m_railView.drawMainTab(m_editorController.state(), m_editorController.rail(), m_inspectPanel);
-				ImGui::EndTabItem();
-			}
-			if (ImGui::BeginTabItem(u8"摆放物"))
+			if (ImGui::BeginTabItem(u8"建筑与景物"))
 			{
 				m_editorController.switchToTab(PlacementTabIndex, EditorModuleId::Placement);
-				ImGui::TextUnformatted(u8"摆放物编辑功能占位");
+				ImGui::TextUnformatted(u8"建筑与景物摆放尚未开放");
 				ImGui::EndTabItem();
 			}
 			if (ImGui::BeginTabItem(u8"植被"))
 			{
 				m_editorController.switchToTab(VegetationTabIndex, EditorModuleId::None);
-				ImGui::TextUnformatted(u8"植被编辑功能占位");
+				ImGui::TextUnformatted(u8"植被摆放尚未开放");
+				ImGui::EndTabItem();
+			}
+			if (ImGui::BeginTabItem(u8"铁路"))
+			{
+				m_editorController.switchToTab(RailTabIndex, EditorModuleId::Rail);
+				m_railView.drawMainTab(m_editorController.state(), m_editorController.rail(), m_inspectPanel);
 				ImGui::EndTabItem();
 			}
 			ImGui::EndTabBar();
@@ -155,6 +175,41 @@ namespace tzw
 
 		m_railView.drawFloatingWindows(m_editorController.state(), m_editorController.rail(), m_inspectPanel);
 		m_inspectPanel.draw(GameWorld::shared()->railSystem());
+		if (m_editorController.state().module == EditorModuleId::Bulldozer && !ImGui::GetIO().WantCaptureMouse
+			&& !GameUISystem::shared()->isNeedShowWindow())
+		{
+			const auto target = BulldozerTarget::pick(Engine::shared()->getMousePos());
+			const std::string label = target.label();
+			if (!label.empty())
+				ImGui::SetTooltip("%s", label.c_str());
+		}
+	}
+
+	void EditorPanel::toggleBulldozer()
+	{
+		auto& state = m_editorController.state();
+		const bool activate = state.module != EditorModuleId::Bulldozer;
+		state.clear();
+		if (activate)
+			state.module = EditorModuleId::Bulldozer;
+	}
+
+	bool EditorPanel::onKeyRelease(int keyCode)
+	{
+		if (GameState::shared()->getPlayerMode() != PlayerMode::Builder || GameUISystem::shared()->isNeedShowWindow()
+			|| GameWorld::shared()->getCurrentState() != GAME_STATE_RUNNING || EditorCamera::isInputBlocked())
+			return false;
+		if (keyCode == TZW_KEY_B)
+		{
+			toggleBulldozer();
+			return true;
+		}
+		if (keyCode == TZW_KEY_ESCAPE && m_editorController.state().module != EditorModuleId::None)
+		{
+			m_editorController.state().clear();
+			return true;
+		}
+		return false;
 	}
 
 	void EditorPanel::onFrameUpdate(float delta)
@@ -175,6 +230,11 @@ namespace tzw
 
 	bool EditorPanel::onMouseRelease(int button, vec2 pos)
 	{
+		if (button == TZW_MOUSE_BUTTON_RIGHT && GameState::shared()->getPlayerMode() == PlayerMode::Builder
+			&& !GameUISystem::shared()->isNeedShowWindow())
+		{
+			return m_editorController.rail().handleSecondaryClick(m_editorController.state());
+		}
 		if (button == TZW_MOUSE_BUTTON_LEFT)
 		{
 			m_editorController.terrain().dragTo(m_editorController.state(), toScreenPosition(pos), true);
@@ -190,6 +250,8 @@ namespace tzw
 
 	void EditorPanel::prepare()
 	{
+		m_editorController.state().clear();
+		m_inspectPanel.close();
 	}
 
 }

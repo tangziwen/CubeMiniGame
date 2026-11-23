@@ -50,7 +50,7 @@
 #include "UI/NewWorldSettingUI.h"
 #include "UI/PainterUI.h"
 #include "UI/InventoryUI.h"
-#include "UI/HudUI.h"
+#include "2D/NotificationSystem.h"
 #include "UI/EditorPanel.h"
 
 
@@ -73,8 +73,7 @@ GameUISystem::GameUISystem(): m_isShowProfiler(false), m_isShowConsole(false),
                               m_fileBrowser(nullptr), m_NewWorldSettingUI(nullptr), m_loadWorldUI(nullptr),
                               m_painterUI(nullptr),
                               m_crossHair(nullptr), m_isVisible(false), m_preAnyShow(false),
-                              m_crossHairTipsInfo(nullptr), m_curInspectPart(nullptr), m_currControlPart(nullptr),
-                              m_isOpenPlayerOverLay(true)
+                              m_crossHairTipsInfo(nullptr), m_curInspectPart(nullptr), m_currControlPart(nullptr)
 
 {
 	m_helperData = Tfile::shared()->getData("helpMain.md", true);
@@ -107,7 +106,6 @@ void GameUISystem::init()
 		//runa
 		LoadingUI::shared()->show();
 		
-		Engine::shared()->setUnlimitedCursor(true);
 	};
 	m_loadWorldUI = new LoadWorldUI();
 	m_loadWorldUI->m_onCreate = [this](std::string worldName)
@@ -121,11 +119,9 @@ void GameUISystem::init()
 		TimerMgr::shared()->addTimer(new Timer(fuck, 0.1f));
 		//runa
 		LoadingUI::shared()->show();
-		Engine::shared()->setUnlimitedCursor(true);
 	};
 	m_painterUI = new PainterUI();
 	m_inventoryUI = new InventoryUI();
-	m_hud = new HudUI();
 	m_editorPanel = new EditorPanel();
 	GameState::shared()->onPlayerModeChanged = [this](PlayerMode mode)
 	{
@@ -156,11 +152,10 @@ void GameUISystem::show()
 
 void GameUISystem::hide()
 {
-	if (GameWorld::shared()->getCurrentState() == GAME_STATE_RUNNING)
-	{
-		Engine::shared()->setUnlimitedCursor(true);
-	}
+	setVisible(false);
 	closeAllOpenedWindow();
+	if (GameWorld::shared()->getCurrentState() == GAME_STATE_RUNNING)
+		refreshCursorAndCrosshair();
 }
 
 void GameUISystem::toggle()
@@ -179,17 +174,16 @@ void GameUISystem::toggle()
 void GameUISystem::drawIMGUI()
 {
 	bool isBlocked = isAnyShow();
-	FPSCamera::setInputBlocked(isBlocked);
-	OrbitCamera::setInputBlocked(isBlocked);
+	FPSCamera::setInputBlocked(true);
+	OrbitCamera::setInputBlocked(true);
+	const bool builderOpen = GameWorld::shared()->getCurrentState() == GAME_STATE_RUNNING
+		&& GameState::shared()->getPlayerMode() == PlayerMode::Builder;
 	const ImGuiIO& io = ImGui::GetIO();
-	const bool editorKeyboardBlocked = io.WantTextInput || io.WantCaptureKeyboard;
-	const bool editorMouseBlocked = io.WantCaptureMouse;
-	EditorCamera::setInputBlocked(GameState::shared()->getPlayerMode() == PlayerMode::Editor
-		? editorKeyboardBlocked
-		: isBlocked);
-	EditorCamera::setMouseInputBlocked(GameState::shared()->getPlayerMode() == PlayerMode::Editor
-		? editorMouseBlocked
-		: isBlocked);
+	const bool menuOpen = isNeedShowWindow();
+	const bool editorKeyboardBlocked = menuOpen || io.WantTextInput || io.WantCaptureKeyboard;
+	const bool editorMouseBlocked = menuOpen || io.WantCaptureMouse;
+	EditorCamera::setInputBlocked(!builderOpen || editorKeyboardBlocked);
+	EditorCamera::setMouseInputBlocked(!builderOpen || editorMouseBlocked);
 	if(GameWorld::shared()->getCurrentState() != GAME_STATE_MAIN_MENU && m_preAnyShow != isBlocked)
 	{
 		refreshCursorAndCrosshair();
@@ -198,33 +192,20 @@ void GameUISystem::drawIMGUI()
 	if(GameWorld::shared()->getCurrentState() == GAME_STATE_MAIN_MENU)
 	{
 		drawEntryInterFace();
-	}else
+	}
+	else if (builderOpen)
 	{
-
-		//Hud / EditorPanel
-		if(GameState::shared()->getPlayerMode() == PlayerMode::Editor)
-		{
-			m_editorPanel->drawIMGUI(nullptr);
-		}
-		else
-		{
-			m_hud->drawIMGUI(nullptr);
-		}
-	//KeyMapper
-		{
-			if(KeyMapper::shared()->isOpen())
-			{
-				KeyMapper::shared()->drawIMGUI(nullptr);
-			}
-		}
+		m_editorPanel->drawIMGUI(nullptr);
+		if (KeyMapper::shared()->isOpen())
+			KeyMapper::shared()->drawIMGUI(nullptr);
 	}
 
 
-	if (isNeedShowWindow() || GameState::shared()->getPlayerMode() == PlayerMode::Editor)
+	if (isNeedShowWindow() || builderOpen)
 	{
 		bool isOpenAbout = false;
 		bool isOpenHelp = false;
-		if(GameState::shared()->getPlayerMode() == PlayerMode::Editor)
+		if (builderOpen)
 		{
 			auto io = ImGui::GetIO();
 			auto style = ImGui::GetStyle();
@@ -256,6 +237,13 @@ void GameUISystem::drawIMGUI()
 			
 			//if(ImGui::ImageButton(reinterpret_cast<ImTextureID>(packageIcon->getTextureId()), ImVec2(IconSize,IconSize), ImVec2(0,1), ImVec2(1,0)))
 			
+			if (ImGui::Button(u8"走进场景", ImVec2(0, IconSize)) && !isNeedShowWindow())
+			{
+				if (!GameWorld::shared()->getPlayer()->visitLayout())
+					NotificationSystem::shared()->push(u8"请将画面中心对准可以落脚的地面", NotificationLevel::Warning);
+			}
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip(u8"从画面中心的地面开始漫步，按 Esc 或右键回到这里");
 			if(ImGui::Button("Inventory",ImVec2(0, IconSize)))
 			{
 				setWindowShow(WindowType::INVENTORY, true);
@@ -514,67 +502,16 @@ void GameUISystem::drawIMGUI()
 			setWindowShow(WindowType::QUICK_DEBUG, isOpen);
 		}
 
-	}else
-	{
-		if(GameWorld::shared()->getCurrentState() == GAME_STATE_RUNNING)
-		{
-			const float DISTANCE = 10.0f;
-			static int corner = 0;
-			ImGuiIO& io = ImGui::GetIO();
-			if (corner != -1)
-			{
-			ImVec2 window_pos = ImVec2((corner & 1) ? io.DisplaySize.x - DISTANCE : DISTANCE, (corner & 2) ? io.DisplaySize.y - DISTANCE : DISTANCE);
-			ImVec2 window_pos_pivot = ImVec2((corner & 1) ? 1.0f : 0.0f, (corner & 2) ? 1.0f : 0.0f);
-			ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, window_pos_pivot);
-			}
-			ImGui::SetNextWindowBgAlpha(0.35f); // Transparent background
-			if (ImGui::Begin("OverLay", 0, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav))
-			{
-			ImGui::Text(" Demo Version");
-			}
-			ImGui::End();
-
-			if(m_isOpenPlayerOverLay)
-			{
-				const float DISTANCE = 10.0f;
-			    static int corner = 1;
-			    ImGuiIO& io = ImGui::GetIO();
-			    if (corner != -1)
-			    {
-			        ImVec2 window_pos = ImVec2((corner & 1) ? io.DisplaySize.x - DISTANCE : DISTANCE, (corner & 2) ? io.DisplaySize.y - DISTANCE : DISTANCE);
-			        ImVec2 window_pos_pivot = ImVec2((corner & 1) ? 1.0f : 0.0f, (corner & 2) ? 1.0f : 0.0f);
-			        ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, window_pos_pivot);
-			    }
-			    ImGui::SetNextWindowBgAlpha(0.75f); // Transparent background
-				ImGui::SetNextWindowSizeConstraints(ImVec2(210, -1), ImVec2(600, -1));
-			    if (ImGui::Begin("PlayerOverLay OverLay", 0, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav))
-			    {
-			    	ImGui::Text("FPS :%.1f", Engine::shared()->FPS());
-			        ImGui::Text("Pos: %s", GameWorld::shared()->getPlayer()->getPos().getStr().c_str());
-		    		if(!GameWorld::shared()->getPlayer()->camera()->getIsEnableGravity())
-		    		{
-		    			ImGui::TextColored(ImVec4(1.0,0.0,0.0,1.0), "Flying Mode('Space'-Up 'Ctrl'-Down)");
-		    		} else
-		    		{
-		    			ImGui::Text("'X' To Activate Flying Mode");
-		    		}
-
-		    		if(BuildingSystem::shared()->isIsInXRayMode())
-		    		{
-		    			ImGui::TextColored(ImVec4(1,0,0,1.0), "XRay Mode On");
-		    		} else
-		    		{
-		    			ImGui::Text("'T' To Activate XRay Mode");
-		    		}
-
-			    	ImGui::Text("'TAB' To Open Menu");
-			    }
-			    ImGui::End();
-				//m_debugInfoPanel.drawIMGUI(nullptr);
-			}
-		}
 	}
-
+	else if (GameWorld::shared()->getCurrentState() == GAME_STATE_RUNNING)
+	{
+		ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_Always);
+		ImGui::SetNextWindowBgAlpha(0.35f);
+		ImGui::Begin("AvatarVisit", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize
+			| ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoInputs);
+		ImGui::TextUnformatted(u8"WASD 漫步  ·  鼠标环顾  ·  Esc 或右键返回建造");
+		ImGui::End();
+	}
 }
 
 bool GameUISystem::onKeyPress(int keyCode)
@@ -629,7 +566,7 @@ bool GameUISystem::isNeedShowWindow()
 
 bool GameUISystem::isAnyShow()
 {
-	return isVisible() || isNeedShowWindow() || GameState::shared()->getPlayerMode() == PlayerMode::Editor;
+	return isVisible() || isNeedShowWindow() || GameState::shared()->getPlayerMode() == PlayerMode::Builder;
 }
 
 void GameUISystem::setIsFileBroswerOpen(bool isOpen)
@@ -789,8 +726,10 @@ void GameUISystem::refreshCursorAndCrosshair()
 	Engine::shared()->setUnlimitedCursor(!anyShow);
 	if (m_crossHair)
 	{
-		m_crossHair->setIsVisible(!anyShow && m_isNeedShowCrossHair);
+		m_crossHair->setIsVisible(false);
 	}
+	if (m_crossHairTipsInfo)
+		m_crossHairTipsInfo->setIsVisible(false);
 	m_preAnyShow = anyShow;
 }
 
@@ -878,7 +817,7 @@ void GameUISystem::drawEntryInterFace()
 
 void GameUISystem::openMainMenu()
 {
-	GameState::shared()->togglePlayerMode();
+	setWindowShow(WindowType::RESUME_MENU, true);
 }
 
 void GameUISystem::setIsNeedShowCrossHair(bool isNeedShow)
@@ -893,6 +832,7 @@ LabelNew* GameUISystem::getCrossHairTipsInfo() const
 
 void GameUISystem::initInGame()
 {
+	m_editorPanel->prepare();
     m_crossHair = Sprite::create("UITexture/cross_hair.png");
 	 
     auto size = m_crossHair->getContentSize();

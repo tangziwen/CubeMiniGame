@@ -19,7 +19,7 @@ namespace tzw
 		void liftUp(float val);
 		void setEffectedIsland(Vehicle* islandGroup);
 		void setPos(vec3 v);
-		bool isHit(Ray ray) override;
+		bool isHit(Ray ray, float* distance = nullptr) override;
 		Drawable3D* getNode() const override;
 		void highLight() override;
 		void unhighLight() override;

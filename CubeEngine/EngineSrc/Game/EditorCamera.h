@@ -4,7 +4,12 @@
 #include "EngineSrc/Base/Camera.h"
 #include "EngineSrc/Event/Event.h"
 
+#include <bitset>
+#include <functional>
+
 namespace tzw {
+
+class Ray;
 
 class EditorCamera : public Camera, public EventListener
 {
@@ -29,8 +34,11 @@ public:
 
 	void setMode(Mode mode);
 	Mode mode() const;
-	void setCityBuilderFocus(vec3 focusWorld);
-	void clearCityBuilderFocus();
+	void setCityBuilderView(vec3 focus, float distance);
+	float focusDistance() const { return m_cityBuilderFocusDistance; }
+	void setFocusConstraint(std::function<void(vec3&)> constraint);
+	void setSurfaceRaycast(std::function<bool(const Ray&, float, vec3&)> raycast);
+	bool edgeScrolling = false;
 	void setMoveSpeed(float speed);
 	float moveSpeed() const;
 	void setRotateSpeed(float speed);
@@ -46,10 +54,10 @@ private:
 	void init(Camera* cloneObj);
 	void syncEulerFromRotation();
 	void applyEulerRotation();
-	void updateCityBuilderRotation(float dt);
-	bool refreshFocusFromCenterPlane();
-	void placeOnFocusArm(float weight);
-	float cityBuilderOrbitWeight();
+	void orbit(float yawDelta, float pitchDelta);
+	void zoom(float steps, const vec3& target);
+	void pan(vec3 offset);
+	void placeOnFocusArm();
 	vec3 projectedForward() const;
 	vec3 projectedRight() const;
 	vec3 yawForward() const;
@@ -59,14 +67,12 @@ private:
 	float m_moveSpeed = 10.0f;
 	float m_rotateSpeed = 90.0f;
 	float m_zoomSpeed = 0.85f;
-	int m_forward = 0;
-	int m_slide = 0;
-	int m_yawRotate = 0;
-	int m_pitchRotate = 0;
+	std::bitset<26> m_letterKeys;
 	bool m_isMoving = false;
-	bool m_isRotating = false;
-	bool m_isFirstMouseMove = true;
-	bool m_cityBuilderFocusValid = false;
+	int m_dragButton = -1;
+	bool m_dragStarted = false;
+	std::function<void(vec3&)> m_constrainFocus;
+	std::function<bool(const Ray&, float, vec3&)> m_surfaceRaycast;
 	vec2 m_oldMousePos;
 	vec3 m_cityBuilderFocus;
 	float m_cityBuilderFocusDistance = 10.0f;

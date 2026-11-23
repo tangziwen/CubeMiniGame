@@ -1,4 +1,7 @@
 #include "EditorController.h"
+#include "BulldozerTarget.h"
+#include "2D/NotificationSystem.h"
+#include "CubeGame/GameWorld.h"
 
 #include "CubeGame/GameState.h"
 #include "CubeGame/UI/InspectPanel.h"
@@ -34,7 +37,7 @@ void EditorController::switchToTab(int tabIndex, EditorModuleId moduleId)
 		return;
 	}
 
-	if (m_state.module != moduleId)
+	if (m_state.module != moduleId && m_state.module != EditorModuleId::Bulldozer)
 	{
 		m_state.clear();
 	}
@@ -43,7 +46,7 @@ void EditorController::switchToTab(int tabIndex, EditorModuleId moduleId)
 
 void EditorController::onFrameUpdate(float delta)
 {
-	if (GameState::shared()->getPlayerMode() == PlayerMode::Editor)
+	if (GameState::shared()->getPlayerMode() == PlayerMode::Builder && !GameUISystem::shared()->isNeedShowWindow())
 	{
 		m_terrainController.updateBrush(m_state, delta);
 		m_railController.syncWorldVisuals(m_state);
@@ -51,12 +54,14 @@ void EditorController::onFrameUpdate(float delta)
 	}
 
 	m_terrainController.updateBrush(EditorState(), delta);
-	m_railController.hideWorldVisuals();
+	if (GameState::shared()->getPlayerMode() == PlayerMode::Builder)
+		m_railController.hideWorldVisuals();
 }
 
 bool EditorController::onMousePress(int button, vec2 cursor, InspectPanel& inspectPanel)
 {
-	if (GameState::shared()->getPlayerMode() != PlayerMode::Editor)
+	if (GameState::shared()->getPlayerMode() != PlayerMode::Builder || GameUISystem::shared()->isNeedShowWindow()
+		|| GameWorld::shared()->getCurrentState() != GAME_STATE_RUNNING)
 	{
 		return false;
 	}
@@ -66,15 +71,17 @@ bool EditorController::onMousePress(int button, vec2 cursor, InspectPanel& inspe
 		{
 			return false;
 		}
+		if (m_state.module == EditorModuleId::Bulldozer)
+		{
+			if (!BulldozerTarget::pick(cursor).demolish())
+				NotificationSystem::shared()->push(u8"这里没有可拆除的物件", NotificationLevel::Warning);
+			return true;
+		}
 		if (m_terrainController.handlePrimaryClick(m_state, cursor))
 		{
 			return true;
 		}
 		return m_railController.handlePrimaryClick(m_state, inspectPanel);
-	}
-	if (button == TZW_MOUSE_BUTTON_RIGHT)
-	{
-		return m_railController.handleSecondaryClick(m_state);
 	}
 	return false;
 }

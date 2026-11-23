@@ -75,6 +75,7 @@ public:
 	BearPart * placeBearingToAttach(Attachment * attach, std::string itemName);
 	SpringPart * placeSpringToAttach(Attachment * attach, std::string itemName);
 	Attachment * rayTest(vec3 pos, vec3 dir, float dist);
+	GamePart* pickPart(const Ray& ray, float maxDistance);
 	GamePart * rayTestPart(vec3 pos, vec3 dir, float dist);
 	GamePart * rayTestPartAny(vec3 pos, vec3 dir, float dist);
 	GamePart * rayTestPartXRay(vec3 pos, vec3 dir, float dist);
@@ -98,6 +99,7 @@ public:
 	void update(float dt);
 	std::set<Vehicle * >& getVehicleList();
 private:
+	std::vector<GamePart*> rayTestCandidates() const;
 	bool m_isInXRayMode;
 public:
 	bool isIsInXRayMode() const;

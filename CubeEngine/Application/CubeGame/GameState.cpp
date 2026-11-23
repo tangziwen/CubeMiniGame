@@ -13,18 +13,23 @@ void GameState::setPlayerMode(PlayerMode mode)
 	if (m_playerMode == mode)
 		return;
 	m_playerMode = mode;
-	if (onPlayerModeChanged)
-		onPlayerModeChanged(mode);
 	for (auto& listener : m_playerModeChangedListeners)
 	{
 		if (listener)
 			listener(mode);
 	}
+	if (onPlayerModeChanged)
+		onPlayerModeChanged(mode);
 }
 
-void GameState::togglePlayerMode()
+void GameState::enterAvatar()
 {
-	setPlayerMode((m_playerMode == PlayerMode::Gameplay) ? PlayerMode::Editor : PlayerMode::Gameplay);
+	setPlayerMode(PlayerMode::Avatar);
+}
+
+void GameState::returnToBuilder()
+{
+	setPlayerMode(PlayerMode::Builder);
 }
 
 void GameState::addPlayerModeChangedListener(std::function<void(PlayerMode)> listener)

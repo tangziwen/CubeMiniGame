@@ -13,6 +13,7 @@ namespace tzw
 {
 	struct Attachment;
 	struct GameItem;
+	class AvatarCamera;
 	class Camera;
 	class EditorCamera;
 	class GamePart;
@@ -37,15 +38,16 @@ namespace tzw
 			ORBIT,
 		};
 		explicit CubePlayer(Node* mainRoot);
+		void enterBuilderView(float savedFocusDistance = 0.0f);
+		bool visitLayout();
+		void onPlayerModeChanged(PlayerMode mode);
 		FPSCamera* camera() const;
 		EditorCamera* editorCamera() const;
 		void setCamera(FPSCamera* camera);
 		vec3 getPos();
 		void setPos(vec3 newPos);
 		void onFrameUpdate(float dt) override;
-		bool onKeyPress(int keyCode) override;
 		bool onKeyRelease(int keyCode) override;
-		bool onMousePress(int button, vec2 pos) override;
 		void modeSwitch(Mode newMode);
 		void initSlots();
 		vec3 getForward() const;
@@ -80,7 +82,6 @@ namespace tzw
 		FPGun * getGun();
 	private:
 		Camera* activeViewCamera() const;
-		void onPlayerModeChanged(PlayerMode mode);
 		void onHitGround();
 		void handleSitDown();
 		PreviewItem * m_previewItem;
@@ -88,6 +89,7 @@ namespace tzw
 		Mode m_currMode;
 		FPSCamera* m_camera;
 		EditorCamera* m_editorCamera;
+		AvatarCamera* m_avatarCamera;
 		OrbitCamera * m_orbitcamera;
 		FPSCamera * m_fpvCamera;
 		FPGun* m_gunModel;
@@ -98,11 +100,7 @@ namespace tzw
 		PaintGun * m_paintGun;
 		GamePart * m_currPointPart;
 		InSeatViewMode m_seatViewMode;
-		Audio * m_footstep;
 		Audio * m_hitGroundSound;
-		vec3 ADSPos;
-		vec3 hipPos;
-		bool isAdsMode = false;
 		std::unordered_map<std::string, FPGun *> m_gunDict;
 	};
 } // namespace tzw

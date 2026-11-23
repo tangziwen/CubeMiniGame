@@ -67,7 +67,7 @@ public:
 	virtual void dumpAttach(rapidjson::Value& partDocObj, rapidjson::Document::AllocatorType& allocator);
 	virtual void loadAttach(rapidjson::Value& partDocObj);
 	void addAttachment(Attachment * newAttach);
-	virtual bool isHit(Ray ray);
+	virtual bool isHit(Ray ray, float* distance = nullptr);
 	virtual void drawInspect();
 	virtual bool isNeedDrawInspect();
 	virtual bool drawInspectNameEdit();
