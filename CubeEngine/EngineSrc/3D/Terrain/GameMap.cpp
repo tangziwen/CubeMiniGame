@@ -23,7 +23,9 @@ int ceilDiv(int value, int divisor)
 	return (value + divisor - 1) / divisor;
 }
 
-constexpr uint32_t TerrainSnapshotVersion = 1;
+constexpr uint32_t TerrainSnapshotVersion = 2;
+constexpr unsigned char ProceduralMaterialReady = 1;
+constexpr unsigned char PaintedMaterial = 2;
 constexpr uint32_t TerrainSnapshotPageSize = GAME_MAX_BUFFER_SIZE;
 constexpr uint32_t TerrainSnapshotVoxelCount =
 	GAME_MAX_BUFFER_SIZE * GAME_MAX_BUFFER_SIZE * GAME_MAX_BUFFER_SIZE;
@@ -828,7 +830,7 @@ bool GameMap::serializeTerrainSnapshot(std::string manifestPath, std::string pag
 		{
 			densityBytes[i] = buffer.m_buff[i].w;
 			const bool materialReady = buffer.m_matReady && buffer.m_matReady[i];
-			matReadyBytes[i] = materialReady ? 1 : 0;
+			matReadyBytes[i] = materialReady ? buffer.m_matReady[i] : 0;
 			const size_t base = static_cast<size_t>(i) * TerrainSnapshotMaterialBytesPerVoxel;
 			if (materialReady)
 			{
@@ -1000,7 +1002,7 @@ bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string p
 		&& readBinaryValue(pageFile, version)
 		&& readBinaryValue(pageFile, pageSize)
 		&& readBinaryValue(pageFile, pageCount)
-		&& version == TerrainSnapshotVersion
+		&& version == static_cast<uint32_t>(manifestVersion)
 		&& pageSize == TerrainSnapshotPageSize
 		&& pageCount == manifestPageCount;
 	if (!ok)
@@ -1073,12 +1075,12 @@ bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string p
 			}
 			if (buffer.m_matReady)
 			{
-				buffer.m_matReady[i] = matReadyBytes[i] ? 1 : 0;
+				buffer.m_matReady[i] = matReadyBytes[i];
 			}
 			const size_t base = static_cast<size_t>(i) * TerrainSnapshotMaterialBytesPerVoxel;
-			buffer.m_buff[i].matInfo.matIndex1 = static_cast<char>(materialBytes[base + 0]);
-			buffer.m_buff[i].matInfo.matIndex2 = static_cast<char>(materialBytes[base + 1]);
-			buffer.m_buff[i].matInfo.matIndex3 = static_cast<char>(materialBytes[base + 2]);
+			buffer.m_buff[i].matInfo.matIndex1 = static_cast<char>(std::min<int>(materialBytes[base + 0], TerrainMaterialCount - 1));
+			buffer.m_buff[i].matInfo.matIndex2 = static_cast<char>(std::min<int>(materialBytes[base + 1], TerrainMaterialCount - 1));
+			buffer.m_buff[i].matInfo.matIndex3 = static_cast<char>(std::min<int>(materialBytes[base + 2], TerrainMaterialCount - 1));
 			buffer.m_buff[i].matInfo.matBlendFactor = materialBytes[base + 3];
 		}
 		buffer.isEdit = true;
@@ -1246,7 +1248,7 @@ void GameMap::ensureVoxelMaterial(int x, int y, int z)
 	buffer.m_buff[index].setMat(matID, 0, 0, vec3(1, 0, 0));
 	if (buffer.m_matReady)
 	{
-		buffer.m_matReady[index] = 1;
+		buffer.m_matReady[index] = ProceduralMaterialReady;
 	}
 }
 
@@ -1289,7 +1291,7 @@ void GameMap::ensurePageDensityComplete(int pageIndexValue)
 	}
 }
 
-void GameMap::setVoxelMaterialReady(int x, int y, int z, bool isReady)
+void GameMap::invalidateProceduralMaterial(int x, int y, int z)
 {
 	if (!isVoxelInDomain(x, y, z))
 	{
@@ -1300,7 +1302,11 @@ void GameMap::setVoxelMaterialReady(int x, int y, int z, bool isReady)
 	{
 		return;
 	}
-	m_totalBuffer[buffIndex].m_matReady[localIndexInPage(x, y, z)] = isReady ? 1 : 0;
+	auto& state = m_totalBuffer[buffIndex].m_matReady[localIndexInPage(x, y, z)];
+	if (state != PaintedMaterial)
+	{
+		state = 0;
+	}
 }
 
 voxelInfo GameMap::makeOutsideVoxel() const
@@ -1352,31 +1358,46 @@ voxelInfo* GameMap::ensureVoxelForWrite(int x, int y, int z)
 bool GameMap::writeVoxelDensity(int x, int y, int z, unsigned char w)
 {
 	voxelInfo* voxel = ensureVoxelForWrite(x, y, z);
-	if (!voxel)
+	if (!voxel || voxel->w == w)
 	{
 		return false;
 	}
 	voxel->w = w;
-	setVoxelMaterialReady(x, y, z, false);
-	setVoxelMaterialReady(x - 1, y, z, false);
-	setVoxelMaterialReady(x + 1, y, z, false);
-	setVoxelMaterialReady(x, y - 1, z, false);
-	setVoxelMaterialReady(x, y + 1, z, false);
-	setVoxelMaterialReady(x, y, z - 1, false);
-	setVoxelMaterialReady(x, y, z + 1, false);
+	invalidateProceduralMaterial(x, y, z);
+	invalidateProceduralMaterial(x - 1, y, z);
+	invalidateProceduralMaterial(x + 1, y, z);
+	invalidateProceduralMaterial(x, y - 1, z);
+	invalidateProceduralMaterial(x, y + 1, z);
+	invalidateProceduralMaterial(x, y, z - 1);
+	invalidateProceduralMaterial(x, y, z + 1);
 	m_totalBuffer[pageIndexForVoxel(x, y, z)].isEdit = true;
 	return true;
 }
 
+int GameMap::paintedMaterial(int x, int y, int z) const
+{
+	if (!hasVoxelPageFor(x, y, z))
+	{
+		return -1;
+	}
+	const auto& page = m_totalBuffer[pageIndexForVoxel(x, y, z)];
+	const int index = localIndexInPage(x, y, z);
+	return page.m_matReady[index] == PaintedMaterial ? page.m_buff[index].matInfo.matIndex1 : -1;
+}
+
 bool GameMap::writeVoxelMaterial(int x, int y, int z, int matIndex)
 {
+	if (matIndex < 0 || matIndex >= TerrainMaterialCount || paintedMaterial(x, y, z) == matIndex)
+	{
+		return false;
+	}
 	voxelInfo* voxel = ensureVoxelForWrite(x, y, z);
 	if (!voxel)
 	{
 		return false;
 	}
 	voxel->setMat(matIndex, 0, 0, vec3(1, 0, 0));
-	setVoxelMaterialReady(x, y, z, true);
+	m_totalBuffer[pageIndexForVoxel(x, y, z)].m_matReady[localIndexInPage(x, y, z)] = PaintedMaterial;
 	m_totalBuffer[pageIndexForVoxel(x, y, z)].isEdit = true;
 	return true;
 }

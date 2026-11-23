@@ -4,6 +4,11 @@
 
 namespace tzw {
 
+class TerrainOctree;
+class TerrainMeshCache;
+class TerrainSampler;
+class GameMap;
+
 enum class TerrainLodDecision
 {
 	RenderSelf,
@@ -26,6 +31,9 @@ class TerrainLodSelector
 public:
 	TerrainLodDecision select(const TerrainOctreeNode& node, const TerrainOctreeConfig& config,
 		const TerrainLodContext& context) const;
+	int updateCompatibleRenderSet(TerrainOctree& octree, TerrainMeshCache& cache,
+		const TerrainSampler& sampler, GameMap* map, const TerrainLodContext& context,
+		float currentTimeSeconds = 0.0f) const;
 };
 
 } // namespace tzw

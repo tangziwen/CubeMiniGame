@@ -71,6 +71,7 @@ set(APP_SOURCES
     CubeGame/ResNode.cpp
     CubeGame/Editor/EditorController.cpp
     CubeGame/Editor/RailEditingController.cpp
+    CubeGame/Editor/TerrainBrushPreview.cpp
     CubeGame/Editor/TerrainEditingController.cpp
     CubeGame/Rail/RailBuildTool.cpp
     CubeGame/Rail/RailLine.cpp
@@ -231,6 +232,7 @@ set(APP_HEADERS
     CubeGame/Editor/EditorController.h
     CubeGame/Editor/EditorState.h
     CubeGame/Editor/RailEditingController.h
+    CubeGame/Editor/TerrainBrushPreview.h
     CubeGame/Editor/TerrainEditingController.h
     CubeGame/Rail/RailBuildTool.h
     CubeGame/Rail/RailLine.h

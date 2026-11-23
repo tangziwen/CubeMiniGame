@@ -12,9 +12,9 @@ namespace tzw {
 		int voxelSize = 0;
 		int cellCount = 0;
 		int minPadding = 0;
-		float cellWorldSize = 1.0f;
 		unsigned char isoLevel = 128;
 
+		TerrainNodeKey nodeKey;
 		TerrainMeshSeamSet seams;
 		TerrainInt3 sampleOrigin;
 		int sampleStride = 0;
@@ -25,14 +25,13 @@ namespace tzw {
 		bool debugLodVertexColorEnabled = true;
 		bool debugLodCheckerboardEnabled = true;
 		int debugLodPower = 0;
-		TerrainNodeKey checkerboardKey;
 	};
 
 	class SurfaceNets : public Singleton<SurfaceNets>
 	{
 	public:
 		SurfaceNets();
-		void generate(vec3 basePoint, Mesh* mesh, const voxelInfo* srcData,
+		void generate(Mesh* mesh, const voxelInfo* srcData,
 			const SurfaceNetsGenerateConfig& config);
 	};
 }

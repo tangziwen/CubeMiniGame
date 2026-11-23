@@ -1,6 +1,5 @@
 #include "TerrainOctree.h"
 #include "GameMapConfig.h"
-#include "TerrainNeighborResolver.h"
 
 #include <algorithm>
 
@@ -145,14 +144,15 @@ void TerrainOctree::markDirtyInBoundsRecursive(TerrainOctreeNode* node, const Te
 	const int s = std::max(stride, 1);
 
 	const TerrainInt3 cellMax = node->region().cellMaxExclusive();
+	// Stitching reads coarse corners two strides away, including the positive endpoint.
 	const TerrainInt3 paddedMin(
-		node->region().voxelMin.x - MIN_PADDING * s,
-		node->region().voxelMin.y - MIN_PADDING * s,
-		node->region().voxelMin.z - MIN_PADDING * s);
+		node->region().voxelMin.x - 2 * s,
+		node->region().voxelMin.y - 2 * s,
+		node->region().voxelMin.z - 2 * s);
 	const TerrainInt3 paddedMax(
-		cellMax.x + MAX_PADDING * s,
-		cellMax.y + MAX_PADDING * s,
-		cellMax.z + MAX_PADDING * s);
+		cellMax.x + 2 * s + 1,
+		cellMax.y + 2 * s + 1,
+		cellMax.z + 2 * s + 1);
 
 	if (bounds.voxelMaxExclusive.x <= paddedMin.x || bounds.voxelMin.x >= paddedMax.x
 		|| bounds.voxelMaxExclusive.y <= paddedMin.y || bounds.voxelMin.y >= paddedMax.y
@@ -168,6 +168,17 @@ void TerrainOctree::markDirtyInBoundsRecursive(TerrainOctreeNode* node, const Te
 	{
 		markDirtyInBoundsRecursive(node->child(i), bounds, count);
 	}
+}
+
+bool TerrainOctree::refineRenderNode(const TerrainNodeKey& key, const TerrainLodContext& context)
+{
+	TerrainOctreeNode* node = m_renderSet.findNode(key);
+	if (!node || !replaceRenderNodeWithChildren(node, context))
+	{
+		return false;
+	}
+	balanceRenderSet(context);
+	return true;
 }
 
 const TerrainOctreeConfig& TerrainOctree::config() const
@@ -222,8 +233,7 @@ void TerrainOctree::traverse(TerrainOctreeNode* node, const TerrainLodContext& c
 
 bool TerrainOctree::balanceRenderSet(const TerrainLodContext& context)
 {
-	const int maxIterations = 64 + m_config.maxDepth * 64;
-	for (int i = 0; i < maxIterations; ++i)
+	while (true)
 	{
 		TerrainOctreeNode* node = findFirstUnbalancedRenderNode();
 		if (!node)
@@ -236,33 +246,27 @@ bool TerrainOctree::balanceRenderSet(const TerrainLodContext& context)
 			return false;
 		}
 	}
-	return false;
 }
 
 TerrainOctreeNode* TerrainOctree::findFirstUnbalancedRenderNode() const
 {
-	TerrainNeighborResolver resolver;
+	// Snapping reads diagonal cells as well as face neighbors. Keep all touching
+	// leaves within 2:1 so the sampling and edit-invalidation footprints agree.
 	for (TerrainOctreeNode* node : m_renderSet.nodes())
 	{
-		if (!node)
+		const TerrainInt3 min = node->region().voxelMin;
+		const TerrainInt3 max = node->region().cellMaxExclusive();
+		for (TerrainOctreeNode* other : m_renderSet.nodes())
 		{
-			continue;
-		}
-
-		const auto neighbors = resolver.findNeighbors(*this, m_renderSet, *node);
-		for (const auto& relation : neighbors)
-		{
-			if (!relation.exists || relation.isBoundary)
+			if (other->key().level <= node->key().level + 1)
 			{
 				continue;
 			}
-
-			if (relation.isCoarser && -relation.levelDelta > 1)
-			{
-				return relation.node;
-			}
-
-			if (relation.isFiner && relation.levelDelta > 1)
+			const TerrainInt3 otherMin = other->region().voxelMin;
+			const TerrainInt3 otherMax = other->region().cellMaxExclusive();
+			if (otherMax.x >= min.x && otherMin.x <= max.x
+				&& otherMax.y >= min.y && otherMin.y <= max.y
+				&& otherMax.z >= min.z && otherMin.z <= max.z)
 			{
 				return node;
 			}

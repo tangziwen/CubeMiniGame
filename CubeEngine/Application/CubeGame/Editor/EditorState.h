@@ -14,11 +14,15 @@ enum class EditorModuleId
 enum class TerrainToolAction
 {
 	None,
+	RaiseSurface,
+	LowerSurface,
+	Flatten,
+	Smooth,
 	CarveSphere,
 	RaiseSphere,
 	CarveBox,
 	RaiseBox,
-	PaintSphere,
+	PaintSurface,
 };
 
 enum class RailEditDomain

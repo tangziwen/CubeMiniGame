@@ -42,15 +42,16 @@ void main()
 	v_worldPos = (TU_mMatrix * vec4(a_position, 1.0)).xyz;
 	v_bc = a_bc;
 	v_color = a_color;
-	v_mat = float[16](0.0);
-	v_mat[a_mat.x] = a_matBlend.x;
-    if (a_mat.y != a_mat.x)
+	v_mat = float[16](0.0,0.0,0.0,0.0, 0.0,0.0,0.0,0.0, 0.0,0.0,0.0,0.0, 0.0,0.0,0.0,0.0);
+	ivec3 material = clamp(a_mat, ivec3(0), ivec3(15));
+	v_mat[material.x] = a_matBlend.x;
+    if (material.y != material.x)
     {
-        v_mat[a_mat.y] = a_matBlend.y;
+        v_mat[material.y] = a_matBlend.y;
     }
-    if (a_mat.z != a_mat.x && a_mat.z != a_mat.y)
+    if (material.z != material.x && material.z != material.y)
     {
-        v_mat[a_mat.z] = a_matBlend.z;
+        v_mat[material.z] = a_matBlend.z;
     }
 
 	v_tangent = (TU_mMatrix * vec4(a_tangent,0.0)).xyz;

@@ -1,0 +1,23 @@
+{
+    "name": "TerrainBrush",
+    "DrawPassType": "Transparent",
+    "techniques": {
+        "default": {
+            "shaders": {
+                "vs": "Shaders/Color_v.glsl",
+                "fs": "Shaders/SpriteColor_f.glsl"
+            },
+            "DepthTestEnable": true,
+            "DepthWriteEnable": false,
+            "BlendEnable": true,
+            "SrcBlendFactor": "SrcAlpha",
+            "DstBlendFactor": "OneMinusSrcAlpha"
+        }
+    },
+    "property": {
+        "attributes": [
+            { "name": "TU_color", "type": "vec4", "default": [0.2, 0.9, 0.85, 0.28] }
+        ],
+        "maps": []
+    }
+}

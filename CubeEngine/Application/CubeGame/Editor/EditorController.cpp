@@ -41,18 +41,20 @@ void EditorController::switchToTab(int tabIndex, EditorModuleId moduleId)
 	m_activeTab = tabIndex;
 }
 
-void EditorController::onFrameUpdate(float)
+void EditorController::onFrameUpdate(float delta)
 {
 	if (GameState::shared()->getPlayerMode() == PlayerMode::Editor)
 	{
+		m_terrainController.updateBrush(m_state, delta);
 		m_railController.syncWorldVisuals(m_state);
 		return;
 	}
 
+	m_terrainController.updateBrush(EditorState(), delta);
 	m_railController.hideWorldVisuals();
 }
 
-bool EditorController::onMousePress(int button, InspectPanel& inspectPanel)
+bool EditorController::onMousePress(int button, vec2 cursor, InspectPanel& inspectPanel)
 {
 	if (GameState::shared()->getPlayerMode() != PlayerMode::Editor)
 	{
@@ -64,7 +66,7 @@ bool EditorController::onMousePress(int button, InspectPanel& inspectPanel)
 		{
 			return false;
 		}
-		if (m_terrainController.handlePrimaryClick(m_state))
+		if (m_terrainController.handlePrimaryClick(m_state, cursor))
 		{
 			return true;
 		}

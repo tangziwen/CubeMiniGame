@@ -249,57 +249,39 @@ vec3 noiseDisturb(vec3 color, float scaleFactor, float minVal, float maxVal)
 	return color * mix(vec3(minVal, minVal, minVal), vec3(maxVal, maxVal, maxVal), noise);
 }
 
-void findBestTwo(out vec3 weight, out vec3 index)
+void findMaterialBlend(out vec3 weight, out vec3 index)
 {
-  float first = 0.0;
-  float second =  0.0;
-  float third = 0.0;
-  int firstIndex = -1;
-  int secondIndex = -1;
-  int thirdIndex = -1;
-  for (int i = 0; i < MAX_MATERIAL ; i ++) 
-  { 
-      /* If current element is greater than first 
-          then update both first and second */
-      if (v_mat[i] > first) 
-      { 
-
-          third = second; 
-          thirdIndex = secondIndex;
-          second = first; 
-          secondIndex = firstIndex;
-          first = v_mat[i];
-          firstIndex = i;
-      }
-      /* If arr[i] is in between first and  
-          second then update second  */
-      else if (v_mat[i] > second && v_mat[i] < first)
-      {
-        third = second;
-        thirdIndex = secondIndex;
-        second = v_mat[i];
-        secondIndex = i;
-      }
-      else if (v_mat[i] > third && v_mat[i] < second)
-      {
-        third = v_mat[i];
-        thirdIndex = i;
-      }
-  }
-    index = vec3(firstIndex, secondIndex, 0);
-    //re-weight
-    float firstweight = float(first)/ float(first + second + third);
-    float secondWeight = float(second)/ float(first + second + third);
-    float thirdWeight = 1.0 - firstweight - secondWeight;
-    weight = vec3(firstweight, 1.0 - firstweight, thirdWeight);
+	weight = vec3(0.0);
+	index = vec3(0.0);
+	for (int i = 0; i < MAX_MATERIAL; ++i)
+	{
+		float w = v_mat[i];
+		if (w > weight.x)
+		{
+			weight = vec3(w, weight.xy);
+			index = vec3(float(i), index.xy);
+		}
+		else if (w > weight.y)
+		{
+			weight.yz = vec2(w, weight.y);
+			index.yz = vec2(float(i), index.y);
+		}
+		else if (w > weight.z)
+		{
+			weight.z = w;
+			index.z = float(i);
+		}
+	}
+	float total = dot(weight, vec3(1.0));
+	weight = total > 0.0 ? weight / total : vec3(1.0, 0.0, 0.0);
 }
 
 vec4 getTerrainTex(sampler2D samp)
 {
-  //find best two
+
   vec3 weight = vec3(1, 0, 0);
   vec3 texIndex = vec3(13, 13, 13);
-  findBestTwo(weight, texIndex);
+  findMaterialBlend(weight, texIndex);
   float uv_grass = 5.0;
   vec3 detailTex = triplanarSample(samp,texIndex.x ,1.0 / uv_grass).xyz * weight.x + triplanarSample(samp, texIndex.y, 1.0 / uv_grass).xyz * weight.y + triplanarSample(samp, texIndex.z, 1.0 / uv_grass).xyz * weight.z;
   return vec4(detailTex, 1.0); 

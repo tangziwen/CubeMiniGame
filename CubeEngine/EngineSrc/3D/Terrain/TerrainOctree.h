@@ -24,6 +24,7 @@ public:
 	TerrainOctreeNode* ensureNode(const TerrainNodeKey& key);
 	bool markDirty(const TerrainNodeKey& key);
 	int markDirtyInBounds(const TerrainEditBounds& bounds);
+	bool refineRenderNode(const TerrainNodeKey& key, const TerrainLodContext& context);
 
 	const TerrainOctreeConfig& config() const;
 	const TerrainRenderSet& renderSet() const;

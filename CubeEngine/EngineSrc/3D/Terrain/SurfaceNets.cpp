@@ -5,15 +5,11 @@
 #include <array>
 #include <cmath>
 #include <vector>
+#include <map>
 
 namespace tzw {
 
 namespace {
-	float convertToRange(unsigned char input)
-	{
-		return (static_cast<float>(input) / 255.0f) * 2.0f - 1.0f;
-	}
-
 	int getIndex(int x, int y, int z, int voxelSize)
 	{
 		return z + y * voxelSize + x * voxelSize * voxelSize;
@@ -46,18 +42,6 @@ namespace {
 			{{{{0, 1, 0}}, {{0, 1, 1}}}}
 		}};
 		return pairs;
-	}
-
-	vec3 interpolate(vec3 p1, unsigned char v1Char, vec3 p2, unsigned char v2Char)
-	{
-		const float v1 = convertToRange(v1Char);
-		const float v2 = convertToRange(v2Char);
-		if (std::abs(v1 - v2) < 1e-5f)
-		{
-			return p1;
-		}
-		const float t = (0.0f - v1) / (v2 - v1);
-		return vec3(p1.x + t * (p2.x - p1.x), p1.y + t * (p2.y - p1.y), p1.z + t * (p2.z - p1.z));
 	}
 
 	VertexData makeVertexData(vec3 position, const voxelInfo& voxel)
@@ -96,85 +80,9 @@ namespace {
 		{
 			return color;
 		}
-		const int parity = (config.checkerboardKey.x + config.checkerboardKey.y + config.checkerboardKey.z) & 1;
+		const int parity = (config.nodeKey.x + config.nodeKey.y + config.nodeKey.z) & 1;
 		const float multiplier = parity ? 0.6f : 1.0f;
 		return vec4(color.x * multiplier, color.y * multiplier, color.z * multiplier, color.w);
-	}
-
-	struct DualVertexResult
-	{
-		bool exists = false;
-		vec3 localCenter;
-		vec3 worldPosition;
-		voxelInfo material;
-	};
-
-	DualVertexResult calculateDualVertex(vec3 basePoint, const voxelInfo* srcData, int voxelSize,
-		int minCell, float cellWorldSize, unsigned char isoLevel,
-		const SurfaceNetsGenerateConfig& config, int x, int y, int z)
-	{
-		DualVertexResult result;
-
-		const unsigned char corners[8] = {
-			getValue(srcData, voxelSize, x, y, z),
-			getValue(srcData, voxelSize, x + 1, y, z),
-			getValue(srcData, voxelSize, x + 1, y + 1, z),
-			getValue(srcData, voxelSize, x, y + 1, z),
-			getValue(srcData, voxelSize, x, y, z + 1),
-			getValue(srcData, voxelSize, x + 1, y, z + 1),
-			getValue(srcData, voxelSize, x + 1, y + 1, z + 1),
-			getValue(srcData, voxelSize, x, y + 1, z + 1)
-		};
-
-		int mask = 0;
-		for (int i = 0; i < 8; ++i)
-		{
-			if (corners[i] < isoLevel) mask |= (1 << i);
-		}
-		if (mask == 0 || mask == 0xff)
-		{
-			return result;
-		}
-
-		// Surface Nets stores one dual vertex per active cell. The vertex is
-		// the average of this cell's zero-crossing edge intersections.
-		vec3 sum(0, 0, 0);
-		int count = 0;
-		for (const auto& edge : edgePairs())
-		{
-			const int dx1 = edge[0][0], dy1 = edge[0][1], dz1 = edge[0][2];
-			const int dx2 = edge[1][0], dy2 = edge[1][1], dz2 = edge[1][2];
-			const unsigned char v1 = getValue(srcData, voxelSize, x + dx1, y + dy1, z + dz1);
-			const unsigned char v2 = getValue(srcData, voxelSize, x + dx2, y + dy2, z + dz2);
-			if ((v1 < isoLevel) != (v2 < isoLevel))
-			{
-				const vec3 p1(static_cast<float>(x + dx1), static_cast<float>(y + dy1), static_cast<float>(z + dz1));
-				const vec3 p2(static_cast<float>(x + dx2), static_cast<float>(y + dy2), static_cast<float>(z + dz2));
-				sum += interpolate(p1, v1, p2, v2);
-				++count;
-			}
-		}
-		if (count == 0)
-		{
-			return result;
-		}
-
-		const vec3 center = sum / static_cast<float>(count);
-		const vec3 finalPosition = basePoint
-			+ (center - vec3(static_cast<float>(minCell)))
-			* cellWorldSize;
-		const int matX = std::clamp(static_cast<int>(center.x), 0, voxelSize - 1);
-		const int matY = std::clamp(static_cast<int>(center.y), 0, voxelSize - 1);
-		const int matZ = std::clamp(static_cast<int>(center.z), 0, voxelSize - 1);
-		const TerrainInt3 materialSample = config.sampleOrigin
-			+ TerrainInt3(matX, matY, matZ) * config.sampleStride;
-
-		result.exists = true;
-		result.localCenter = center;
-		result.worldPosition = finalPosition;
-		result.material = GameMap::shared()->sampleVoxel(
-			materialSample.x, materialSample.y, materialSample.z);
-		return result;
 	}
 
 	void addTriangleIfValid(Mesh* mesh, int i0, int i1, int i2)
@@ -205,6 +113,33 @@ namespace {
 		{
 			return;
 		}
+		const vec3& p0 = mesh->m_vertices[c1].m_pos;
+		const vec3& p1 = mesh->m_vertices[c2].m_pos;
+		const vec3& p2 = mesh->m_vertices[c3].m_pos;
+		const vec3& p3 = mesh->m_vertices[c4].m_pos;
+		const vec3 first = vec3::CrossProduct(p1 - p0, p2 - p0);
+		const vec3 second = vec3::CrossProduct(p2 - p0, p3 - p0);
+		const vec3 normal = first + second;
+		const vec3 alternateFirst = vec3::CrossProduct(p1 - p0, p3 - p0);
+		const vec3 alternateSecond = vec3::CrossProduct(p2 - p1, p3 - p1);
+		const float quality = std::min(vec3::DotProduct(first, normal), vec3::DotProduct(second, normal));
+		const float alternateQuality = std::min(vec3::DotProduct(alternateFirst, normal),
+			vec3::DotProduct(alternateSecond, normal));
+		// Snapping can make a quad concave. Keep the diagonal inside the polygon.
+		if (quality < 0.0f && alternateQuality > quality)
+		{
+			if (flipWinding)
+			{
+				addTriangleIfValid(mesh, c1, c4, c2);
+				addTriangleIfValid(mesh, c2, c4, c3);
+			}
+			else
+			{
+				addTriangleIfValid(mesh, c1, c2, c4);
+				addTriangleIfValid(mesh, c2, c3, c4);
+			}
+			return;
+		}
 		if (flipWinding)
 		{
 			addTriangleIfValid(mesh, c1, c3, c2);
@@ -217,475 +152,12 @@ namespace {
 		}
 	}
 
-	struct FaceInfo
+	struct CellVertex
 	{
-		int axis = 0;
-		int side = 0;
-		int tangential[2] = { 1, 2 };
+		TerrainNodeKey owner;
+		int stride = 0;
+		int index = -1;
 	};
-
-	FaceInfo getFaceInfo(int faceIndex)
-	{
-		FaceInfo info;
-		info.axis = faceIndex / 2;
-		info.side = (faceIndex % 2 == 0) ? -1 : +1;
-		info.tangential[0] = (info.axis + 1) % 3;
-		info.tangential[1] = (info.axis + 2) % 3;
-		return info;
-	}
-
-	DualVertexResult calculateCoarseDualVertexForFineCell(const SurfaceNetsGenerateConfig& config,
-		const int localCell[3])
-	{
-		DualVertexResult result;
-
-		const int s = config.sampleStride;
-		const unsigned char isoLevel = config.isoLevel;
-		if (s <= 0)
-		{
-			return result;
-		}
-
-		// Stitch vertices on a fine chunk snap to the owning coarse cell's
-		// dual vertex. That coarse cell is sampled directly from GameMap so
-		// the transition uses the same source data as the coarser neighbor.
-		const int coarseCell[3] = {
-			static_cast<int>(std::floor((config.sampleOrigin.x + localCell[0] * s) / (2.0f * s))),
-			static_cast<int>(std::floor((config.sampleOrigin.y + localCell[1] * s) / (2.0f * s))),
-			static_cast<int>(std::floor((config.sampleOrigin.z + localCell[2] * s) / (2.0f * s)))
-		};
-
-		const int coarseOrigin[3] = {
-			coarseCell[0] * 2 * s,
-			coarseCell[1] * 2 * s,
-			coarseCell[2] * 2 * s
-		};
-
-		GameMap* map = GameMap::shared();
-		auto sampleCoarseCorner = [&](int dx, int dy, int dz) -> unsigned char
-		{
-			return map->sampleVoxelDensity(
-				coarseOrigin[0] + dx * 2 * s,
-				coarseOrigin[1] + dy * 2 * s,
-				coarseOrigin[2] + dz * 2 * s);
-		};
-
-		int insideCount = 0;
-		for (int dz = 0; dz <= 1; ++dz)
-		{
-			for (int dy = 0; dy <= 1; ++dy)
-			{
-				for (int dx = 0; dx <= 1; ++dx)
-				{
-					if (sampleCoarseCorner(dx, dy, dz) < isoLevel)
-					{
-						++insideCount;
-					}
-				}
-			}
-		}
-		if (insideCount == 0 || insideCount == 8)
-		{
-			return result;
-		}
-
-		vec3 sum(0, 0, 0);
-		int count = 0;
-		for (const auto& edge : edgePairs())
-		{
-			const unsigned char v1 = sampleCoarseCorner(edge[0][0], edge[0][1], edge[0][2]);
-			const unsigned char v2 = sampleCoarseCorner(edge[1][0], edge[1][1], edge[1][2]);
-			if ((v1 < isoLevel) != (v2 < isoLevel))
-			{
-				const vec3 p1(
-					static_cast<float>(coarseOrigin[0] + edge[0][0] * 2 * s),
-					static_cast<float>(coarseOrigin[1] + edge[0][1] * 2 * s),
-					static_cast<float>(coarseOrigin[2] + edge[0][2] * 2 * s));
-				const vec3 p2(
-					static_cast<float>(coarseOrigin[0] + edge[1][0] * 2 * s),
-					static_cast<float>(coarseOrigin[1] + edge[1][1] * 2 * s),
-					static_cast<float>(coarseOrigin[2] + edge[1][2] * 2 * s));
-				sum += interpolate(p1, v1, p2, v2);
-				++count;
-			}
-		}
-		if (count == 0)
-		{
-			return result;
-		}
-
-		const vec3 centerGlobal = sum / static_cast<float>(count);
-		result.exists = true;
-		result.worldPosition = config.mapOffset + centerGlobal * config.blockSize;
-		return result;
-	}
-
-	bool isStitchFace(const SurfaceNetsGenerateConfig& config, int faceIndex)
-	{
-		return config.seams.faces[faceIndex].mode == TerrainMeshSeamMode::StitchToCoarser;
-	}
-
-	bool edgeTouchesFace(int edgeAxis, const int cell[3], int faceIndex, int minCell, int maxCell)
-	{
-		const FaceInfo face = getFaceInfo(faceIndex);
-		// Edges parallel to the face normal touch the face from the cell just
-		// inside the boundary; tangent edges lie directly on the boundary plane.
-		if (edgeAxis == face.axis)
-		{
-			return face.side < 0
-				? cell[face.axis] == minCell - 1
-				: cell[face.axis] == maxCell - 1;
-		}
-		return face.side < 0
-			? cell[face.axis] == minCell
-			: cell[face.axis] == maxCell;
-	}
-
-	bool rangesOverlap(int minA, int maxA, int minB, int maxB)
-	{
-		return minA < maxB && minB < maxA;
-	}
-
-	struct FaceAxisRange
-	{
-		int minValue = 0;
-		int maxValue = 0;
-		bool isPoint = false;
-	};
-
-	void edgeFaceRange(int edgeAxis, const int cell[3], int tangentAxis,
-		FaceAxisRange& range)
-	{
-		if (edgeAxis == tangentAxis)
-		{
-			range.minValue = cell[tangentAxis];
-			range.maxValue = cell[tangentAxis] + 1;
-			range.isPoint = false;
-		}
-		else
-		{
-			range.minValue = cell[tangentAxis];
-			range.maxValue = cell[tangentAxis];
-			range.isPoint = true;
-		}
-	}
-
-	uint8_t halfMaskForRange(const FaceAxisRange& range, int minCell, int maxCell)
-	{
-		const int mid = (minCell + maxCell) / 2;
-		if (range.isPoint)
-		{
-			const int value = std::clamp(range.minValue, minCell, maxCell);
-			if (value == mid)
-			{
-				return 0x3;
-			}
-			return value < mid ? 0x1 : 0x2;
-		}
-
-		int rangeMin = std::max(range.minValue, minCell);
-		int rangeMax = std::min(range.maxValue, maxCell);
-		if (rangeMin >= rangeMax)
-		{
-			const int value = std::clamp(range.minValue, minCell, maxCell);
-			return value < mid ? 0x1 : 0x2;
-		}
-
-		uint8_t mask = 0;
-		if (rangesOverlap(rangeMin, rangeMax, minCell, mid))
-		{
-			mask |= 0x1;
-		}
-		if (rangesOverlap(rangeMin, rangeMax, mid, maxCell))
-		{
-			mask |= 0x2;
-		}
-		return mask;
-	}
-
-	uint8_t edgeCoverageMaskOnFace(int edgeAxis, const int cell[3],
-		int faceIndex, int minCell, int maxCell)
-	{
-		const FaceInfo face = getFaceInfo(faceIndex);
-		// Finer neighbors can cover only part of a face. Project this edge
-		// onto the face's two tangent axes and encode the covered quadrant(s).
-		FaceAxisRange range0;
-		FaceAxisRange range1;
-		edgeFaceRange(edgeAxis, cell, face.tangential[0], range0);
-		edgeFaceRange(edgeAxis, cell, face.tangential[1], range1);
-		const uint8_t mask0 = halfMaskForRange(range0, minCell, maxCell);
-		const uint8_t mask1 = halfMaskForRange(range1, minCell, maxCell);
-		uint8_t mask = 0;
-		for (int half1 = 0; half1 < 2; ++half1)
-		{
-			if ((mask1 & (1u << half1)) == 0)
-			{
-				continue;
-			}
-			for (int half0 = 0; half0 < 2; ++half0)
-			{
-				if ((mask0 & (1u << half0)) != 0)
-				{
-					mask |= static_cast<uint8_t>(1u << (half0 + half1 * 2));
-				}
-			}
-		}
-		return mask;
-	}
-
-	bool shouldSuppressEdgeForFiner(const SurfaceNetsGenerateConfig& config,
-		int edgeAxis, const int cell[3])
-	{
-		const int minCell = config.minPadding;
-		const int maxCell = minCell + config.cellCount;
-		for (int faceIndex = 0; faceIndex < 6; ++faceIndex)
-		{
-			const FaceInfo face = getFaceInfo(faceIndex);
-			// Edges running along a seam face can be generated by this chunk;
-			// edges crossing a face covered by finer chunks are owned by those
-			// finer chunks when their coverage mask overlaps the edge.
-			if (edgeAxis == face.axis)
-			{
-				continue;
-			}
-			if (config.seams.faces[faceIndex].mode != TerrainMeshSeamMode::SuppressForFiner)
-			{
-				continue;
-			}
-			if (!edgeTouchesFace(edgeAxis, cell, faceIndex, minCell, maxCell))
-			{
-				continue;
-			}
-			const uint8_t coverageMask = config.seams.faces[faceIndex].finerCoverageMask;
-			const uint8_t edgeMask = edgeCoverageMaskOnFace(edgeAxis, cell, faceIndex, minCell, maxCell);
-			if ((coverageMask & edgeMask) != 0)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	bool positiveAxisEdgeOwnedByNeighbor(const SurfaceNetsGenerateConfig& config, int axis)
-	{
-		// Same-level chunks share boundary edges by letting the positive-side
-		// neighbor emit them, preventing duplicate quads on +X/+Y/+Z faces.
-		return config.seams.faces[axis * 2 + 1].mode == TerrainMeshSeamMode::SameLevel;
-	}
-
-	bool edgeTouchesStitchFace(const SurfaceNetsGenerateConfig& config,
-		int edgeAxis, const int cell[3])
-	{
-		const int minCell = config.minPadding;
-		const int maxCell = minCell + config.cellCount;
-		for (int faceIndex = 0; faceIndex < 6; ++faceIndex)
-		{
-			if (!isStitchFace(config, faceIndex))
-			{
-				continue;
-			}
-			if (edgeTouchesFace(edgeAxis, cell, faceIndex, minCell, maxCell))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	bool isOnStitchFace(const SurfaceNetsGenerateConfig& config, const int cell[3])
-	{
-		const int minCellExt = config.minPadding - 1;
-		const int maxCell = config.minPadding + config.cellCount;
-		for (int axis = 0; axis < 3; ++axis)
-		{
-			if (cell[axis] == minCellExt && isStitchFace(config, axis * 2))
-			{
-				return true;
-			}
-			if (cell[axis] == maxCell && isStitchFace(config, axis * 2 + 1))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	uint8_t stitchPreserveFineBorderBit(int tangentIndex, int side)
-	{
-		return static_cast<uint8_t>(1u << (tangentIndex * 2 + (side > 0 ? 1 : 0)));
-	}
-
-	bool shouldSnapStitchCell(const SurfaceNetsGenerateConfig& config,
-		int faceIndex, const FaceInfo& face, const int cell[3])
-	{
-		const int minCell = config.minPadding;
-		const int minCellExt = minCell - 1;
-		const int maxCell = minCell + config.cellCount;
-		const uint8_t preserveMask = config.seams.faces[faceIndex].stitchPreserveFineBorderMask;
-		for (int i = 0; i < 2; ++i)
-		{
-			const int tangentAxis = face.tangential[i];
-			if ((cell[tangentAxis] == minCellExt || cell[tangentAxis] == minCell)
-				&& (preserveMask & stitchPreserveFineBorderBit(i, -1)) != 0)
-			{
-				return false;
-			}
-			if ((cell[tangentAxis] == maxCell - 1 || cell[tangentAxis] == maxCell)
-				&& (preserveMask & stitchPreserveFineBorderBit(i, +1)) != 0)
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
-	bool shouldGenerateCellVertex(const SurfaceNetsGenerateConfig& config, int x, int y, int z)
-	{
-		const int minCell = config.minPadding;
-		const int maxCell = minCell + config.cellCount;
-		const int minCellExt = minCell - 1;
-		const int cell[3] = { x, y, z };
-		// The normal range includes one negative halo layer so this chunk can
-		// build quads on its negative boundaries.
-		for (int axis = 0; axis < 3; ++axis)
-		{
-			if (cell[axis] < minCellExt || cell[axis] > maxCell)
-			{
-				return false;
-			}
-		}
-		if (isOnStitchFace(config, cell))
-		{
-			return true;
-		}
-		// Positive halo cells are only useful on stitch-to-coarser faces. On
-		// same-level or regular faces the positive neighbor owns that side.
-		for (int axis = 0; axis < 3; ++axis)
-		{
-			if (cell[axis] == maxCell && !isStitchFace(config, axis * 2 + 1))
-			{
-				return false;
-			}
-		}
-		return true;
-	}
-
-	bool shouldEmitSurfaceEdge(const SurfaceNetsGenerateConfig& config, int axis, int x, int y, int z)
-	{
-		const int minCell = config.minPadding;
-		const int maxCell = minCell + config.cellCount;
-		const int minCellExt = minCell - 1;
-		const int cell[3] = { x, y, z };
-		// Surface edges are considered at voxel edges, then expanded into
-		// quads using the four neighboring dual vertices. This chunk owns the
-		// negative-side edge layer and only keeps positive-side layers when
-		// stitching or neighbor ownership rules require it.
-		if (cell[axis] < minCellExt || cell[axis] > maxCell - 1)
-		{
-			return false;
-		}
-		if (shouldSuppressEdgeForFiner(config, axis, cell))
-		{
-			return false;
-		}
-		// On same-level positive faces, the adjacent chunk emits the boundary
-		// edge to avoid duplicate triangles.
-		if (cell[axis] == maxCell - 1 && positiveAxisEdgeOwnedByNeighbor(config, axis))
-		{
-			return false;
-		}
-		const bool touchesStitchFace = edgeTouchesStitchFace(config, axis, cell);
-
-		for (int tangentAxis = 0; tangentAxis < 3; ++tangentAxis)
-		{
-			if (tangentAxis == axis)
-			{
-				continue;
-			}
-			if (cell[tangentAxis] < minCell || cell[tangentAxis] > maxCell)
-			{
-				return false;
-			}
-			if (cell[tangentAxis] == maxCell
-				&& !isStitchFace(config, tangentAxis * 2 + 1)
-				&& !touchesStitchFace)
-			{
-				// Max-side tangent cells need a stitch face to justify reaching
-				// into the positive halo; otherwise that area belongs outside
-				// this chunk's triangle ownership.
-				return false;
-			}
-		}
-		return true;
-	}
-
-	void snapStitchedFaceLayer(Mesh* mesh, const SurfaceNetsGenerateConfig& config,
-		std::vector<int>& cellVertexIndex, int faceIndex, int faceLocal)
-	{
-		const FaceInfo face = getFaceInfo(faceIndex);
-		const int minCell = config.minPadding;
-		const int maxCell = minCell + config.cellCount;
-		const int minCellExt = minCell - 1;
-		const int voxelSize = config.voxelSize;
-
-		for (int u = minCellExt; u <= maxCell; ++u)
-		{
-			for (int v = minCellExt; v <= maxCell; ++v)
-			{
-				// Each candidate fine-border cell on this face is snapped to
-				// the corresponding coarse dual vertex unless the seam mask
-				// preserves that fine border for a neighboring finer patch.
-				int localCell[3] = { 0, 0, 0 };
-				localCell[face.axis] = faceLocal;
-				localCell[face.tangential[0]] = u;
-				localCell[face.tangential[1]] = v;
-				if (!shouldSnapStitchCell(config, faceIndex, face, localCell))
-				{
-					continue;
-				}
-				const int index = cellVertexIndex[getIndex(
-					localCell[0], localCell[1], localCell[2], voxelSize)];
-				if (index < 0)
-				{
-					continue;
-				}
-				const DualVertexResult coarseVertex = calculateCoarseDualVertexForFineCell(
-					config, localCell);
-				if (!coarseVertex.exists)
-				{
-					continue;
-				}
-				mesh->m_vertices[index].m_pos = coarseVertex.worldPosition;
-				mesh->m_vertices[index].m_texCoord = vec2(
-					coarseVertex.worldPosition.x,
-					coarseVertex.worldPosition.z);
-				if (config.debugLodVertexColorEnabled)
-				{
-					mesh->m_vertices[index].m_color = vec4(1, 1, 0, 1);
-				}
-			}
-		}
-	}
-
-	void snapStitchedFaceVertices(Mesh* mesh, const SurfaceNetsGenerateConfig& config,
-		std::vector<int>& cellVertexIndex, int faceIndex)
-	{
-		const FaceInfo face = getFaceInfo(faceIndex);
-		const int minCell = config.minPadding;
-		const int maxCell = minCell + config.cellCount;
-		// Stitching adjusts the boundary layer and the adjacent inner layer so
-		// quads that straddle the face reuse coarse-aligned dual positions.
-		if (face.side < 0)
-		{
-			snapStitchedFaceLayer(mesh, config, cellVertexIndex, faceIndex, minCell - 1);
-			snapStitchedFaceLayer(mesh, config, cellVertexIndex, faceIndex, minCell);
-		}
-		else
-		{
-			snapStitchedFaceLayer(mesh, config, cellVertexIndex, faceIndex, maxCell - 1);
-			snapStitchedFaceLayer(mesh, config, cellVertexIndex, faceIndex, maxCell);
-		}
-	}
 
 } // namespace
 
@@ -693,124 +165,167 @@ SurfaceNets::SurfaceNets()
 {
 }
 
-void SurfaceNets::generate(vec3 basePoint, Mesh* mesh, const voxelInfo* srcData,
+void SurfaceNets::generate(Mesh* mesh, const voxelInfo* srcData,
 	const SurfaceNetsGenerateConfig& config)
 {
-	if (!mesh || !srcData)
+	const int size = config.voxelSize;
+	const int first = config.minPadding;
+	const int end = first + config.cellCount;
+	const int stride = config.sampleStride;
+	if (!mesh || !srcData || stride <= 0 || config.cellCount <= 0
+		|| first <= 0 || end + 1 >= size || config.blockSize <= 0.0f)
 	{
 		return;
 	}
 
-	const int voxelSize = config.voxelSize;
-	const int cellCount = config.cellCount;
-	const int minCell = config.minPadding;
-	const int maxCell = minCell + cellCount;
-	const int minCellExt = minCell - 1;
-	const float cellWorldSize = config.cellWorldSize;
-	const unsigned char isoLevel = config.isoLevel;
-	if (voxelSize <= 0 || cellCount <= 0 || minCell <= 0 || cellWorldSize <= 0.0f
-		|| minCellExt < 0 || maxCell + 1 >= voxelSize)
+	GameMap* map = GameMap::shared();
+	auto density = [&](const TerrainInt3& point) -> unsigned char
 	{
-		return;
-	}
-	std::vector<int> cellVertexIndex(voxelSize * voxelSize * voxelSize, -1);
-
-	// ---- Pass 1: dual vertex generation ------------------------------------
-	// Negative-side halo cells are generated so this chunk can own the seam
-	// on its -X/-Y/-Z boundaries. Positive-side halo cells are generated only
-	// for fine-to-coarse stitch faces, where this fine chunk owns the transition.
-	for (int z = minCellExt; z <= maxCell; ++z)
-	{
-		for (int y = minCellExt; y <= maxCell; ++y)
+		if (point.x < 0 || point.y < 0 || point.z < 0
+			|| point.x >= config.domainSize.x || point.y >= config.domainSize.y
+			|| point.z >= config.domainSize.z)
 		{
-			for (int x = minCellExt; x <= maxCell; ++x)
+			return 255;
+		}
+		const TerrainInt3 delta = point - config.sampleOrigin;
+		if (delta.x >= 0 && delta.y >= 0 && delta.z >= 0
+			&& delta.x % stride == 0 && delta.y % stride == 0 && delta.z % stride == 0)
+		{
+			const TerrainInt3 local(delta.x / stride, delta.y / stride, delta.z / stride);
+			if (local.x < size && local.y < size && local.z < size)
 			{
-				if (!shouldGenerateCellVertex(config, x, y, z))
+				return getValue(srcData, size, local.x, local.y, local.z);
+			}
+		}
+		return map->sampleVoxelDensity(point.x, point.y, point.z);
+	};
+
+	std::vector<CellVertex> cells(size * size * size);
+	std::map<std::array<int, 4>, int> vertices;
+	for (int x = first - 1; x <= end; ++x)
+	{
+		for (int y = first - 1; y <= end; ++y)
+		{
+			for (int z = first - 1; z <= end; ++z)
+			{
+				CellVertex& cell = cells[getIndex(x, y, z, size)];
+				cell.owner = config.nodeKey;
+				cell.stride = stride;
+				const TerrainInt3 point = config.sampleOrigin + TerrainInt3(x, y, z) * stride;
+				// Snap only halo cells into their actual coarse owner; interior cells stay fine.
+				for (const TerrainMeshNeighbor& neighbor : config.seams.neighbors)
+				{
+					if (neighbor.region.containsCell(point))
+					{
+						cell.owner = neighbor.key;
+						cell.stride = neighbor.sampleStride;
+						break;
+					}
+				}
+				// A finer incident cell owns the edge and will generate its sub-edges.
+				if (cell.stride < stride)
 				{
 					continue;
 				}
-				const DualVertexResult vertex = calculateDualVertex(
-					basePoint, srcData, voxelSize, minCell, cellWorldSize, isoLevel,
-					config, x, y, z);
-				if (!vertex.exists)
+				const int step = cell.stride;
+				const TerrainInt3 origin(
+					static_cast<int>(std::floor(static_cast<double>(point.x) / step)) * step,
+					static_cast<int>(std::floor(static_cast<double>(point.y) / step)) * step,
+					static_cast<int>(std::floor(static_cast<double>(point.z) / step)) * step);
+				const std::array<int, 4> key = { origin.x, origin.y, origin.z, step };
+				auto cached = vertices.find(key);
+				if (cached != vertices.end())
 				{
+					cell.index = cached->second;
 					continue;
 				}
 
-				VertexData vertexData = makeVertexData(vertex.worldPosition, vertex.material);
-				if (config.debugLodVertexColorEnabled)
+				// Use global sample coordinates on both sides of a seam, so the same
+				// dual cell has identical positions regardless of the building chunk.
+				vec3 sum(0, 0, 0);
+				int count = 0;
+				for (const auto& edge : edgePairs())
 				{
-					vertexData.m_color = applyLodCheckerboard(debugLodColor(config.debugLodPower), config);
+					const TerrainInt3 p = origin + TerrainInt3(edge[0][0], edge[0][1], edge[0][2]) * step;
+					const TerrainInt3 q = origin + TerrainInt3(edge[1][0], edge[1][1], edge[1][2]) * step;
+					const unsigned char v = density(p), w = density(q);
+					if ((v < config.isoLevel) == (w < config.isoLevel))
+					{
+						continue;
+					}
+					const float t = (static_cast<float>(config.isoLevel) - 0.5f - v) / (static_cast<float>(w) - v);
+					sum += vec3(static_cast<float>(p.x) + t * (q.x - p.x),
+						static_cast<float>(p.y) + t * (q.y - p.y),
+						static_cast<float>(p.z) + t * (q.z - p.z));
+					++count;
 				}
-				mesh->addVertex(vertexData);
-				cellVertexIndex[getIndex(x, y, z, voxelSize)] = static_cast<int>(mesh->getVerticesSize()) - 1;
+				if (count > 0)
+				{
+					const vec3 center = sum / static_cast<float>(count);
+					const vec3 position = config.mapOffset + center * config.blockSize;
+					VertexData vertex = makeVertexData(position, map->sampleVoxel(
+						static_cast<int>(std::floor(center.x)), static_cast<int>(std::floor(center.y)),
+						static_cast<int>(std::floor(center.z))));
+					if (config.debugLodVertexColorEnabled)
+					{
+						vertex.m_color = step > stride ? vec4(1, 1, 0, 1)
+							: applyLodCheckerboard(debugLodColor(config.debugLodPower), config);
+					}
+					cell.index = static_cast<int>(mesh->getVerticesSize());
+					mesh->addVertex(vertex);
+				}
+				vertices.emplace(key, cell.index);
 			}
 		}
 	}
 
-	for (int face = 0; face < 6; ++face)
+	const int offsets[3][4][3] = {
+		{ {0,-1,-1}, {0,0,-1}, {0,0,0}, {0,-1,0} },
+		{ {-1,0,-1}, {0,0,-1}, {0,0,0}, {-1,0,0} },
+		{ {-1,-1,0}, {0,-1,0}, {0,0,0}, {-1,0,0} }
+	};
+	for (int x = first; x <= end; ++x)
 	{
-		if (isStitchFace(config, face))
+		for (int y = first; y <= end; ++y)
 		{
-			snapStitchedFaceVertices(mesh, config, cellVertexIndex, face);
-		}
-	}
-
-	// ---- Pass 2: triangle generation ---------------------------------------
-	// A sign change across a voxel edge becomes one quad between the four dual
-	// vertices surrounding that edge. The axis-specific vertex order keeps
-	// winding consistent with whether the current sample is inside or outside.
-	for (int z = minCellExt; z <= maxCell; ++z)
-	{
-		for (int y = minCellExt; y <= maxCell; ++y)
-		{
-			for (int x = minCellExt; x <= maxCell; ++x)
+			for (int z = first; z <= end; ++z)
 			{
-				const unsigned char valSelf = getValue(srcData, voxelSize, x, y, z);
-				const bool selfIn = valSelf < isoLevel;
-
-				if (x + 1 < voxelSize && shouldEmitSurfaceEdge(config, 0, x, y, z))
+				const int local[3] = { x, y, z };
+				const bool inside = getValue(srcData, size, x, y, z) < config.isoLevel;
+				for (int axis = 0; axis < 3; ++axis)
 				{
-					const unsigned char valX = getValue(srcData, voxelSize, x + 1, y, z);
-					if (selfIn != (valX < isoLevel))
+					if (local[axis] == end)
 					{
-						const int c1 = cellVertexIndex[getIndex(x, y - 1, z - 1, voxelSize)];
-						const int c2 = cellVertexIndex[getIndex(x, y, z - 1, voxelSize)];
-						const int c3 = cellVertexIndex[getIndex(x, y, z, voxelSize)];
-						const int c4 = cellVertexIndex[getIndex(x, y - 1, z, voxelSize)];
-						addQuad(mesh, c1, c2, c3, c4, !selfIn);
+						continue;
 					}
-				}
-
-				if (y + 1 < voxelSize && shouldEmitSurfaceEdge(config, 1, x, y, z))
-				{
-					const unsigned char valY = getValue(srcData, voxelSize, x, y + 1, z);
-					if (selfIn != (valY < isoLevel))
+					int next[3] = { x, y, z };
+					++next[axis];
+					if (inside == (getValue(srcData, size, next[0], next[1], next[2]) < config.isoLevel))
 					{
-						const int c1 = cellVertexIndex[getIndex(x - 1, y, z - 1, voxelSize)];
-						const int c2 = cellVertexIndex[getIndex(x, y, z - 1, voxelSize)];
-						const int c3 = cellVertexIndex[getIndex(x, y, z, voxelSize)];
-						const int c4 = cellVertexIndex[getIndex(x - 1, y, z, voxelSize)];
-						addQuad(mesh, c1, c2, c3, c4, selfIn);
+						continue;
 					}
-				}
-
-				if (z + 1 < voxelSize && shouldEmitSurfaceEdge(config, 2, x, y, z))
-				{
-					const unsigned char valZ = getValue(srcData, voxelSize, x, y, z + 1);
-					if (selfIn != (valZ < isoLevel))
+					int indices[4];
+					bool owned = true;
+					for (int i = 0; i < 4; ++i)
 					{
-						const int c1 = cellVertexIndex[getIndex(x - 1, y - 1, z, voxelSize)];
-						const int c2 = cellVertexIndex[getIndex(x, y - 1, z, voxelSize)];
-						const int c3 = cellVertexIndex[getIndex(x, y, z, voxelSize)];
-						const int c4 = cellVertexIndex[getIndex(x - 1, y, z, voxelSize)];
-						addQuad(mesh, c1, c2, c3, c4, !selfIn);
+						const CellVertex& cell = cells[getIndex(x + offsets[axis][i][0],
+							y + offsets[axis][i][1], z + offsets[axis][i][2], size)];
+						indices[i] = cell.index;
+						// The finest incident leaf owns this primal edge. Equal levels
+						// use a stable key order, including at chunk edges and corners.
+						if (cell.stride < stride || (cell.stride == stride && cell.owner < config.nodeKey))
+						{
+							owned = false;
+						}
+					}
+					if (owned)
+					{
+						addQuad(mesh, indices[0], indices[1], indices[2], indices[3], axis == 1 ? inside : !inside);
 					}
 				}
 			}
 		}
 	}
-
 	mesh->caclNormals();
 }
 

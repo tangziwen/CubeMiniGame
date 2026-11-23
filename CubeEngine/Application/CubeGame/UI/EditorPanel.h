@@ -18,6 +18,8 @@ namespace tzw
 		void drawIMGUI(bool * isOpen) override;
 		void onFrameUpdate(float delta) override;
 		bool onMousePress(int button, vec2 pos) override;
+		bool onMouseMove(vec2 pos) override;
+		bool onMouseRelease(int button, vec2 pos) override;
 		EditorPanel();
 		std::function<void (std::string)> m_onCreate;
 		void prepare();

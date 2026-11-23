@@ -40,14 +40,14 @@ bool TerrainMeshCache::hasFreshReadyMesh(const TerrainNodeKey& key,
 {
 	const TerrainMeshCacheEntry* entry = find(key);
 	return entry && entry->state == TerrainMeshState::Ready
-		&& entry->request.seamSignature == seams.signature();
+		&& entry->request.seams == seams;
 }
 
 bool TerrainMeshCache::hasMatchingRequest(const TerrainNodeKey& key,
 	const TerrainMeshSeamSet& seams) const
 {
 	const TerrainMeshCacheEntry* entry = find(key);
-	return entry && entry->request.seamSignature == seams.signature();
+	return entry && entry->request.seams == seams;
 }
 
 void TerrainMeshCache::markRequested(const TerrainMeshRequest& request)
@@ -56,6 +56,8 @@ void TerrainMeshCache::markRequested(const TerrainMeshRequest& request)
 	entry.state = TerrainMeshState::Requested;
 	entry.request = request;
 	entry.revision = request.revision;
+	entry.pendingMesh.reset();
+	entry.pendingRevision = 0;
 }
 
 bool TerrainMeshCache::storeReady(const TerrainMeshRequest& request, std::unique_ptr<Mesh> mesh)
@@ -69,8 +71,62 @@ bool TerrainMeshCache::storeReady(const TerrainMeshRequest& request, std::unique
 	entry->state = TerrainMeshState::Ready;
 	entry->request = request;
 	entry->mesh = std::move(mesh);
+	entry->pendingMesh.reset();
+	entry->pendingRevision = 0;
 	entry->meshRevision = request.revision;
 	return true;
+}
+
+bool TerrainMeshCache::storePending(const TerrainMeshRequest& request, std::unique_ptr<Mesh> mesh)
+{
+	TerrainMeshCacheEntry* entry = find(request.key);
+	if (!entry || entry->revision != request.revision || !mesh)
+	{
+		return false;
+	}
+	entry->state = TerrainMeshState::Ready;
+	entry->request = request;
+	entry->pendingMesh = std::move(mesh);
+	entry->pendingRevision = request.revision;
+	return true;
+}
+
+bool TerrainMeshCache::commitReadyMeshes(const TerrainRenderSet& renderSet)
+{
+	// Validate the entire cut before replacing any mesh still used by a drawable.
+	for (TerrainOctreeNode* node : renderSet.nodes())
+	{
+		const TerrainMeshCacheEntry* entry = find(node->key());
+		if (!entry || entry->state != TerrainMeshState::Ready
+			|| entry->request.revision != entry->revision
+			|| !((entry->pendingMesh && entry->pendingRevision == entry->revision)
+				|| (entry->mesh && entry->meshRevision == entry->revision)))
+		{
+			return false;
+		}
+	}
+	for (TerrainOctreeNode* node : renderSet.nodes())
+	{
+		TerrainMeshCacheEntry* entry = find(node->key());
+		if (entry->pendingMesh)
+		{
+			// Drawable removal still consults the old mesh, including when its
+			// replacement is empty. Keep it alive until drawable synchronization.
+			if (entry->mesh)
+			{
+				m_retiredMeshes.push_back(std::move(entry->mesh));
+			}
+			entry->mesh = std::move(entry->pendingMesh);
+			entry->meshRevision = entry->pendingRevision;
+			entry->pendingRevision = 0;
+		}
+	}
+	return true;
+}
+
+void TerrainMeshCache::releaseRetiredMeshes()
+{
+	m_retiredMeshes.clear();
 }
 
 bool TerrainMeshCache::markFailed(const TerrainMeshRequest& request)
@@ -88,14 +144,19 @@ bool TerrainMeshCache::markFailed(const TerrainMeshRequest& request)
 
 void TerrainMeshCache::invalidate(const TerrainNodeKey& key)
 {
+	++m_invalidationVersion;
 	TerrainMeshCacheEntry& entry = ensure(key);
 	entry.state = TerrainMeshState::Empty;
+	entry.pendingMesh.reset();
+	entry.pendingRevision = 0;
+	entry.stitchCompatibility.clear();
 	++entry.revision;
 	entry.request.revision = entry.revision;
 }
 
 void TerrainMeshCache::invalidateInBounds(const TerrainEditBounds& bounds, const TerrainOctreeConfig& config)
 {
+	++m_invalidationVersion;
 	if (!config.isValid())
 	{
 		return;
@@ -104,7 +165,7 @@ void TerrainMeshCache::invalidateInBounds(const TerrainEditBounds& bounds, const
 	{
 		const TerrainNodeKey& key = pair.first;
 		TerrainMeshCacheEntry& entry = pair.second;
-		if (entry.state == TerrainMeshState::Empty)
+		if (entry.state == TerrainMeshState::Empty && entry.stitchCompatibility.empty())
 		{
 			continue;
 		}
@@ -113,14 +174,15 @@ void TerrainMeshCache::invalidateInBounds(const TerrainEditBounds& bounds, const
 		const int stride = region.sampleStride(config.meshCellCount);
 		const int s = std::max(stride, 1);
 		const TerrainInt3 cellMax = region.cellMaxExclusive();
+		// Stitching reads coarse corners two strides away, including the positive endpoint.
 		const TerrainInt3 paddedMin(
-			region.voxelMin.x - MIN_PADDING * s,
-			region.voxelMin.y - MIN_PADDING * s,
-			region.voxelMin.z - MIN_PADDING * s);
+			region.voxelMin.x - 2 * s,
+			region.voxelMin.y - 2 * s,
+			region.voxelMin.z - 2 * s);
 		const TerrainInt3 paddedMax(
-			cellMax.x + MAX_PADDING * s,
-			cellMax.y + MAX_PADDING * s,
-			cellMax.z + MAX_PADDING * s);
+			cellMax.x + 2 * s + 1,
+			cellMax.y + 2 * s + 1,
+			cellMax.z + 2 * s + 1);
 
 		if (bounds.voxelMaxExclusive.x <= paddedMin.x || bounds.voxelMin.x >= paddedMax.x
 			|| bounds.voxelMaxExclusive.y <= paddedMin.y || bounds.voxelMin.y >= paddedMax.y
@@ -130,6 +192,9 @@ void TerrainMeshCache::invalidateInBounds(const TerrainEditBounds& bounds, const
 		}
 
 		entry.state = TerrainMeshState::Empty;
+		entry.pendingMesh.reset();
+		entry.pendingRevision = 0;
+		entry.stitchCompatibility.clear();
 		++entry.revision;
 		entry.request.revision = entry.revision;
 	}
@@ -210,7 +275,9 @@ void TerrainMeshCache::evictUnused(const TerrainRenderSet& renderSet, const Terr
 
 void TerrainMeshCache::clear()
 {
+	++m_invalidationVersion;
 	m_entries.clear();
+	m_retiredMeshes.clear();
 }
 
 size_t TerrainMeshCache::size() const

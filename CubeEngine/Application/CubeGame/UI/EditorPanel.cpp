@@ -9,6 +9,11 @@ namespace tzw
 {
 	namespace
 	{
+		vec2 toScreenPosition(vec2 eventPosition)
+		{
+			return vec2(eventPosition.x, Engine::shared()->windowHeight() - eventPosition.y);
+		}
+
 		const int TerrainTabIndex = 0;
 		const int RailTabIndex = 1;
 		const int PlacementTabIndex = 2;
@@ -159,8 +164,22 @@ namespace tzw
 
 	bool EditorPanel::onMousePress(int button, vec2 pos)
 	{
-		(void)pos;
-		return m_editorController.onMousePress(button, m_inspectPanel);
+		return m_editorController.onMousePress(button, toScreenPosition(pos), m_inspectPanel);
+	}
+
+	bool EditorPanel::onMouseMove(vec2 pos)
+	{
+		m_editorController.terrain().dragTo(m_editorController.state(), toScreenPosition(pos), false);
+		return false;
+	}
+
+	bool EditorPanel::onMouseRelease(int button, vec2 pos)
+	{
+		if (button == TZW_MOUSE_BUTTON_LEFT)
+		{
+			m_editorController.terrain().dragTo(m_editorController.state(), toScreenPosition(pos), true);
+		}
+		return false;
 	}
 
 	EditorPanel::EditorPanel():m_onCreate(nullptr)

@@ -35,6 +35,8 @@ public:
 
 	bool sample(const TerrainMeshRequest& request, TerrainSampleBuffer& outBuffer) const;
 	bool sample(GameMap* map, const TerrainMeshRequest& request, TerrainSampleBuffer& outBuffer) const;
+	bool canStitchNeighbor(GameMap* map, const TerrainMeshRequest& request,
+		const TerrainMeshNeighbor& neighbor) const;
 
 private:
 	bool isInDomain(const TerrainInt3& sample) const;

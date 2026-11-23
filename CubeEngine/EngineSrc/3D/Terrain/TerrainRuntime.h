@@ -1,6 +1,9 @@
 #pragma once
 
 #include "TerrainOctreeTypes.h"
+#include "TerrainRenderSet.h"
+#include "TerrainLodSelector.h"
+#include "TerrainMeshRequest.h"
 #include <memory>
 
 namespace tzw {
@@ -50,17 +53,26 @@ public:
 	float cacheKeepAliveSeconds() const;
 
 private:
+	void resetStreaming();
+	void updateTarget(const TerrainLodContext& context);
+
+	static constexpr float initialSplitScale = 1.0f;
+	float m_streamingSplitScale = initialSplitScale;
+	TerrainLodContext m_plannedLod;
+	uint64_t m_plannedEditVersion = 0;
+	std::vector<TerrainMeshSeamSet> m_targetSeams;
 	std::unique_ptr<TerrainOctree> m_octree;
 	std::unique_ptr<TerrainMeshCache> m_meshCache;
 	std::unique_ptr<TerrainSampler> m_sampler;
 	std::unique_ptr<TerrainMesher> m_mesher;
 	std::unique_ptr<TerrainDrawableSet> m_drawableSet;
 	std::unique_ptr<TerrainEditSystem> m_editSystem;
+	TerrainRenderSet m_activeRenderSet;
 	float m_runtimeSeconds = 0.0f;
 	float m_viewDistance = 200.0f;
 	float m_cacheUnloadMargin = 50.0f;
 	float m_cacheKeepAliveSeconds = 5.0f;
-	bool m_debugLodVertexColorEnabled = true;
+	bool m_debugLodVertexColorEnabled = false;
 	bool m_debugLodCheckerboardEnabled = true;
 	bool m_debugWireframeEnabled = false;
 	bool m_lodViewerPositionFrozen = false;

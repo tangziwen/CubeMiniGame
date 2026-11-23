@@ -21,6 +21,25 @@ enum class TerrainEditShape
 	Box,
 };
 
+enum class TerrainSurfaceTool
+{
+	Raise,
+	Lower,
+	Flatten,
+	Smooth,
+	Paint,
+};
+
+struct TerrainSurfaceBrush
+{
+	TerrainSurfaceTool tool = TerrainSurfaceTool::Raise;
+	vec3 centerWorld;
+	float radius = 2.0f;
+	float strength = 0.5f;
+	float targetHeight = 0.0f;
+	int materialIndex = 0;
+};
+
 struct TerrainEditOperation
 {
 	TerrainEditMode mode = TerrainEditMode::AddDensity;
@@ -54,11 +73,15 @@ public:
 	TerrainEditResult deformBox(vec3 centerWorld, vec3 halfExtentsWorld, float value);
 	TerrainEditResult paintSphere(vec3 centerWorld, float radiusWorld, int materialIndex);
 
+	TerrainEditResult applySurfaceBrush(const TerrainSurfaceBrush& brush);
+	bool surfaceHeightNear(vec3 position, float reach, float& height) const;
+
 	bool raycast(const vec3& origin, const vec3& dir, float maxDist, vec3& outHit) const;
 
 	int currentRevision() const;
 
 private:
+	void finishEdit(TerrainEditResult& result);
 	TerrainEditResult applyInternal(const TerrainEditOperation& operation);
 
 	GameMap* m_map = nullptr;

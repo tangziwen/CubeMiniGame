@@ -19,7 +19,7 @@ public:
 
 	void switchToTab(int tabIndex, EditorModuleId moduleId);
 	void onFrameUpdate(float delta);
-	bool onMousePress(int button, InspectPanel& inspectPanel);
+	bool onMousePress(int button, vec2 cursor, InspectPanel& inspectPanel);
 
 private:
 	EditorState m_state;

@@ -83,6 +83,7 @@ public:
 	void updateTargetShape(PickHandle handle, std::unique_ptr<PickShape> shape);
 	bool pick(const Ray& ray, uint32_t categoryMask, PickResult& outResult) const;
 
+	static bool makeScreenRay(vec2 screenPos, Ray& outRay, float* outMaxDistance = nullptr);
 	static bool makeCursorRay(Ray& outRay, float* outMaxDistance = nullptr);
 
 private:

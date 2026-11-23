@@ -21,14 +21,12 @@ TerrainMeshBuildResult TerrainMesher::build(const TerrainMeshRequest& request,
 		return result;
 	}
 
-	const vec3 basePoint = request.region.worldMin(request.mapOffset, request.blockSize);
 	result.mesh = std::make_unique<Mesh>();
 
 	SurfaceNetsGenerateConfig config;
 	config.voxelSize = sampleBuffer.voxelSize;
 	config.cellCount = request.meshCellCount;
 	config.minPadding = sampleBuffer.minPadding;
-	config.cellWorldSize = request.sampleStride * request.blockSize;
 	config.isoLevel = 128;
 
 	config.seams = request.seams;
@@ -40,9 +38,9 @@ TerrainMeshBuildResult TerrainMesher::build(const TerrainMeshRequest& request,
 	config.debugLodVertexColorEnabled = m_debugLodVertexColorEnabled;
 	config.debugLodCheckerboardEnabled = m_debugLodCheckerboardEnabled;
 	config.debugLodPower = request.sampleLodPower;
-	config.checkerboardKey = request.key;
+	config.nodeKey = request.key;
 
-	SurfaceNets::shared()->generate(basePoint, result.mesh.get(),
+	SurfaceNets::shared()->generate(result.mesh.get(),
 		sampleBuffer.voxels.data(), config);
 
 	result.isEmpty = result.mesh->isEmpty();

@@ -7,12 +7,13 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace tzw {
 
 namespace
 {
-	constexpr float kIsoLevel = 128.0f;
+	constexpr float kIsoLevel = 127.5f;
 	constexpr float kOutsideDensity = 255.0f;
 
 	float lerpDensity(float a, float b, float t)
@@ -58,6 +59,58 @@ namespace
 		const float c1 = lerpDensity(c01, c11, ty);
 		return lerpDensity(c0, c1, tz);
 	}
+
+	void recordChange(TerrainEditResult& result, int x, int y, int z)
+	{
+		auto& bounds = result.affectedBounds;
+		if (!result.changed)
+		{
+			bounds.voxelMin = TerrainInt3(x, y, z);
+			bounds.voxelMaxExclusive = TerrainInt3(x + 1, y + 1, z + 1);
+		}
+		else
+		{
+			bounds.voxelMin.x = std::min(bounds.voxelMin.x, x);
+			bounds.voxelMin.y = std::min(bounds.voxelMin.y, y);
+			bounds.voxelMin.z = std::min(bounds.voxelMin.z, z);
+			bounds.voxelMaxExclusive.x = std::max(bounds.voxelMaxExclusive.x, x + 1);
+			bounds.voxelMaxExclusive.y = std::max(bounds.voxelMaxExclusive.y, y + 1);
+			bounds.voxelMaxExclusive.z = std::max(bounds.voxelMaxExclusive.z, z + 1);
+		}
+		result.changed = true;
+		++result.editedVoxelCount;
+	}
+
+	// Pick the upward-facing crossing nearest the cursor, including floors inside caves.
+	float columnSurface(GameMap* map, int x, int z, float nearY, float reach)
+	{
+		float height = std::numeric_limits<float>::quiet_NaN();
+		if (!map->isVoxelInDomain(x, 0, z))
+		{
+			return height;
+		}
+		const int low = std::max(0, static_cast<int>(std::floor(nearY - reach)));
+		const int high = std::min(map->heightVoxels(), static_cast<int>(std::ceil(nearY + reach)));
+		float closest = reach;
+		float below = map->sampleVoxelDensity(x, low, z);
+		for (int y = low; y < high; ++y)
+		{
+			const float above = map->sampleVoxelDensity(x, y + 1, z);
+			if (below < kIsoLevel && above > kIsoLevel)
+			{
+				const float crossing = y + (kIsoLevel - below) / (above - below);
+				const float distance = std::abs(crossing - nearY);
+				if (distance <= closest)
+				{
+					closest = distance;
+					height = crossing;
+				}
+			}
+			below = above;
+		}
+		return height;
+	}
+
 }
 
 TerrainEditSystem::TerrainEditSystem()
@@ -142,10 +195,30 @@ bool TerrainEditSystem::raycast(const vec3& origin, const vec3& dir, float maxDi
 		return sampleDensityTrilinear(m_map, voxelPos);
 	};
 
-	float prevDist = 0.0f;
-	float prevDensity = sampleWorldDensity(origin);
-	for (float currDist = step; currDist <= maxDist; currDist += step)
+	// Hover rays may point straight into the sky. Only march inside the sampled voxel domain.
+	float prevDist = 0.f;
+	auto clipAxis = [&](float start, float direction, float low, float high)
 	{
+		if (std::abs(direction) < 1.e-8f)
+		{
+			return start >= low && start <= high;
+		}
+		float a = (low - start) / direction, b = (high - start) / direction;
+		if (a > b) std::swap(a, b);
+		prevDist = std::max(prevDist, a);
+		maxDist = std::min(maxDist, b);
+		return prevDist <= maxDist;
+	};
+	if (!clipAxis(origin.x, nDir.x, mapOffset.x - blockSize, mapOffset.x + blockSize * m_map->widthVoxels())
+		|| !clipAxis(origin.y, nDir.y, mapOffset.y - blockSize, mapOffset.y + blockSize * m_map->heightVoxels())
+		|| !clipAxis(origin.z, nDir.z, mapOffset.z - blockSize, mapOffset.z + blockSize * m_map->depthVoxels()))
+	{
+		return false;
+	}
+	float prevDensity = sampleWorldDensity(origin + nDir * prevDist);
+	while (prevDist < maxDist)
+	{
+		const float currDist = std::min(prevDist + step, maxDist);
 		const vec3 currPos = origin + nDir * currDist;
 		const float currDensity = sampleWorldDensity(currPos);
 		if ((prevDensity >= kIsoLevel && currDensity < kIsoLevel)
@@ -201,9 +274,9 @@ TerrainEditResult TerrainEditSystem::applyInternal(const TerrainEditOperation& o
 	TerrainEditBounds bounds;
 	if (operation.shape == TerrainEditShape::Box)
 	{
-		bounds.voxelMin.x = static_cast<int>(std::floor((operation.centerWorld.x - operation.halfExtentsWorld.x - mapOffset.x) / blockSize));
-		bounds.voxelMin.y = static_cast<int>(std::floor((operation.centerWorld.y - operation.halfExtentsWorld.y - mapOffset.y) / blockSize));
-		bounds.voxelMin.z = static_cast<int>(std::floor((operation.centerWorld.z - operation.halfExtentsWorld.z - mapOffset.z) / blockSize));
+		bounds.voxelMin.x = static_cast<int>(std::ceil((operation.centerWorld.x - operation.halfExtentsWorld.x - mapOffset.x) / blockSize));
+		bounds.voxelMin.y = static_cast<int>(std::ceil((operation.centerWorld.y - operation.halfExtentsWorld.y - mapOffset.y) / blockSize));
+		bounds.voxelMin.z = static_cast<int>(std::ceil((operation.centerWorld.z - operation.halfExtentsWorld.z - mapOffset.z) / blockSize));
 		bounds.voxelMaxExclusive.x = static_cast<int>(std::floor((operation.centerWorld.x + operation.halfExtentsWorld.x - mapOffset.x) / blockSize)) + 1;
 		bounds.voxelMaxExclusive.y = static_cast<int>(std::floor((operation.centerWorld.y + operation.halfExtentsWorld.y - mapOffset.y) / blockSize)) + 1;
 		bounds.voxelMaxExclusive.z = static_cast<int>(std::floor((operation.centerWorld.z + operation.halfExtentsWorld.z - mapOffset.z) / blockSize)) + 1;
@@ -221,131 +294,194 @@ TerrainEditResult TerrainEditSystem::applyInternal(const TerrainEditOperation& o
 		bounds.voxelMaxExclusive = TerrainInt3(centerX + searchSize + 1, centerY + searchSize + 1, centerZ + searchSize + 1);
 	}
 
-	TerrainEditBounds affectedBounds;
-	affectedBounds.voxelMin = TerrainInt3(
-		std::numeric_limits<int>::max(),
-		std::numeric_limits<int>::max(),
-		std::numeric_limits<int>::max());
-	affectedBounds.voxelMaxExclusive = TerrainInt3(
-		std::numeric_limits<int>::lowest(),
-		std::numeric_limits<int>::lowest(),
-		std::numeric_limits<int>::lowest());
-	auto recordAffectedVoxel = [&affectedBounds](int x, int y, int z)
+	for (int x = std::max(0, bounds.voxelMin.x); x < std::min(bounds.voxelMaxExclusive.x, m_map->widthVoxels()); ++x)
 	{
-		affectedBounds.voxelMin.x = std::min(affectedBounds.voxelMin.x, x);
-		affectedBounds.voxelMin.y = std::min(affectedBounds.voxelMin.y, y);
-		affectedBounds.voxelMin.z = std::min(affectedBounds.voxelMin.z, z);
-		affectedBounds.voxelMaxExclusive.x = std::max(affectedBounds.voxelMaxExclusive.x, x + 1);
-		affectedBounds.voxelMaxExclusive.y = std::max(affectedBounds.voxelMaxExclusive.y, y + 1);
-		affectedBounds.voxelMaxExclusive.z = std::max(affectedBounds.voxelMaxExclusive.z, z + 1);
-	};
-
-	for (int x = bounds.voxelMin.x; x < bounds.voxelMaxExclusive.x; ++x)
-	{
-		for (int y = bounds.voxelMin.y; y < bounds.voxelMaxExclusive.y; ++y)
+		for (int y = std::max(0, bounds.voxelMin.y); y < std::min(bounds.voxelMaxExclusive.y, m_map->heightVoxels()); ++y)
 		{
-			for (int z = bounds.voxelMin.z; z < bounds.voxelMaxExclusive.z; ++z)
+			for (int z = std::max(0, bounds.voxelMin.z); z < std::min(bounds.voxelMaxExclusive.z, m_map->depthVoxels()); ++z)
 			{
-				if (!m_map->isVoxelInDomain(x, y, z))
-				{
-					continue;
-				}
-
+				float falloff = 1.0f;
 				if (operation.shape == TerrainEditShape::Sphere)
 				{
-					const vec3 voxelWorldPos = mapOffset + vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) * blockSize;
-					const float dist = voxelWorldPos.distance(operation.centerWorld);
-					if (dist > operation.radiusWorld)
+					const vec3 world = mapOffset + vec3(x, y, z) * blockSize;
+					const float distance = world.distance(operation.centerWorld);
+					if (distance > operation.radiusWorld)
 					{
 						continue;
 					}
-
-					const float falloff = (operation.radiusWorld - dist) / operation.radiusWorld;
-
-					if (operation.mode == TerrainEditMode::AddDensity)
-					{
-						const float delta = operation.densityValue * falloff * 128.0f;
-						voxelInfo* v = m_map->ensureVoxelForWrite(x, y, z);
-						if (v)
-						{
-							int newW = static_cast<int>(static_cast<short>(v->w) + static_cast<short>(delta));
-							newW = std::clamp(newW, 0, 255);
-							m_map->writeVoxelDensity(x, y, z, static_cast<unsigned char>(newW));
-							++result.editedVoxelCount;
-							result.changed = true;
-							recordAffectedVoxel(x, y, z);
-						}
-					}
-					else if (operation.mode == TerrainEditMode::SetDensity)
-					{
-						int newW = static_cast<int>(std::round(operation.densityValue * falloff));
-						newW = std::clamp(newW, 0, 255);
-						m_map->writeVoxelDensity(x, y, z, static_cast<unsigned char>(newW));
-						++result.editedVoxelCount;
-						result.changed = true;
-						recordAffectedVoxel(x, y, z);
-					}
-					else if (operation.mode == TerrainEditMode::PaintMaterial)
-					{
-						m_map->writeVoxelMaterial(x, y, z, operation.materialIndex);
-						++result.editedVoxelCount;
-						result.changed = true;
-						recordAffectedVoxel(x, y, z);
-					}
+					falloff -= distance / operation.radiusWorld;
 				}
-				else // Box
+				bool changed;
+				if (operation.mode == TerrainEditMode::PaintMaterial)
 				{
+					changed = m_map->writeVoxelMaterial(x, y, z, operation.materialIndex);
+				}
+				else
+				{
+					int density = static_cast<int>(std::round(operation.densityValue * falloff));
 					if (operation.mode == TerrainEditMode::AddDensity)
 					{
-						const float delta = operation.densityValue * 128.0f;
-						voxelInfo* v = m_map->ensureVoxelForWrite(x, y, z);
-						if (v)
-						{
-							int newW = static_cast<int>(static_cast<short>(v->w) + static_cast<short>(delta));
-							newW = std::clamp(newW, 0, 255);
-							m_map->writeVoxelDensity(x, y, z, static_cast<unsigned char>(newW));
-							++result.editedVoxelCount;
-							result.changed = true;
-							recordAffectedVoxel(x, y, z);
-						}
+						density = m_map->sampleVoxelDensity(x, y, z) + static_cast<int>(operation.densityValue * falloff * 128.0f);
 					}
-					else if (operation.mode == TerrainEditMode::SetDensity)
-					{
-						int newW = static_cast<int>(std::round(operation.densityValue));
-						newW = std::clamp(newW, 0, 255);
-						m_map->writeVoxelDensity(x, y, z, static_cast<unsigned char>(newW));
-						++result.editedVoxelCount;
-						result.changed = true;
-						recordAffectedVoxel(x, y, z);
-					}
-					else if (operation.mode == TerrainEditMode::PaintMaterial)
-					{
-						m_map->writeVoxelMaterial(x, y, z, operation.materialIndex);
-						++result.editedVoxelCount;
-						result.changed = true;
-						recordAffectedVoxel(x, y, z);
-					}
+					changed = m_map->writeVoxelDensity(x, y, z, static_cast<unsigned char>(std::clamp(density, 0, 255)));
+				}
+				if (changed)
+				{
+					recordChange(result, x, y, z);
 				}
 			}
 		}
 	}
+	finishEdit(result);
+	return result;
+}
 
-	if (result.changed)
+void TerrainEditSystem::finishEdit(TerrainEditResult& result)
+{
+	if (!result.changed)
 	{
-		++m_revision;
-		result.revision = m_revision;
-		result.affectedBounds = affectedBounds;
-
-		if (m_octree)
+		return;
+	}
+	result.revision = ++m_revision;
+	if (m_octree)
+	{
+		result.dirtiedNodeCount = m_octree->markDirtyInBounds(result.affectedBounds);
+		if (m_cache)
 		{
-			result.dirtiedNodeCount = m_octree->markDirtyInBounds(affectedBounds);
-		}
-		if (m_cache && m_octree)
-		{
-			m_cache->invalidateInBounds(affectedBounds, m_octree->config());
+			m_cache->invalidateInBounds(result.affectedBounds, m_octree->config());
 		}
 	}
+}
 
+bool TerrainEditSystem::surfaceHeightNear(vec3 position, float reach, float& height) const
+{
+	if (!m_map)
+	{
+		return false;
+	}
+	const float step = m_map->blockSize();
+	const vec3 p = (position - m_map->getMapOffset()) / step;
+	const int x = static_cast<int>(std::floor(p.x)), z = static_cast<int>(std::floor(p.z));
+	const float tx = p.x - x, tz = p.z - z;
+	const float range = reach / step + 2;
+	const float a = columnSurface(m_map, x, z, p.y, range);
+	const float b = columnSurface(m_map, x + 1, z, p.y, range);
+	const float c = columnSurface(m_map, x, z + 1, p.y, range);
+	const float d = columnSurface(m_map, x + 1, z + 1, p.y, range);
+	height = m_map->getMapOffset().y + step * lerpDensity(lerpDensity(a, b, tx), lerpDensity(c, d, tx), tz);
+	return std::isfinite(height);
+}
+
+TerrainEditResult TerrainEditSystem::applySurfaceBrush(const TerrainSurfaceBrush& brush)
+{
+	TerrainEditResult result;
+	if (!m_map || brush.radius <= 0 || (brush.tool != TerrainSurfaceTool::Paint && brush.strength <= 0))
+	{
+		return result;
+	}
+	const float step = m_map->blockSize();
+	const vec3 offset = m_map->getMapOffset();
+	const vec3 center = (brush.centerWorld - offset) / step;
+	const float radius = brush.radius / step;
+	const int minX = std::max(0, static_cast<int>(std::ceil(center.x - radius)));
+	const int maxX = std::min(m_map->widthVoxels() - 1, static_cast<int>(std::floor(center.x + radius)));
+	const int minZ = std::max(0, static_cast<int>(std::ceil(center.z - radius)));
+	const int maxZ = std::min(m_map->depthVoxels() - 1, static_cast<int>(std::floor(center.z + radius)));
+	if (minX > maxX || minZ > maxZ)
+	{
+		return result;
+	}
+
+	// Snapshot the footprint and a one-column halo before smoothing changes any neighbors.
+	const int stride = maxZ - minZ + 3;
+	std::vector<float> heights(static_cast<size_t>(maxX - minX + 3) * stride);
+	auto heightAt = [&](int x, int z) -> float&
+	{
+		return heights[static_cast<size_t>(x - minX + 1) * stride + static_cast<size_t>(z - minZ + 1)];
+	};
+	for (int x = minX - 1; x <= maxX + 1; ++x)
+	{
+		for (int z = minZ - 1; z <= maxZ + 1; ++z)
+		{
+			heightAt(x, z) = columnSurface(m_map, x, z, center.y, radius + 2);
+		}
+	}
+	for (int x = minX; x <= maxX; ++x)
+	{
+		for (int z = minZ; z <= maxZ; ++z)
+		{
+			const float distance = std::hypot(x - center.x, z - center.z);
+			const float oldHeight = heightAt(x, z);
+			if (distance > radius || !std::isfinite(oldHeight))
+			{
+				continue;
+			}
+			const int surfaceY = static_cast<int>(std::floor(oldHeight));
+			if (brush.tool == TerrainSurfaceTool::Paint)
+			{
+				for (int y = surfaceY - 1; y <= surfaceY + 1; ++y)
+				{
+					if (m_map->writeVoxelMaterial(x, y, z, brush.materialIndex))
+					{
+						recordChange(result, x, y, z);
+					}
+				}
+				continue;
+			}
+			float target = oldHeight;
+			switch (brush.tool)
+			{
+			case TerrainSurfaceTool::Flatten:
+				target = (brush.targetHeight - offset.y) / step;
+				break;
+			case TerrainSurfaceTool::Smooth:
+			{
+				float sum = 0;
+				int count = 0;
+				for (int nx = x - 1; nx <= x + 1; ++nx)
+				{
+					for (int nz = z - 1; nz <= z + 1; ++nz)
+					{
+						const float h = heightAt(nx, nz);
+						if (std::isfinite(h))
+						{
+							sum += h;
+							++count;
+						}
+					}
+				}
+				target = sum / count;
+				break;
+			}
+			case TerrainSurfaceTool::Raise: target += 1.0f; break;
+			case TerrainSurfaceTool::Lower: target -= 1.0f; break;
+			default: break;
+			}
+			const float weight = std::clamp(brush.strength, 0.f, 1.f) * (1.f - distance / radius);
+			const float next = std::clamp(lerpDensity(oldHeight, target, weight), 0.f, m_map->heightVoxels() - 1.f);
+			if (std::abs(next - oldHeight) < 0.5f / 127.f)
+			{
+				continue;
+			}
+			const int paint = m_map->paintedMaterial(x, surfaceY, z);
+			const int low = std::max(0, static_cast<int>(std::floor(std::min(oldHeight, next))) - 1);
+			const int high = std::min(m_map->heightVoxels() - 1, static_cast<int>(std::ceil(std::max(oldHeight, next))) + 1);
+			for (int y = low; y <= high; ++y)
+			{
+				const float density = std::clamp(kIsoLevel + (y - next) * 127.f, 0.f, 255.f);
+				bool changed = m_map->writeVoxelDensity(x, y, z, static_cast<unsigned char>(std::round(density)));
+				if (paint >= 0 && std::abs(y - next) <= 1.5f)
+				{
+					changed |= m_map->writeVoxelMaterial(x, y, z, paint);
+				}
+				if (changed)
+				{
+					recordChange(result, x, y, z);
+				}
+			}
+		}
+	}
+	finishEdit(result);
 	return result;
 }
 

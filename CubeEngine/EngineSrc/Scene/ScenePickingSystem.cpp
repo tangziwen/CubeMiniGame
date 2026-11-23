@@ -172,6 +172,11 @@ bool ScenePickingSystem::pick(const Ray& ray, uint32_t categoryMask, PickResult&
 
 bool ScenePickingSystem::makeCursorRay(Ray& outRay, float* outMaxDistance)
 {
+	return makeScreenRay(Engine::shared()->getMousePos(), outRay, outMaxDistance);
+}
+
+bool ScenePickingSystem::makeScreenRay(vec2 mousePos, Ray& outRay, float* outMaxDistance)
+{
 	Scene* scene = g_GetCurrScene();
 	Camera* camera = scene ? scene->defaultCamera() : nullptr;
 	if (!camera)
@@ -179,7 +184,6 @@ bool ScenePickingSystem::makeCursorRay(Ray& outRay, float* outMaxDistance)
 		return false;
 	}
 
-	const vec2 mousePos = Engine::shared()->getMousePos();
 	const vec3 nearPoint = camera->unproject(vec3(mousePos.x, mousePos.y, 0.0f));
 	const vec3 farPoint = camera->unproject(vec3(mousePos.x, mousePos.y, 1.0f));
 	const vec3 direction = safeNormalized(farPoint - nearPoint, camera->getForward());

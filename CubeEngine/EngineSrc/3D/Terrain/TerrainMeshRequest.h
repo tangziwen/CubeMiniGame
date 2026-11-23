@@ -4,10 +4,13 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace tzw {
 
 class TerrainOctreeNode;
+class TerrainOctree;
+class TerrainRenderSet;
 
 enum class TerrainMeshSeamMode : uint8_t
 {
@@ -24,10 +27,18 @@ struct TerrainMeshSeamFace
 	TerrainMeshSeamMode mode = TerrainMeshSeamMode::None;
 	int levelDelta = 0;
 	uint8_t finerCoverageMask = 0;
-	uint8_t stitchPreserveFineBorderMask = 0;
 
 	bool operator==(const TerrainMeshSeamFace& other) const;
 	bool operator!=(const TerrainMeshSeamFace& other) const;
+};
+
+struct TerrainMeshNeighbor
+{
+	TerrainNodeKey key;
+	TerrainRegion region;
+	int sampleStride = 0;
+
+	bool operator==(const TerrainMeshNeighbor& other) const;
 };
 
 // Face order matches TerrainNeighborFace:
@@ -35,6 +46,7 @@ struct TerrainMeshSeamFace
 struct TerrainMeshSeamSet
 {
 	std::array<TerrainMeshSeamFace, 6> faces;
+	std::vector<TerrainMeshNeighbor> neighbors;
 
 	bool operator==(const TerrainMeshSeamSet& other) const;
 	bool operator!=(const TerrainMeshSeamSet& other) const;
@@ -42,6 +54,9 @@ struct TerrainMeshSeamSet
 	uint32_t signature() const;
 	bool hasTransition() const;
 };
+
+TerrainMeshSeamSet makeTerrainMeshSeams(const TerrainOctree& octree,
+	const TerrainRenderSet& renderSet, const TerrainOctreeNode& node);
 
 struct TerrainMeshRequest
 {

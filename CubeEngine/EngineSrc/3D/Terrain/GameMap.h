@@ -14,6 +14,8 @@
 #include "Mesh/VertexData.h"
 namespace tzw {
 
+constexpr int TerrainMaterialCount = 16;
+
 struct voxelInfo
 {
 	// below 127 inside, 127 surface, above 127 outside
@@ -103,6 +105,7 @@ public:
 	// Writable access: explicitly materializes the owning page before returning or writing.
 	voxelInfo* ensureVoxelForWrite(int x, int y, int z);
 	bool writeVoxelDensity(int x, int y, int z, unsigned char w);
+	int paintedMaterial(int x, int y, int z) const;
 	bool writeVoxelMaterial(int x, int y, int z, int matIndex);
 private:
 	int pageIndex(int pageX, int pageY, int pageZ) const;
@@ -113,7 +116,7 @@ private:
 	void ensureVoxelDensity(int x, int y, int z);
 	void ensureVoxelMaterial(int x, int y, int z);
 	void ensurePageDensityComplete(int pageIndex);
-	void setVoxelMaterialReady(int x, int y, int z, bool isReady);
+	void invalidateProceduralMaterial(int x, int y, int z);
 	voxelInfo makeOutsideVoxel() const;
 	void generateVoxelPage(size_t buffID_x, size_t buffID_y, size_t buffID_z);
 	void releaseTerrainBuffers();

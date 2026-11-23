@@ -2,6 +2,9 @@
 
 #include "GameMapConfig.h"
 
+#include <cmath>
+#include <unordered_map>
+
 namespace tzw {
 
 void TerrainSampleBuffer::clear()
@@ -91,6 +94,81 @@ bool TerrainSampler::sample(GameMap* map, const TerrainMeshRequest& request,
 					voxel.w = map->sampleVoxelDensity(globalSample.x, globalSample.y, globalSample.z);
 				}
 				outBuffer.voxels[index] = voxel;
+			}
+		}
+	}
+	return true;
+}
+
+bool TerrainSampler::canStitchNeighbor(GameMap* map, const TerrainMeshRequest& request,
+	const TerrainMeshNeighbor& neighbor) const
+{
+	if (!map || !request.isValid() || neighbor.sampleStride <= request.sampleStride)
+	{
+		return false;
+	}
+
+	const int stride = request.sampleStride;
+	const int coarseStride = neighbor.sampleStride;
+	std::unordered_map<TerrainInt3, unsigned char> densities;
+	std::unordered_map<TerrainInt3, bool> coarseSurfaces;
+	auto density = [&](const TerrainInt3& point)
+	{
+		auto found = densities.find(point);
+		if (found != densities.end())
+		{
+			return found->second;
+		}
+		const unsigned char value = isInDomain(point)
+			? map->sampleVoxelDensity(point.x, point.y, point.z) : 255;
+		densities.emplace(point, value);
+		return value;
+	};
+	auto hasSurface = [&](const TerrainInt3& origin, int step)
+	{
+		const bool firstInside = density(origin) < 128;
+		for (int corner = 1; corner < 8; ++corner)
+		{
+			const TerrainInt3 point = origin
+				+ TerrainInt3(corner & 1, (corner >> 1) & 1, (corner >> 2) & 1) * step;
+			if ((density(point) < 128) != firstInside)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// Only cells outside the fine node snap. Check face, edge and corner neighbors
+	// against their actual owning coarse cells before accepting the render cut.
+	for (int x = -1; x <= request.meshCellCount; ++x)
+	{
+		for (int y = -1; y <= request.meshCellCount; ++y)
+		{
+			for (int z = -1; z <= request.meshCellCount; ++z)
+			{
+				const TerrainInt3 origin = request.region.sampleMin() + TerrainInt3(x, y, z) * stride;
+				if (!neighbor.region.containsCell(origin))
+				{
+					continue;
+				}
+				if (!hasSurface(origin, stride))
+				{
+					continue;
+				}
+				const TerrainInt3 coarseOrigin(
+					static_cast<int>(std::floor(static_cast<double>(origin.x) / coarseStride)) * coarseStride,
+					static_cast<int>(std::floor(static_cast<double>(origin.y) / coarseStride)) * coarseStride,
+					static_cast<int>(std::floor(static_cast<double>(origin.z) / coarseStride)) * coarseStride);
+				auto found = coarseSurfaces.find(coarseOrigin);
+				if (found == coarseSurfaces.end())
+				{
+					found = coarseSurfaces.emplace(coarseOrigin, hasSurface(coarseOrigin, coarseStride)).first;
+				}
+				if (!found->second)
+				{
+					return false;
+				}
 			}
 		}
 	}

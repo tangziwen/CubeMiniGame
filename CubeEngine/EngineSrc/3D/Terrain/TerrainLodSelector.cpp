@@ -1,5 +1,9 @@
 #include "TerrainLodSelector.h"
 
+#include "TerrainMeshCache.h"
+#include "TerrainOctree.h"
+#include "TerrainSampler.h"
+
 #include <algorithm>
 
 namespace tzw {
@@ -38,6 +42,55 @@ TerrainLodDecision TerrainLodSelector::select(const TerrainOctreeNode& node, con
 	const float distance = center.distance(context.viewerPosition);
 	const float splitDistance = static_cast<float>(node.region().cellSize) * config.blockSize * context.splitDistanceScale;
 	return distance < splitDistance ? TerrainLodDecision::Subdivide : TerrainLodDecision::RenderSelf;
+}
+
+int TerrainLodSelector::updateCompatibleRenderSet(TerrainOctree& octree, TerrainMeshCache& cache,
+	const TerrainSampler& sampler, GameMap* map, const TerrainLodContext& context,
+	float currentTimeSeconds) const
+{
+	if (!map || !octree.isValid())
+	{
+		return 0;
+	}
+
+	int refinedCount = 0;
+	bool refined = true;
+	while (refined)
+	{
+		refined = false;
+		for (TerrainOctreeNode* node : octree.renderSet().nodes())
+		{
+			const auto seams = makeTerrainMeshSeams(octree, octree.renderSet(), *node);
+			for (const auto& neighbor : seams.neighbors)
+			{
+				if (neighbor.key.level >= node->key().level)
+				{
+					continue;
+				}
+				TerrainMeshCacheEntry& entry = cache.ensure(node->key());
+				entry.lastTouchedTimeSeconds = currentTimeSeconds;
+				auto found = entry.stitchCompatibility.find(neighbor.key);
+				if (found == entry.stitchCompatibility.end())
+				{
+					const TerrainMeshRequest request = makeTerrainMeshRequest(*node, octree.config(), 0);
+					found = entry.stitchCompatibility.emplace(neighbor.key,
+						sampler.canStitchNeighbor(map, request, neighbor)).first;
+				}
+				if (!found->second && octree.refineRenderNode(neighbor.key, context))
+				{
+					++refinedCount;
+					refined = true;
+					break;
+				}
+			}
+			if (refined)
+			{
+				// Refinement replaces the render-set vector; restart neighbor discovery.
+				break;
+			}
+		}
+	}
+	return refinedCount;
 }
 
 } // namespace tzw

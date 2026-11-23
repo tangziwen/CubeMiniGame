@@ -2,30 +2,44 @@
 #define TZW_TERRAIN_EDITING_CONTROLLER_H
 
 #include "CubeGame/Editor/EditorState.h"
+#include "Math/vec3.h"
 
 namespace tzw {
+
+class TerrainEditSystem;
 
 class TerrainEditingController
 {
 public:
 	void selectAction(EditorState& state, TerrainToolAction action);
-	bool handlePrimaryClick(const EditorState& state);
+	bool handlePrimaryClick(const EditorState& state, vec2 cursor);
+	void dragTo(const EditorState& state, vec2 cursor, bool releasing);
+	void updateBrush(const EditorState& state, float delta);
+	void endStroke();
+	bool hasTargetHeight() const;
+	float targetHeight() const;
 	bool isActionSelected(const EditorState& state, TerrainToolAction action) const;
 
 	float& radius();
 	float& strength();
-	float& density();
 	float& boxHalfX();
 	float& boxHalfY();
 	float& boxHalfZ();
 	int& materialIndex();
 
 private:
-	void applyTerrainEdit(TerrainToolAction action);
+	void advanceStroke(TerrainEditSystem& edits, vec2 cursor, const vec3& hit, bool releasing);
+	bool stamp(TerrainToolAction action, const vec3& hit, TerrainEditSystem& edits);
+	TerrainToolAction m_stroke = TerrainToolAction::None;
+	vec3 m_lastStamp;
+	vec2 m_lastCursor;
+	float m_repeatTime = 0.0f;
+	float m_targetHeight = 0.0f;
+	bool m_hasHover = false;
+	bool m_previewVisible = false;
 
 	float m_radius = 2.0f;
 	float m_strength = 0.5f;
-	float m_density = 0.5f;
 	float m_boxHalfX = 2.0f;
 	float m_boxHalfY = 2.0f;
 	float m_boxHalfZ = 2.0f;
