@@ -276,8 +276,14 @@ vec3 calculateLightPBR(vec3 albedo, float metallic, vec3 N, vec3 L, vec3 lightCo
 }
 void main() 
 {
-	vec3 albedo = texture(RT_albedo, v_texcoord).rgb;
 	vec3 normal = texture(RT_normal, v_texcoord).rgb;
+	// Uncovered G-buffer pixels retain the zero clear normal.
+	if (dot(normal, normal) < 1e-8)
+	{
+		out_Color = vec4(0.0, 0.0, 0.0, 1.0);
+		return;
+	}
+	vec3 albedo = texture(RT_albedo, v_texcoord).rgb;
 	float depth = texture(RT_depth, v_texcoord).x;
 	vec3 mixMap = texture(RT_mix, v_texcoord).rgb;
 	float metallic = mixMap.y;

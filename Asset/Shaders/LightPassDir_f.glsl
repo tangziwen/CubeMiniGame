@@ -369,13 +369,20 @@ vec3 twoSidePBR(vec3 albedo, vec3 N, vec3 L, vec3 LightColor)
 }
 void main()
 {
+	vec3 normal = texture2D(TU_normalBuffer, v_texcoord).xyz;
+	// Uncovered G-buffer pixels retain the zero clear normal.
+	if (dot(normal, normal) < 1e-8)
+	{
+		gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+		return;
+	}
+	normal = normalize(normal);
 	vec4 Data1 = texture2D(TU_colorBuffer, v_texcoord);
 	vec3 color = Data1.xyz;
 	vec3 surfaceData = texture2D(TU_GBUFFER4, v_texcoord).rgb;
 	vec4 worldPos = getWorldPosFromDepth();
 	float depth = texture(TU_Depth, v_texcoord).x;
 	float shadowFactor = 0.0;
-	vec3 normal = normalize(texture2D(TU_normalBuffer, v_texcoord).xyz);
 	for(int i = 0; i < NUM_CASCADES; i++)
 	{
 		if(depth < TU_ShadowMapEnd[i])
