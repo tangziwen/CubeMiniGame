@@ -158,7 +158,7 @@ private:
     void CreateInstance();
     void VulkanGetPhysicalDevices(const VkInstance& inst, const VkSurfaceKHR& Surface, VulkanPhysicalDevices& PhysDevices);
     void SelectPhysicalDevice();
-    void CreateLogicalDevice();
+    VkResult TryCreateLogicalDevice(VkPhysicalDevice device, uint32_t queueFamily);
     void createSwapChain();
     void CreateCommandBuffer();
     void RecordCommandBuffers();
@@ -209,6 +209,7 @@ private:
     VkInstance m_inst;
     VkSurfaceKHR m_surface;
     VkSwapchainKHR m_swapChainKHR;
+    VkPresentModeKHR m_presentMode = VK_PRESENT_MODE_FIFO_KHR;
     VkQueue m_queue;
     VulkanPhysicalDevices m_physicsDevices;
     std::vector<VkCommandBuffer> m_cmdBufs;

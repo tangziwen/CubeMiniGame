@@ -1,6 +1,8 @@
 #include "VkRenderBackEnd.h"
 
+#include <algorithm>
 #include <assert.h>
+#include <numeric>
 #include <vector>
 #define GLFW_INCLUDE_NONE
 
@@ -443,62 +445,54 @@ VkApplicationInfo appInfo = {};
     }
     void VKRenderBackEnd::VulkanGetPhysicalDevices(const VkInstance& inst, const VkSurfaceKHR& Surface, VulkanPhysicalDevices& PhysDevices)
     {
-        unsigned NumDevices = 0;
-    
-        VkResult res = vkEnumeratePhysicalDevices(inst, &NumDevices, NULL);
-        printf("vkEnumeratePhysicalDevices error %d\n", res);
-        printf("Num physical devices %d\n", NumDevices);
-
-        PhysDevices.m_devices.resize(NumDevices);
-        PhysDevices.m_devProps.resize(NumDevices);
-        PhysDevices.m_qFamilyProps.resize(NumDevices);
-        PhysDevices.m_qSupportsPresent.resize(NumDevices);
-        PhysDevices.m_surfaceFormats.resize(NumDevices);
-        PhysDevices.m_surfaceCaps.resize(NumDevices);
-
-        res = vkEnumeratePhysicalDevices(inst, &NumDevices, &PhysDevices.m_devices[0]);
+        uint32_t deviceCount = 0;
+        VkResult res = vkEnumeratePhysicalDevices(inst, &deviceCount, nullptr);
         CHECK_VULKAN_ERROR("vkEnumeratePhysicalDevices error %d\n", res);
+        PhysDevices.m_devices.resize(deviceCount);
+        if (deviceCount == 0) return;
 
-        for (unsigned i = 0 ; i < NumDevices ; i++) 
+        res = vkEnumeratePhysicalDevices(inst, &deviceCount, PhysDevices.m_devices.data());
+        CHECK_VULKAN_ERROR("vkEnumeratePhysicalDevices error %d\n", res);
+        PhysDevices.m_devices.resize(deviceCount);
+        PhysDevices.m_devProps.resize(deviceCount);
+        PhysDevices.m_qFamilyProps.resize(deviceCount);
+        PhysDevices.m_qSupportsPresent.resize(deviceCount);
+        PhysDevices.m_surfaceFormats.resize(deviceCount);
+        PhysDevices.m_surfaceCaps.resize(deviceCount);
+
+        for (uint32_t i = 0; i < deviceCount; ++i)
         {
-                const VkPhysicalDevice& PhysDev = PhysDevices.m_devices[i];
-                vkGetPhysicalDeviceProperties(PhysDev, &PhysDevices.m_devProps[i]);
-                printf("Device name: %s\n", PhysDevices.m_devProps[i].deviceName);
-                uint32_t apiVer = PhysDevices.m_devProps[i].apiVersion;
-                printf("    API version: %d.%d.%d\n", VK_VERSION_MAJOR(apiVer),
-                                                  VK_VERSION_MINOR(apiVer),
-                                                  VK_VERSION_PATCH(apiVer));
-                 unsigned NumQFamily = 0;         
-        
-                vkGetPhysicalDeviceQueueFamilyProperties(PhysDev, &NumQFamily, NULL);
-    
-                printf("    Num of family queues: %d\n", NumQFamily);
+            const VkPhysicalDevice device = PhysDevices.m_devices[i];
+            vkGetPhysicalDeviceProperties(device, &PhysDevices.m_devProps[i]);
+            printf("Vulkan device %u: %s\n", i, PhysDevices.m_devProps[i].deviceName);
 
-                PhysDevices.m_qFamilyProps[i].resize(NumQFamily);
-                PhysDevices.m_qSupportsPresent[i].resize(NumQFamily);
+            uint32_t queueCount = 0;
+            vkGetPhysicalDeviceQueueFamilyProperties(device, &queueCount, nullptr);
+            auto& queues = PhysDevices.m_qFamilyProps[i];
+            auto& presentSupport = PhysDevices.m_qSupportsPresent[i];
+            queues.resize(queueCount);
+            presentSupport.resize(queueCount);
+            vkGetPhysicalDeviceQueueFamilyProperties(device, &queueCount, queues.data());
+            for (uint32_t q = 0; q < queueCount; ++q)
+            {
+                res = vkGetPhysicalDeviceSurfaceSupportKHR(device, q, Surface, &presentSupport[q]);
+                if (res != VK_SUCCESS) presentSupport[q] = VK_FALSE;
+            }
+            if (std::find(presentSupport.begin(), presentSupport.end(), VK_TRUE) == presentSupport.end()) continue;
 
-                vkGetPhysicalDeviceQueueFamilyProperties(PhysDev, &NumQFamily, &(PhysDevices.m_qFamilyProps[i][0]));
-            for (unsigned q = 0 ; q < NumQFamily ; q++) {
-                res = vkGetPhysicalDeviceSurfaceSupportKHR(PhysDev, q, Surface, &(PhysDevices.m_qSupportsPresent[i][q]));
-                CHECK_VULKAN_ERROR("vkGetPhysicalDeviceSurfaceSupportKHR error %d\n", res);
-            }
-            unsigned NumFormats = 0;
-            vkGetPhysicalDeviceSurfaceFormatsKHR(PhysDev, Surface, &NumFormats, NULL);
-            assert(NumFormats > 0);
-        
-            PhysDevices.m_surfaceFormats[i].resize(NumFormats);
-        
-            res = vkGetPhysicalDeviceSurfaceFormatsKHR(PhysDev, Surface, &NumFormats, &(PhysDevices.m_surfaceFormats[i][0]));
-            CHECK_VULKAN_ERROR("vkGetPhysicalDeviceSurfaceFormatsKHR error %d\n", res);
-    
-            for (unsigned j = 0 ; j < NumFormats ; j++) {
-                const VkSurfaceFormatKHR& SurfaceFormat = PhysDevices.m_surfaceFormats[i][j];
-                printf("    Format %d color space %d\n", SurfaceFormat.format , SurfaceFormat.colorSpace);
-            }
-            res = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(PhysDev, Surface, &(PhysDevices.m_surfaceCaps[i]));
-            CHECK_VULKAN_ERROR("vkGetPhysicalDeviceSurfaceCapabilitiesKHR error %d\n", res);
-       
-            //VulkanPrintImageUsageFlags(PhysDevices.m_surfaceCaps[i].supportedUsageFlags);
+            res = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device, Surface, &PhysDevices.m_surfaceCaps[i]);
+            if (res != VK_SUCCESS) continue;
+
+            uint32_t formatCount = 0;
+            res = vkGetPhysicalDeviceSurfaceFormatsKHR(device, Surface, &formatCount, nullptr);
+            if (res != VK_SUCCESS || formatCount == 0) continue;
+
+            auto& formats = PhysDevices.m_surfaceFormats[i];
+            formats.resize(formatCount);
+            res = vkGetPhysicalDeviceSurfaceFormatsKHR(device, Surface, &formatCount, formats.data());
+            formats.resize(res == VK_SUCCESS ? formatCount : 0);
+            if (formats.size() == 1 && formats.front().format == VK_FORMAT_UNDEFINED)
+                formats.front().format = VK_FORMAT_B8G8R8A8_UNORM;
         }
     }
 
@@ -518,47 +512,73 @@ VkApplicationInfo appInfo = {};
         return m_surface;
     }
 
-    void VKRenderBackEnd::SelectPhysicalDevice()
+    static int devicePriority(VkPhysicalDeviceType type)
     {
-        for (unsigned i = 0 ; i < m_physicsDevices.m_devices.size() ; i++) {
-                
-            for (unsigned j = 0 ; j < m_physicsDevices.m_qFamilyProps[i].size() ; j++) {
-                VkQueueFamilyProperties& QFamilyProp = m_physicsDevices.m_qFamilyProps[i][j];
-            
-                printf("Family %d Num queues: %d\n", j, QFamilyProp.queueCount);
-                VkQueueFlags flags = QFamilyProp.queueFlags;
-                printf("    GFX %s, Compute %s, Transfer %s, Sparse binding %s\n",
-                        (flags & VK_QUEUE_GRAPHICS_BIT) ? "Yes" : "No",
-                        (flags & VK_QUEUE_COMPUTE_BIT) ? "Yes" : "No",
-                        (flags & VK_QUEUE_TRANSFER_BIT) ? "Yes" : "No",
-                        (flags & VK_QUEUE_SPARSE_BINDING_BIT) ? "Yes" : "No");
-            
-                if (flags & VK_QUEUE_GRAPHICS_BIT) {
-                    if (!m_physicsDevices.m_qSupportsPresent[i][j]) {
-                        printf("Present is not supported\n");
-                        continue;
-                    }
-
-                    m_gfxDevIndex = i;
-                    m_gfxQueueFamily = j;
-                    printf("Using GFX device %d and queue family %d\n", m_gfxDevIndex, m_gfxQueueFamily);
-                    break;
-                }
-            }
-        }
-    
-        if (m_gfxDevIndex == -1) {
-            printf("No GFX device found!\n");
-            assert(0);
-        }    
+        if (type == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) return 2;
+        if (type == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) return 1;
+        return 0;
     }
 
-    void VKRenderBackEnd::CreateLogicalDevice()
+    void VKRenderBackEnd::SelectPhysicalDevice()
+    {
+        const auto& devices = m_physicsDevices;
+        std::vector<uint32_t> order(devices.m_devices.size());
+        std::iota(order.begin(), order.end(), 0u);
+        std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
+            return devicePriority(devices.m_devProps[a].deviceType) > devicePriority(devices.m_devProps[b].deviceType);
+        });
+
+        for (uint32_t i : order)
+        {
+            const auto& caps = devices.m_surfaceCaps[i];
+            if (devices.m_surfaceFormats[i].empty() || !(caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+                || !(caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)) continue;
+
+            const auto& queues = devices.m_qFamilyProps[i];
+            uint32_t q = 0;
+            for (; q < queues.size(); ++q)
+            {
+                if (queues[q].queueCount && (queues[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) && devices.m_qSupportsPresent[i][q])
+                    break;
+            }
+            if (q == queues.size()) continue;
+
+            const VkPhysicalDevice device = devices.m_devices[i];
+            uint32_t modeCount = 0;
+            VkResult res = vkGetPhysicalDeviceSurfacePresentModesKHR(device, m_surface, &modeCount, nullptr);
+            if (res != VK_SUCCESS || modeCount == 0) continue;
+            std::vector<VkPresentModeKHR> modes(modeCount);
+            res = vkGetPhysicalDeviceSurfacePresentModesKHR(device, m_surface, &modeCount, modes.data());
+            if (res != VK_SUCCESS || modeCount == 0) continue;
+            modes.resize(modeCount);
+
+            const char* name = devices.m_devProps[i].deviceName;
+            printf("Creating Vulkan device %u: %s (queue family %u)\n", i, name, q);
+            fflush(stdout);
+            res = TryCreateLogicalDevice(device, q);
+            if (res != VK_SUCCESS)
+            {
+                fprintf(stderr, "Skipping Vulkan device %s: vkCreateDevice returned %d\n", name, res);
+                continue;
+            }
+
+            m_gfxDevIndex = i;
+            m_gfxQueueFamily = q;
+            m_presentMode = std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_IMMEDIATE_KHR) != modes.end()
+                ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
+            printf("Using Vulkan device: %s (queue family %u)\n", name, q);
+            return;
+        }
+        tlogError("No Vulkan device could create a graphics/present queue with swapchain support.");
+        abort();
+    }
+
+    VkResult VKRenderBackEnd::TryCreateLogicalDevice(VkPhysicalDevice device, uint32_t queueFamily)
     {
         float qPriorities = 1.0f;
         VkDeviceQueueCreateInfo qInfo = {};
         qInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-        qInfo.queueFamilyIndex = m_gfxQueueFamily;
+        qInfo.queueFamilyIndex = queueFamily;
         qInfo.queueCount = 1;
         qInfo.pQueuePriorities = &qPriorities;
     
@@ -574,21 +594,19 @@ VkApplicationInfo appInfo = {};
         devInfo.pQueueCreateInfos = &qInfo;
 
         VkPhysicalDeviceFeatures supportedFeatures = {};
-        vkGetPhysicalDeviceFeatures(GetPhysDevice(), &supportedFeatures);
-        m_isWireframeRasterModeSupported = supportedFeatures.fillModeNonSolid == VK_TRUE;
-        if(!supportedFeatures.fillModeNonSolid)
-        {
-            tlog("[warning] Vulkan physical device does not support fillModeNonSolid. Wireframe raster mode is disabled.");
-        }
+        vkGetPhysicalDeviceFeatures(device, &supportedFeatures);
         VkPhysicalDeviceFeatures enabledFeatures = {};
-        enabledFeatures.fillModeNonSolid = m_isWireframeRasterModeSupported ? VK_TRUE : VK_FALSE;
+        enabledFeatures.fillModeNonSolid = supportedFeatures.fillModeNonSolid;
         devInfo.pEnabledFeatures = &enabledFeatures;
 
-        VkResult res = vkCreateDevice(GetPhysDevice(), &devInfo, NULL, &m_device);
-
-        CHECK_VULKAN_ERROR("vkCreateDevice error %d\n", res);
-   
-        printf("Device created\n");
+        VkResult res = vkCreateDevice(device, &devInfo, nullptr, &m_device);
+        if (res == VK_SUCCESS)
+        {
+            m_isWireframeRasterModeSupported = enabledFeatures.fillModeNonSolid == VK_TRUE;
+            if (!m_isWireframeRasterModeSupported)
+                tlog("[warning] Vulkan physical device does not support fillModeNonSolid. Wireframe raster mode is disabled.");
+        }
+        return res;
     }
 
     bool VKRenderBackEnd::isWireframeRasterModeSupported() const
@@ -600,11 +618,9 @@ VkApplicationInfo appInfo = {};
         const VkSurfaceCapabilitiesKHR& SurfaceCaps = GetSurfaceCaps();
         assert(SurfaceCaps.currentExtent.width != -1);
                    
-        unsigned NumImages = 2;
+        uint32_t NumImages = std::max(2u, SurfaceCaps.minImageCount);
+        if (SurfaceCaps.maxImageCount > 0) NumImages = std::min(NumImages, SurfaceCaps.maxImageCount);
 
-        assert(NumImages >= SurfaceCaps.minImageCount);
-        assert(NumImages <= SurfaceCaps.maxImageCount);
-      
         VkSwapchainCreateInfoKHR SwapChainCreateInfo = {};
     
         SwapChainCreateInfo.sType            = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
@@ -614,10 +630,10 @@ VkApplicationInfo appInfo = {};
         SwapChainCreateInfo.imageColorSpace  = GetSurfaceFormat().colorSpace;
         SwapChainCreateInfo.imageExtent      = SurfaceCaps.currentExtent;
         SwapChainCreateInfo.imageUsage       = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-        SwapChainCreateInfo.preTransform     = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+        SwapChainCreateInfo.preTransform     = SurfaceCaps.currentTransform;
         SwapChainCreateInfo.imageArrayLayers = 1;
         SwapChainCreateInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        SwapChainCreateInfo.presentMode      = VK_PRESENT_MODE_IMMEDIATE_KHR;
+        SwapChainCreateInfo.presentMode      = m_presentMode;
         SwapChainCreateInfo.clipped          = true;
         SwapChainCreateInfo.compositeAlpha   = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     
@@ -629,7 +645,7 @@ VkApplicationInfo appInfo = {};
         unsigned NumSwapChainImages = 0;
         res = vkGetSwapchainImagesKHR(m_device, m_swapChainKHR, &NumSwapChainImages, NULL);
         CHECK_VULKAN_ERROR("vkGetSwapchainImagesKHR error %d\n", res);
-        assert(NumImages == NumSwapChainImages);
+        assert(NumSwapChainImages >= NumImages);
     
         printf("Number of images %d\n", NumSwapChainImages);
 
@@ -1550,7 +1566,6 @@ void VKRenderBackEnd::initDevice(GLFWwindow * window)
     {
         VulkanGetPhysicalDevices(m_inst, m_surface, m_physicsDevices);
         SelectPhysicalDevice();
-        CreateLogicalDevice();
         vkGetDeviceQueue(m_device, m_gfxQueueFamily, 0, &m_queue);
         createSwapChain();
         CreateCommandBuffer();
