@@ -123,8 +123,9 @@ DeviceFrameBuffer* RenderBackEnd::createFrameBuffer_imp()
 	return nullptr;
 }
 
-void RenderBackEnd::prepareFrame()
+FrameStatus RenderBackEnd::prepareFrame()
 {
+    return FrameStatus::Ready;
 }
 
 void RenderBackEnd::endFrame(RenderPath * renderPath)

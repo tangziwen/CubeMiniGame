@@ -66,7 +66,7 @@ public:
 	DevicePipeline * createPipeline_imp() override;
 	DeviceRenderStage * createRenderStage_imp() override;
 	DeviceFrameBuffer * createFrameBuffer_imp() override;
-	void prepareFrame() override;
+	FrameStatus prepareFrame() override;
 	void endFrame(RenderPath * renderPath) override;
 private:
 	bool m_isCheckGL;

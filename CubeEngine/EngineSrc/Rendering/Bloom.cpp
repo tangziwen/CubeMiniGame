@@ -90,7 +90,10 @@ void Bloom::init(RenderGraph& graph, vec2 windowSize)
             desc.name = "Bloom." + std::to_string(layer) + "." + std::to_string(index);
             desc.size = layerSize(layer);
             desc.format = ImageFormat::RGBA16_Float;
-            m_bloomTexture[layer][index] = graph.createTexture(desc);
+            if (m_bloomTexture[layer][index].isValid())
+                graph.resizeOwnedTexture(m_bloomTexture[layer][index], desc.size);
+            else
+                m_bloomTexture[layer][index] = graph.createTexture(desc);
 		}
 	}
 }

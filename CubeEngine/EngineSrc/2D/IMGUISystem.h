@@ -25,6 +25,7 @@ namespace tzw
 	{
 	public:
 		void NewFrame();
+        void discardFrame();
 		IMGUISystem();
 		void renderData();
 		void initGUI();

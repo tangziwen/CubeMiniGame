@@ -5,24 +5,25 @@
 #define NOMINMAX
 
 class GLFWwindow;
+struct GLFWmonitor;
 namespace tzw {
 
 class GLFW_BackEnd : public WindowBackEnd
 {
 public:
-    void prepare(int width, int height, bool isFullScreen) override;
+    void prepare(int width, int height, WindowMode mode) override;
     void run() override;
     GLFW_BackEnd();
 	void setUnlimitedCursor(bool enable) override;
 	void getMousePos(double* posX, double* posY) override;
 	int getMouseButton(int buttonMode) override;
 	void setWinSize(int width, int height) override;
-	void setIsFullScreen(bool isFullScreen) override;
-	void changeScreenSetting(int w, int h, bool isFullScreen) override;
+	void changeScreenSetting(int w, int h, WindowMode mode) override;
 private:
     GLFWwindow * m_window;
-	bool glfwSetWindowCenter( GLFWwindow * window );
-	float m_w,m_h;
+	GLFWmonitor* currentMonitor() const;
+    int m_windowedX = 0, m_windowedY = 0;
+    WindowMode m_mode = WindowMode::Windowed;
 };
 
 } // namespace tzw

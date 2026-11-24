@@ -24,6 +24,7 @@ public:
 
 	void init() override;
 	void collect() override;
+    void resize(vec2 size);
 	RenderGraphNode buildRenderGraph() override;
 	void onGraphExecuted();
 	void preTick(const RenderSettings& settings);

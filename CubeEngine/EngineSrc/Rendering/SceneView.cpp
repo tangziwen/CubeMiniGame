@@ -143,6 +143,20 @@ void SceneView::init()
 	initRenderGraphMaterials();
 }
 
+void SceneView::resize(vec2 size)
+{
+    auto oldSize = m_sceneFrameBufferResource->desc.size;
+    if (oldSize.x == size.x && oldSize.y == size.y) return;
+    for (auto target : {m_gBufferFrameBufferResource, m_sceneFrameBufferResource, m_hbaoFrameBufferResource,
+        m_outlineMaskFrameBufferResource, m_outlineFrameBufferResource, m_tsaaFrameBufferResources[0], m_tsaaFrameBufferResources[1]})
+        m_renderGraph.resizeOwnedFrameBuffer(target, size);
+    m_renderGraph.resizeOwnedTexture(m_sceneColorCopyResource, size);
+    m_bloom.init(m_renderGraph, size);
+    m_outputTexture = nullptr;
+    m_tsaaHistoryInitialized[0] = m_tsaaHistoryInitialized[1] = false;
+    m_tsaa.resetHistory();
+}
+
 void SceneView::initRenderGraphResources()
 {
 	auto sceneFrameBuffer = m_sceneFrameBufferResource->get<DeviceFrameBuffer>();
@@ -949,9 +963,14 @@ void SceneView::preTick(const RenderSettings& settings)
 {
 	auto scene = g_GetCurrScene();
 	setCamera(m_viewCamera ? m_viewCamera : (scene ? scene->defaultCamera() : nullptr));
-	if(settings.aaEnabled())
-	{
-		m_tsaa.preTick(camera());
+	if (camera() && !m_viewCamera)
+    {
+        auto size = Engine::shared()->winSize();
+        camera()->setViewportSize(size.x, size.y);
+    }
+    if(settings.aaEnabled())
+    {
+        m_tsaa.preTick(camera());
 	}
 	else
 	{

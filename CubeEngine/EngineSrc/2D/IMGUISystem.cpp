@@ -292,7 +292,16 @@ namespace tzw
 		io.MouseWheel += offset.y;
 	}
 
-	void IMGUISystem::renderIMGUI()
+	void IMGUISystem::discardFrame()
+    {
+        if (m_frameStarted)
+        {
+            ImGui::EndFrame();
+            m_frameStarted = false;
+        }
+    }
+
+    void IMGUISystem::renderIMGUI()
 	{
 		if (!m_frameStarted)
 		{

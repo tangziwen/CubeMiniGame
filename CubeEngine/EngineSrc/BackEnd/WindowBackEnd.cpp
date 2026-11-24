@@ -6,7 +6,7 @@ WindowBackEnd::WindowBackEnd()
 
 }
 
-void WindowBackEnd::prepare(int width, int height, bool isFullScreen)
+void WindowBackEnd::prepare(int width, int height, WindowMode mode)
 {
 
 }
@@ -35,11 +35,7 @@ void WindowBackEnd::setWinSize(int width, int height)
 	
 }
 
-void WindowBackEnd::setIsFullScreen(bool isFullScreen)
-{
-}
-
-void WindowBackEnd::changeScreenSetting(int w, int h, bool isFullScreen)
+void WindowBackEnd::changeScreenSetting(int w, int h, WindowMode mode)
 {
 }
 } // namespace tzw

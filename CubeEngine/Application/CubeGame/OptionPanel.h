@@ -1,6 +1,7 @@
 #pragma once
 #include "2D/IMGUISystem.h"
 #include <functional>
+#include "Engine/EngineDef.h"
 
 namespace tzw
 {
@@ -15,9 +16,9 @@ namespace tzw
 		bool m_loadOpen;
 		bool m_saveOpen;
 		int m_screenSizeItemCurrent;
-		int m_langItemCurrent;
+		int m_langItemCurrent = 0;
 		int m_screenSizeEngineCurrent;
-		bool m_isFullScreen;
+		WindowMode m_windowMode;
 		bool m_isOpenSSGI;
 		bool m_isOpenSSR;
 		bool m_isOpenBloom;

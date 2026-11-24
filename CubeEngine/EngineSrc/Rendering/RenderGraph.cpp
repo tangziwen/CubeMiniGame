@@ -1289,6 +1289,38 @@ RenderGraphResourceHandle RenderGraph::importSwapChainFrameBuffer(uint32_t image
 	return handle;
 }
 
+void RenderGraph::refreshSwapChainFrameBuffers(std::vector<RenderGraphResourceHandle>& targets)
+{
+    clear();
+    auto backend = Engine::shared()->getRenderBackEnd();
+    const auto count = backend->getSwapChainImageCount();
+    auto sharedDepth = count ? backend->getSwapChainFrameBuffer(0)->getDepthMap() : nullptr;
+    // Drop old addresses together. All swapchain framebuffers share the same depth attachment.
+    for (auto target : targets)
+    {
+        invalidateRasterPassCache(target);
+        resource(target)->frameBuffer = nullptr;
+        resource(colorAttachment(target))->texture = nullptr;
+        auto depth = resource(depthAttachment(target));
+        if (depth)
+        {
+            depth->texture = sharedDepth;
+            depth->depthTexture = sharedDepth;
+        }
+    }
+    for (unsigned int i = 0; i < count; ++i)
+    {
+        if (i == targets.size())
+            targets.push_back(importSwapChainFrameBuffer(i));
+        else if (!rebindImportedFrameBuffer(targets[i], backend->getSwapChainFrameBuffer(i),
+            RenderGraphResourceLayout::Present, RenderGraphResourceLayout::DepthAttachment))
+        {
+            tlogError("Failed to rebind swapchain framebuffer %u.", i);
+            abort();
+        }
+    }
+}
+
 RenderGraphResourceHandle RenderGraph::importSampledTexture(const std::string& name, DeviceTexture* texture)
 {
 	auto existing = findTextureResource(texture);
@@ -1567,58 +1599,78 @@ bool RenderGraph::rebindImportedFrameBuffer(RenderGraphResourceHandle handle, De
 
 void RenderGraph::resizeOwnedFrameBuffers(vec2 size)
 {
-	clear();
-	for(uint32_t resourceIndex = 0; resourceIndex < m_resources.size(); resourceIndex++)
+    for (uint32_t i = 0; i < m_resources.size(); ++i)
+        if (m_resources[i].ownsFrameBuffer)
+            resizeOwnedFrameBuffer(RenderGraphResourceHandle(this, i, m_resourceGeneration), size);
+}
+
+void RenderGraph::resizeOwnedFrameBuffer(RenderGraphResourceHandle target, vec2 size)
+{
+    auto targetResource = resource(target);
+    if (!targetResource || !targetResource->ownsFrameBuffer || !targetResource->renderPass || size.x < 1 || size.y < 1)
+        return;
+    auto& graphResource = *targetResource;
+    clear();
+    invalidateRasterPassCache(target);
+    delete graphResource.frameBuffer;
+	graphResource.frameBuffer = Engine::shared()->getRenderBackEnd()->createFrameBuffer_imp();
+	graphResource.frameBuffer->init(static_cast<int>(size.x), static_cast<int>(size.y), graphResource.renderPass);
+	graphResource.desc.size = size;
+	auto& textures = graphResource.frameBuffer->getTextureList();
+	auto depthTexture = graphResource.frameBuffer->getDepthMap();
+	size_t colorIndex = 0;
+	for(auto texture : textures)
 	{
-		const auto& graphResource = m_resources[resourceIndex];
-		if(graphResource.kind == RenderGraphResourceKind::FrameBuffer && graphResource.ownsFrameBuffer)
+		if(texture == depthTexture)
 		{
-			invalidateRasterPassCache(RenderGraphResourceHandle(this, resourceIndex, m_resourceGeneration));
-		}
-	}
-	for(auto& graphResource : m_resources)
-	{
-		if(graphResource.kind != RenderGraphResourceKind::FrameBuffer
-			|| !graphResource.ownsFrameBuffer || !graphResource.renderPass)
-		{
+			auto attachmentResource = resource(graphResource.depthAttachment);
+			if(attachmentResource)
+			{
+				attachmentResource->texture = texture;
+				attachmentResource->depthTexture = texture;
+				attachmentResource->desc.size = size;
+				attachmentResource->contentsInitialized = false;
+				attachmentResource->currentDepthState = stateForLayout(graphResource.desc.initialDepthLayout, true);
+			}
 			continue;
 		}
-		delete graphResource.frameBuffer;
-		graphResource.frameBuffer = Engine::shared()->getRenderBackEnd()->createFrameBuffer_imp();
-		graphResource.frameBuffer->init(static_cast<int>(size.x), static_cast<int>(size.y), graphResource.renderPass);
-		graphResource.desc.size = size;
-		auto& textures = graphResource.frameBuffer->getTextureList();
-		auto depthTexture = graphResource.frameBuffer->getDepthMap();
-		size_t colorIndex = 0;
-		for(auto texture : textures)
+		if(colorIndex < graphResource.colorAttachments.size())
 		{
-			if(texture == depthTexture)
+			auto attachmentResource = resource(graphResource.colorAttachments[colorIndex]);
+			if(attachmentResource)
 			{
-				auto attachmentResource = resource(graphResource.depthAttachment);
-				if(attachmentResource)
-				{
-					attachmentResource->texture = texture;
-					attachmentResource->depthTexture = texture;
-					attachmentResource->desc.size = size;
-					attachmentResource->contentsInitialized = false;
-					attachmentResource->currentDepthState = stateForLayout(graphResource.desc.initialDepthLayout, true);
-				}
-				continue;
+				attachmentResource->texture = texture;
+				attachmentResource->desc.size = size;
+				attachmentResource->contentsInitialized = false;
+				attachmentResource->currentColorState = stateForLayout(graphResource.desc.initialColorLayout, false);
 			}
-			if(colorIndex < graphResource.colorAttachments.size())
-			{
-				auto attachmentResource = resource(graphResource.colorAttachments[colorIndex]);
-				if(attachmentResource)
-				{
-					attachmentResource->texture = texture;
-					attachmentResource->desc.size = size;
-					attachmentResource->contentsInitialized = false;
-					attachmentResource->currentColorState = stateForLayout(graphResource.desc.initialColorLayout, false);
-				}
-			}
-			colorIndex++;
 		}
+		colorIndex++;
 	}
+}
+
+void RenderGraph::resizeOwnedTexture(RenderGraphResourceHandle target, vec2 size)
+{
+    auto targetResource = resource(target);
+    if (!targetResource || !targetResource->ownsTexture || size.x < 1 || size.y < 1) return;
+    auto& entry = *targetResource;
+    if (entry.desc.size.x == size.x && entry.desc.size.y == size.y) return;
+    clear();
+    DeviceTextureDesc desc;
+    desc.width = static_cast<uint32_t>(size.x);
+    desc.height = static_cast<uint32_t>(size.y);
+    desc.format = entry.desc.format;
+    desc.role = entry.desc.role;
+    desc.usage = entry.desc.usage;
+    auto replacement = Engine::shared()->getRenderBackEnd()->createTexture_imp(desc);
+    if (!replacement) { tlogError("Failed to resize texture %s.", entry.desc.name.c_str()); abort(); }
+    delete entry.texture;
+    entry.texture = replacement;
+    entry.depthTexture = desc.role == TextureRoleEnum::AS_DEPTH ? replacement : nullptr;
+    entry.desc.size = size;
+    entry.contentsInitialized = false;
+    entry.currentColorState = stateForLayout(RenderGraphResourceLayout::Undefined, false);
+    entry.currentDepthState = stateForLayout(RenderGraphResourceLayout::Undefined, true);
 }
 
 void RenderGraph::invalidateRasterPassCache(RenderGraphResourceHandle frameBufferResource)

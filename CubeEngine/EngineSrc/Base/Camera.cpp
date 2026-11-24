@@ -3,7 +3,7 @@
 namespace tzw {
 
 Camera::Camera()
-	: m_useCustomFrustumUpdate(false), m_fov(0), m_aspect(0), m_near(0), m_far(0)
+	: m_useCustomFrustumUpdate(false), m_fov(0), m_aspect(0), m_near(0), m_far(0), m_width(0), m_height(0), m_offsetPixelX(0), m_offsetPixelY(0)
 {
 }
 
@@ -16,6 +16,16 @@ Camera *Camera::CreatePerspective(float fov, float width, float height, float th
     camera->m_height = height;
     camera->m_frustum.initFrustumFromProjectMatrix(camera->getViewProjectionMatrix());
     return camera;
+}
+
+void Camera::setViewportSize(float width, float height)
+{
+    if (m_fov <= 0 || (m_width == width && m_height == height)) return;
+    m_width = width;
+    m_height = height;
+    setPerspective(m_fov, width / height, m_near, m_far);
+    if (!m_useCustomFrustumUpdate)
+        m_frustum.initFrustumFromProjectMatrix(getViewProjectionMatrix());
 }
 
 void Camera::setOffsetPixel(float x, float y)

@@ -132,7 +132,7 @@ public:
 
 	VkCommandBuffer beginSingleTimeCommands();
 	void endSingleTimeCommands(VkCommandBuffer commandBuffer);
-	void prepareFrame() override;
+	FrameStatus prepareFrame() override;
 	void endFrame(RenderPath * renderPath) override;
     DeviceRenderCommand* getGeneralCommandBuffer();
 	void beginGeneralCommandBuffer();
@@ -160,6 +160,8 @@ private:
     void SelectPhysicalDevice();
     VkResult TryCreateLogicalDevice(VkPhysicalDevice device, uint32_t queueFamily);
     void createSwapChain();
+    bool recreateSwapChain();
+    void createPresentSemaphores();
     void CreateCommandBuffer();
     void RecordCommandBuffers();
 
@@ -208,7 +210,9 @@ private:
 	std::vector<uint16_t> indices;
     VkInstance m_inst;
     VkSurfaceKHR m_surface;
-    VkSwapchainKHR m_swapChainKHR;
+    GLFWwindow* m_window = nullptr;
+    VkSwapchainKHR m_swapChainKHR = VK_NULL_HANDLE;
+    bool m_swapChainDirty = false;
     VkPresentModeKHR m_presentMode = VK_PRESENT_MODE_FIFO_KHR;
     VkQueue m_queue;
     VulkanPhysicalDevices m_physicsDevices;

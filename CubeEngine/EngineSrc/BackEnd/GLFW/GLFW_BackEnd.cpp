@@ -13,7 +13,7 @@
 #include "GLFW/glfw3.h"
 #include "GLFW/glfw3native.h"
 #include <algorithm>
-#include <strstream>
+#include "Engine/Engine.h"
 #include "EngineSrc/BackEnd/VkRenderBackEnd.h"
 
 const bool g_isuesVulkan = true;
@@ -81,7 +81,7 @@ scroll_callback(GLFWwindow* window, double xoffset, double yoffset)
 
 
 void
-GLFW_BackEnd::prepare(int width, int height, bool isFullScreen)
+GLFW_BackEnd::prepare(int width, int height, WindowMode mode)
 {
 	if (!glfwInit()) 
 	{
@@ -95,44 +95,50 @@ GLFW_BackEnd::prepare(int width, int height, bool isFullScreen)
         isVulkanAvabile = true;
     }
 
-	int w = width;
-	int h = height;
-	glfwWindowHint(GLFW_RESIZABLE, 0);
-	GLFWmonitor * monitor;
-	if(isFullScreen)
-	{
-		monitor = glfwGetPrimaryMonitor();
-	} else
-	{
-		monitor = nullptr;
-	}
+    glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
     if(isVulkanAvabile && EngineDef::isUseVulkan)
     {
         //disable init opengl
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
     }
-	m_window = glfwCreateWindow(w, h, EngineDef::versionStr, monitor, NULL);
+	m_window = glfwCreateWindow(width, height, EngineDef::versionStr, nullptr, nullptr);
+    if (!m_window)
+    {
+        const char* error = nullptr;
+        glfwGetError(&error);
+        fprintf(stderr, "Failed to create GLFW window: %s\n", error ? error : "unknown error");
+        exit(EXIT_FAILURE);
+    }
+    auto primary = glfwGetPrimaryMonitor();
+    auto desktop = primary ? glfwGetVideoMode(primary) : nullptr;
+    if (desktop)
+    {
+        glfwGetMonitorPos(primary, &m_windowedX, &m_windowedY);
+        m_windowedX += (desktop->width - width) / 2;
+        m_windowedY += (desktop->height - height) / 2;
+    }
+    glfwSetWindowPos(m_window, m_windowedX, m_windowedY);
+    changeScreenSetting(width, height, mode);
+    glfwShowWindow(m_window);
+    glfwGetFramebufferSize(m_window, &width, &height);
+    Engine::shared()->onFramebufferResize(width, height);
     if(isVulkanAvabile && EngineDef::isUseVulkan)
     {
         AbstractDevice::shared()->setRenderDevice(RenderDeviceType::Vulkan_Device);
     }else{
         AbstractDevice::shared()->setRenderDevice(RenderDeviceType::OpenGl_Device);
     }
-	m_w = w;
-	m_h = h;
-	
     AbstractDevice::shared()->createRenderBackEnd(m_window);
-	glfwSetWindowCenter(m_window);
-	GLint flags;
-
-	glfwSwapInterval(0);
+    if (AbstractDevice::shared()->getRenderDeviceType() == RenderDeviceType::OpenGl_Device)
+        glfwSwapInterval(0);
 	glfwSetKeyCallback(m_window, key_callback);
 	glfwSetCharCallback(m_window, char_callback);
 	glfwSetScrollCallback(m_window, scroll_callback);
 
 	glfwSetMouseButtonCallback(m_window, mouse_button_callback);
 	glfwSetCursorPosCallback(m_window, cursor_position_callback);
-	AbstractDevice::shared()->init(w, h);
+	AbstractDevice::shared()->init(width, height);
 
 	//disable input method
 	auto winHandle = glfwGetWin32Window(m_window);
@@ -143,6 +149,11 @@ void
 GLFW_BackEnd::run()
 {
   while (!glfwWindowShouldClose(m_window)) {
+      if (glfwGetWindowAttrib(m_window, GLFW_ICONIFIED))
+      {
+          glfwWaitEvents();
+          continue;
+      }
       if(AbstractDevice::shared()->getRenderDeviceType() == RenderDeviceType::OpenGl_Device)
       {
           AbstractDevice::shared()->update();
@@ -159,7 +170,7 @@ GLFW_BackEnd::run()
 }
 
 GLFW_BackEnd::GLFW_BackEnd()
-  : m_window(nullptr),m_w(1024),m_h(1024)
+  : m_window(nullptr)
 {}
 
 void
@@ -187,110 +198,65 @@ GLFW_BackEnd::getMouseButton(int buttonMode)
 void
 GLFW_BackEnd::setWinSize(int width, int height)
 {
-	m_w = width;
-	m_h = height;
-	glfwSetWindowSize(m_window, width, height);
+    glfwSetWindowSize(m_window, width, height);
 }
 
-void
-GLFW_BackEnd::setIsFullScreen(bool isFullScreen)
+GLFWmonitor* GLFW_BackEnd::currentMonitor() const
 {
-  // glfws
-  if (isFullScreen) {
-    const GLFWvidmode* mode = glfwGetVideoMode(glfwGetPrimaryMonitor());
-    glfwSetWindowMonitor(m_window, glfwGetPrimaryMonitor(), 0, 0, mode->width, mode->height, 0);
-  }
-	else 
-  {
-
-  }
-}
-
-void GLFW_BackEnd::changeScreenSetting(int w, int h, bool isFullScreen)
-{
-
-	GLFWmonitor * monitor = nullptr;
-    if (isFullScreen) {
-    monitor = glfwGetPrimaryMonitor();
-    }
-    else 
+    if (auto monitor = glfwGetWindowMonitor(m_window)) return monitor;
+    int x, y, width, height, count;
+    glfwGetWindowPos(m_window, &x, &y);
+    glfwGetWindowSize(m_window, &width, &height);
+    auto monitors = glfwGetMonitors(&count);
+    auto best = glfwGetPrimaryMonitor();
+    int bestArea = 0;
+    for (int i = 0; i < count; ++i)
     {
-	    monitor = nullptr;
+        auto mode = glfwGetVideoMode(monitors[i]);
+        if (!mode) continue;
+        int mx, my;
+        glfwGetMonitorPos(monitors[i], &mx, &my);
+        int w = std::min(x + width, mx + mode->width) - std::max(x, mx);
+        int h = std::min(y + height, my + mode->height) - std::max(y, my);
+        int area = std::max(w, 0) * std::max(h, 0);
+        if (area > bestArea)
+        {
+            best = monitors[i];
+            bestArea = area;
+        }
     }
-    glfwSetWindowMonitor(m_window, monitor, 0, 0, w, h, 0);
-	glfwSetWindowCenter(m_window);
+    return best;
 }
 
-
-
-bool
-GLFW_BackEnd::glfwSetWindowCenter(GLFWwindow* window)
+void GLFW_BackEnd::changeScreenSetting(int w, int h, WindowMode mode)
 {
-  if (!window)
-    return false;
+    auto monitor = currentMonitor();
+    if (m_mode == WindowMode::Windowed)
+        glfwGetWindowPos(m_window, &m_windowedX, &m_windowedY);
 
-  int sx = 0, sy = 0;
-  int px = 0, py = 0;
-  int mx = 0, my = 0;
-  int monitor_count = 0;
-  int best_area = 0;
-  int final_x = 0, final_y = 0;
-
-  glfwGetWindowSize(window, &sx, &sy);
-  glfwGetWindowPos(window, &px, &py);
-
-  // Iterate throug all monitors
-  GLFWmonitor** m = glfwGetMonitors(&monitor_count);
-  if (!m)
-    return false;
-
-  for (int j = 0; j < monitor_count; ++j) {
-
-    glfwGetMonitorPos(m[j], &mx, &my);
-    const GLFWvidmode* mode = glfwGetVideoMode(m[j]);
-    if (!mode)
-      continue;
-
-    // Get intersection of two rectangles - screen and window
-    int minX = std::max(mx, px);
-    int minY = std::max(my, py);
-
-    int maxX = std::min(mx + mode->width, px + sx);
-    int maxY = std::min(my + mode->height, py + sy);
-
-    // Calculate area of the intersection
-    int area = std::max(maxX - minX, 0) * std::max(maxY - minY, 0);
-
-    // If its bigger than actual (window covers more space on this monitor)
-    if (area > best_area) {
-      // Calculate proper position in this monitor
-      final_x = mx + (mode->width - sx) / 2;
-      final_y = my + (mode->height - sy) / 2;
-
-      best_area = area;
+    if (mode == WindowMode::Fullscreen && monitor)
+    {
+        auto videoMode = glfwGetVideoMode(monitor);
+        glfwSetWindowMonitor(m_window, monitor, 0, 0, w, h, videoMode ? videoMode->refreshRate : GLFW_DONT_CARE);
     }
-  }
-
-  // We found something
-  if (best_area)
-    glfwSetWindowPos(window, final_x, final_y);
-
-  // Something is wrong - current window has NOT any intersection with any
-  // monitors. Move it to the default one.
-  else {
-    GLFWmonitor* primary = glfwGetPrimaryMonitor();
-    if (primary) {
-      const GLFWvidmode* desktop = glfwGetVideoMode(primary);
-
-      if (desktop)
-        glfwSetWindowPos(
-          window, (desktop->width - sx) / 2, (desktop->height - sy) / 2);
-      else
-        return false;
-    } else
-      return false;
-  }
-
-  return true;
+    else
+    {
+        // Leaving monitor-bound fullscreen restores its desktop video mode.
+        if (glfwGetWindowMonitor(m_window))
+            glfwSetWindowMonitor(m_window, nullptr, m_windowedX, m_windowedY, w, h, GLFW_DONT_CARE);
+        int x = m_windowedX, y = m_windowedY;
+        if (mode == WindowMode::Borderless && monitor)
+        {
+            if (auto desktop = glfwGetVideoMode(monitor))
+            {
+                glfwGetMonitorPos(monitor, &x, &y);
+                w = desktop->width;
+                h = desktop->height;
+            }
+        }
+        glfwSetWindowAttrib(m_window, GLFW_DECORATED, mode != WindowMode::Borderless);
+        glfwSetWindowMonitor(m_window, nullptr, x, y, w, h, GLFW_DONT_CARE);
+    }
+    m_mode = mode;
 }
 } // namespace tzw

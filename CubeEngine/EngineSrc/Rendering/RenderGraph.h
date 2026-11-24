@@ -404,6 +404,9 @@ public:
 	bool rebindImportedFrameBuffer(RenderGraphResourceHandle handle, DeviceFrameBuffer* frameBuffer,
 		RenderGraphResourceLayout initialColorLayout, RenderGraphResourceLayout initialDepthLayout = RenderGraphResourceLayout::Unknown);
 	void resizeOwnedFrameBuffers(vec2 size);
+    void resizeOwnedFrameBuffer(RenderGraphResourceHandle target, vec2 size);
+    void resizeOwnedTexture(RenderGraphResourceHandle target, vec2 size);
+    void refreshSwapChainFrameBuffers(std::vector<RenderGraphResourceHandle>& targets);
 	void setResourceLayout(RenderGraphResourceHandle handle, RenderGraphResourceLayout colorLayout, RenderGraphResourceLayout depthLayout = RenderGraphResourceLayout::Unknown);
 	DeviceFrameBuffer* passFrameBuffer(RenderGraphPassHandle handle) const;
 	RenderGraphResource* resource(RenderGraphResourceHandle handle);

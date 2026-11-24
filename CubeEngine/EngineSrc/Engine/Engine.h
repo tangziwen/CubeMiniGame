@@ -44,7 +44,11 @@ public:
 	int getMouseButton(int mouseButton);
 	void loadConfig();
 	void saveConfig();
-	void changeScreenSetting(int w, int h, bool isFullScreen);
+	void changeScreenSetting(int w, int h, WindowMode mode);
+    void changeScreenSetting(int w, int h, bool fullscreen);
+    WindowMode windowMode() const { return m_windowMode; }
+    vec2 configuredWindowSize() const { return m_configuredSize; }
+    void onFramebufferResize(int width, int height);
     RenderBackEndBase * getRenderBackEnd();
     void setRenderBackEnd(RenderBackEndBase * backend);
 	bool isIsFullScreen() const;
@@ -64,7 +68,8 @@ private:
     float m_deltaTime{};
     float m_windowWidth{};
     float m_windowHeight{};
-	bool m_isFullScreen;
+	WindowMode m_windowMode = WindowMode::Windowed;
+    vec2 m_configuredSize;
     RenderBackEndBase * m_renderBackEnd;
     bool m_isEnableOutLine;
     AppEntry * m_delegate{};

@@ -12,6 +12,7 @@ public:
     static Camera * CreatePerspective(float fov, float width, float height, float thenear, float thefar);
     static Camera * CreateOrtho(float left, float right, float bottom, float top, float near, float far);
 
+    void setViewportSize(float width, float height);
     void setPerspective(float fov, float aspect, float near, float far);
     void setOrtho(float left, float right, float bottom, float top, float near, float far);
     bool isOutOfFrustum(const AABB& aabb);

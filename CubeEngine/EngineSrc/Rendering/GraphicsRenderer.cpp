@@ -41,10 +41,7 @@ namespace tzw
         m_thumbNailRenderStage = backEnd->createRenderStage_imp();
         m_thumbNailRenderStage->init(thumbnailPass, nullptr);
 
-        for(unsigned int i = 0; i < backEnd->getSwapChainImageCount(); ++i)
-        {
-            m_screenFrameBuffers.emplace_back(m_renderGraph.importSwapChainFrameBuffer(i));
-        }
+        m_renderGraph.refreshSwapChainFrameBuffers(m_screenFrameBuffers);
         m_textureToScreenMat = new MaterialInstance();
         m_textureToScreenMat->loadFromMaterial("TextureToScreen");
         m_renderPath = new RenderPath();
@@ -98,9 +95,25 @@ namespace tzw
     }
 	void GraphicsRenderer::render()
 	{
-		handleThumbNails();
         auto backEnd = Engine::shared()->getRenderBackEnd();
-        backEnd->prepareFrame();
+        auto status = backEnd->prepareFrame();
+        if (status == FrameStatus::SwapChainRecreated)
+        {
+            m_renderGraph.refreshSwapChainFrameBuffers(m_screenFrameBuffers);
+            auto size = Engine::shared()->winSize();
+            m_sceneView->resize(size);
+            if (auto scene = g_GetCurrScene())
+            {
+                if (auto camera = scene->defaultGUICamera())
+                    camera->setOrtho(0, size.x, 0, size.y, -1, 100);
+            }
+        }
+        if (status != FrameStatus::Ready)
+        {
+            IMGUISystem::shared()->discardFrame();
+            return;
+        }
+        handleThumbNails();
         
 		auto cmd = backEnd->getGeneralCommandBuffer();
         cmd->startRecord();

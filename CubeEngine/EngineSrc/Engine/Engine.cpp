@@ -52,13 +52,12 @@ Engine::Engine(): m_winBackEnd(nullptr)
 
 bool Engine::isIsFullScreen() const
 {
-	return m_isFullScreen;
+	return m_windowMode != WindowMode::Windowed;
 }
 
 void Engine::setIsFullScreen(const bool isFullScreen)
 {
-	m_isFullScreen = isFullScreen;
-	m_winBackEnd->setIsFullScreen(m_isFullScreen);
+	changeScreenSetting(m_configuredSize.x, m_configuredSize.y, isFullScreen);
 }
 
 void Engine::setRenderDeviceType(RenderDeviceType newType)
@@ -120,13 +119,16 @@ void Engine::loadConfig()
 	}
 	auto width = doc["width"].GetInt();
 	auto height = doc["height"].GetInt();
+	m_configuredSize = vec2(width, height);
 	m_windowWidth = width;
 	m_windowHeight = height;
 	auto enable3D = doc["3DEnable"].GetBool();
 	auto enable2D = doc["2DEnable"].GetBool();
 	//RenderBackEnd::shared()->setIsCheckGL(doc["IsGraphicsDebugCheck"].GetBool());
 	VKRenderBackEnd::shared()->setIsEnableValidation(doc["IsGraphicsDebugCheck"].GetBool());
-	m_isFullScreen = doc["IsFullScreen"].GetBool();
+	m_windowMode = doc["IsFullScreen"].GetBool() ? WindowMode::Fullscreen : WindowMode::Windowed;
+    if (doc.HasMember("BorderlessFullscreen") && doc["BorderlessFullscreen"].IsBool() && doc["BorderlessFullscreen"].GetBool())
+        m_windowMode = WindowMode::Borderless;
 
 	// TranslationMgr::shared()->load(doc["Language"].GetString()); 
 }
@@ -145,8 +147,8 @@ void Engine::saveConfig()
 				doc.GetErrorOffset());
 		return;
 	}
-	doc["width"].SetInt(m_windowWidth);
-	doc["height"].SetInt(m_windowHeight);
+	doc["width"].SetInt(m_configuredSize.x);
+	doc["height"].SetInt(m_configuredSize.y);
 
 	/*
 	doc["3DEnable"].SetBool(Renderer::shared()->enable3DRender());
@@ -162,7 +164,10 @@ void Engine::saveConfig()
 	*/
 	doc["IsGraphicsDebugCheck"].SetBool(RenderBackEnd::shared()->isCheckGL());
 	
-	doc["IsFullScreen"].SetBool(m_isFullScreen);
+	doc["IsFullScreen"].SetBool(isIsFullScreen());
+    if (!doc.HasMember("BorderlessFullscreen"))
+        doc.AddMember("BorderlessFullscreen", false, doc.GetAllocator());
+    doc["BorderlessFullscreen"].SetBool(m_windowMode == WindowMode::Borderless);
 
 	auto thestr = TranslationMgr::shared()->getCurrLanguage();
 	doc["Language"].SetString(rapidjson::StringRef(thestr));
@@ -176,13 +181,22 @@ void Engine::saveConfig()
 	fclose(file);
 }
 
-void Engine::changeScreenSetting(int w, int h, bool isFullScreen)
+void Engine::changeScreenSetting(int w, int h, bool fullscreen)
 {
-	m_winBackEnd->changeScreenSetting(w, h, isFullScreen);
-	m_windowHeight = h;
-	m_windowWidth = w;
-	m_isFullScreen = isFullScreen;
-	//Renderer::shared()->onChangeScreenSize(w, h);
+    changeScreenSetting(w, h, fullscreen ? WindowMode::Fullscreen : WindowMode::Windowed);
+}
+
+void Engine::changeScreenSetting(int w, int h, WindowMode mode)
+{
+    m_configuredSize = vec2(w, h);
+    m_winBackEnd->changeScreenSetting(w, h, mode);
+    m_windowMode = mode;
+}
+
+void Engine::onFramebufferResize(int width, int height)
+{
+    m_windowWidth = width;
+    m_windowHeight = height;
 }
 
 RenderBackEndBase* Engine::getRenderBackEnd()
@@ -338,9 +352,7 @@ float Engine::windowHeight() const
 
 void Engine::setWindowSize(float w, float h)
 {
-    m_windowHeight = h;
-	m_windowWidth = w;
-	m_winBackEnd->setWinSize(w, h);
+    changeScreenSetting(w, h, m_windowMode);
 }
 
 float Engine::windowWidth() const
@@ -355,7 +367,7 @@ int Engine::run(int argc, char *argv[], AppEntry * delegate)
 	
 	shared()->loadConfig();
 	shared()->m_winBackEnd = WindowBackEndMgr::shared()->getWindowBackEnd(TZW_WINDOW_GLFW);
-	shared()->m_winBackEnd->prepare(shared()->windowWidth(), shared()->windowHeight(), shared()->m_isFullScreen);
+	shared()->m_winBackEnd->prepare(shared()->windowWidth(), shared()->windowHeight(), shared()->m_windowMode);
 	shared()->m_winBackEnd->run();
     return 0;
 }

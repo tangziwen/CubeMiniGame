@@ -21,7 +21,8 @@ namespace tzw
 
 	void OptionPanel::open()
 	{
-		m_screenSizeItemCurrent = 0;
+		m_screenSizeItemCurrent = -1;
+        m_screenSizeEngineCurrent = -1;
 		//find resolution
 		for(int i = 0; i < (sizeof(items) / sizeof(char *)); i++)
 		{
@@ -31,7 +32,7 @@ namespace tzw
 			auto w = atof(ptrW);
 			char *ptrH = strtok(NULL, "*");
 			auto h = atof(ptrH);
-			auto size = Engine::shared()->winSize();
+			auto size = Engine::shared()->configuredWindowSize();
 			if(int(w) == int(size.x) && int(h) == int(size.y)) 
 			{
 				m_screenSizeItemCurrent = i;
@@ -47,7 +48,7 @@ namespace tzw
 				m_langItemCurrent = i;
 			}
 		}
-		m_isFullScreen = Engine::shared()->isIsFullScreen();
+		m_windowMode = Engine::shared()->windowMode();
 		auto& renderSettings = GraphicsRenderer::shared()->renderSettings();
 		m_isOpenSSGI = renderSettings.ssgiEnabled();
 		m_isOpenSSR = renderSettings.ssrEnabled();
@@ -63,30 +64,26 @@ namespace tzw
 	{
 		ImGui::Begin(TRC(u8"设置面板"), isOpen, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse);
 		
-		ImGui::TextUnformatted(TRC(u8"是否全屏"));
-		if(ImGui::RadioButton(TRC(u8"全屏化"), m_isFullScreen)) 
-		{
-			m_isFullScreen = true;
-		}
-		ImGui::SameLine();
-		if(ImGui::RadioButton(TRC(u8"窗口化"), !m_isFullScreen))
-		{
-			m_isFullScreen = false;
-		}
-		if(m_isFullScreen != Engine::shared()->isIsFullScreen())
-		{
-			ImGui::SameLine();
-			ImGui::TextUnformatted("*");
-		}
+        if (ImGui::RadioButton(TRC(u8"窗口化"), m_windowMode == WindowMode::Windowed))
+            m_windowMode = WindowMode::Windowed;
+        ImGui::SameLine();
+        if (ImGui::RadioButton(TRC(u8"无边框全屏"), m_windowMode == WindowMode::Borderless))
+            m_windowMode = WindowMode::Borderless;
+        ImGui::SameLine();
+        if (ImGui::RadioButton(TRC(u8"全屏化"), m_windowMode == WindowMode::Fullscreen))
+            m_windowMode = WindowMode::Fullscreen;
+        if (m_windowMode != Engine::shared()->windowMode())
+        {
+            ImGui::SameLine();
+            ImGui::TextUnformatted("*");
+        }
 
-		ImGui::TextUnformatted(TRC(u8"分辨率"));
-		if(m_screenSizeItemCurrent != m_screenSizeEngineCurrent)
-		{
-			ImGui::SameLine();
-			ImGui::TextUnformatted("*");
-		}
-
-        if (ImGui::BeginCombo(TRC(u8"分辨率"), items[m_screenSizeItemCurrent], 0)) // The second parameter is the label previewed before opening the combo.
+        if (m_windowMode == WindowMode::Borderless)
+        {
+            ImGui::TextUnformatted(TRC(u8"使用桌面分辨率"));
+        }
+        else if (ImGui::BeginCombo(TRC(u8"分辨率"),
+            m_screenSizeItemCurrent >= 0 ? items[m_screenSizeItemCurrent] : TRC(u8"自定义")))
         {
             for (int n = 0; n < IM_ARRAYSIZE(items); n++)
             {
@@ -161,16 +158,14 @@ namespace tzw
 		if(ImGui::Button(TRC(u8"保存设置")))
 		{
 			//the cost of changing screenSize is heavy, we need detect if it is really changed
-			if(m_screenSizeEngineCurrent != m_screenSizeItemCurrent || m_isFullScreen != Engine::shared()->isIsFullScreen())
+			if(m_screenSizeEngineCurrent != m_screenSizeItemCurrent || m_windowMode != Engine::shared()->windowMode())
 			{
 				*isOpen = false;
-	            char tmp[128] = {0};
-				strcpy(tmp, items[m_screenSizeItemCurrent]);
-				char *ptrW = strtok(tmp, "*");
-				auto w = atof(ptrW);
-				char *ptrH = strtok(NULL, "*");
-				auto h = atof(ptrH);
-				Engine::shared()->changeScreenSetting(w, h, m_isFullScreen);
+                auto size = Engine::shared()->configuredWindowSize();
+                int w = static_cast<int>(size.x), h = static_cast<int>(size.y);
+                if (m_screenSizeItemCurrent >= 0)
+                    sscanf(items[m_screenSizeItemCurrent], "%d*%d", &w, &h);
+                Engine::shared()->changeScreenSetting(w, h, m_windowMode);
 			}
 
 

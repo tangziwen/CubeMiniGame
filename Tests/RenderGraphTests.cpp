@@ -293,13 +293,14 @@ public:
 		return stage;
 	}
 	DeviceFrameBuffer* createFrameBuffer_imp() override { return nullptr; }
-	DeviceFrameBuffer* getSwapChainFrameBuffer(unsigned int) override { return swapchain; }
-	void prepareFrame() override {}
+	DeviceFrameBuffer* getSwapChainFrameBuffer(unsigned int index) override { return swapchain.at(index); }
+    unsigned int getSwapChainImageCount() const override { return static_cast<unsigned int>(swapchain.size()); }
+	FrameStatus prepareFrame() override { return FrameStatus::Ready; }
 	void endFrame(RenderPath*) override {}
 	DeviceTextureDesc lastTextureDesc;
     int destroyedTextures = 0;
 	RenderBackEndBase* previous;
-	DeviceFrameBuffer* swapchain = nullptr;
+	std::vector<DeviceFrameBuffer*> swapchain;
 	std::vector<FakeStage*> stages;
 };
 
@@ -992,7 +993,7 @@ void testIndexedOverlayAndPresent()
 		RenderGraph graph;
 		FakeTexture screenColor, sampledTexture;
 		FakeFrameBuffer screen({&screenColor});
-		backend.swapchain = &screen;
+		backend.swapchain = {&screen};
 		auto target = graph.importSwapChainFrameBuffer(0);
 		auto color = graph.colorAttachment(target);
 		auto sampled = importTexture(graph, sampledTexture, "OffscreenView");
@@ -1046,6 +1047,29 @@ void testIndexedOverlayAndPresent()
 	}
 }
 
+void testSwapChainRecreation()
+{
+    FakeBackend backend;
+    RenderGraph graph;
+    FakeTexture a, b, c, depth, nextDepth;
+    FakeFrameBuffer first({&a}, &depth), second({&b}, &depth);
+    FakeFrameBuffer swapped({&b}, &nextDepth, vec2(128, 96)), extra({&c}, &nextDepth, vec2(128, 96));
+    std::vector<RenderGraphResourceHandle> targets;
+    backend.swapchain = {&first, &second};
+    graph.refreshSwapChainFrameBuffers(targets);
+    auto color = graph.colorAttachment(targets[0]);
+    auto sharedDepth = graph.depthAttachment(targets[1]);
+    backend.swapchain = {&swapped};
+    graph.refreshSwapChainFrameBuffers(targets);
+    expect(color->texture == &b && sharedDepth->texture == &nextDepth && color->desc.size.x == 128,
+        "swapchain shrink must rebind color and shared depth, including reused texture addresses");
+    expect(targets[1]->frameBuffer == nullptr, "retired image must release its old framebuffer");
+    backend.swapchain.push_back(&extra);
+    graph.refreshSwapChainFrameBuffers(targets);
+    expect(targets.size() == 2 && graph.colorAttachment(targets[1])->texture == &c && graph.validate(),
+        "swapchain growth must reuse the retired slot without stale texture aliases");
+}
+
 void testPresentRejectsOffscreenTexture()
 {
 	RenderGraph graph;
@@ -1091,6 +1115,7 @@ int main()
 	testIndexedDrawValidation();
 	testMultipleViewQueuesAndCameras();
 	testIndexedOverlayAndPresent();
+    testSwapChainRecreation();
 	testPresentRejectsOffscreenTexture();
 	if(failureCount != 0)
 	{

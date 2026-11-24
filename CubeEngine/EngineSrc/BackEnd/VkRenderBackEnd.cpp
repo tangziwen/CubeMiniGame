@@ -616,7 +616,7 @@ VkApplicationInfo appInfo = {};
     void VKRenderBackEnd::createSwapChain()
     {
         const VkSurfaceCapabilitiesKHR& SurfaceCaps = GetSurfaceCaps();
-        assert(SurfaceCaps.currentExtent.width != -1);
+        Engine::shared()->onFramebufferResize(SurfaceCaps.currentExtent.width, SurfaceCaps.currentExtent.height);
                    
         uint32_t NumImages = std::max(2u, SurfaceCaps.minImageCount);
         if (SurfaceCaps.maxImageCount > 0) NumImages = std::min(NumImages, SurfaceCaps.maxImageCount);
@@ -637,6 +637,7 @@ VkApplicationInfo appInfo = {};
         SwapChainCreateInfo.clipped          = true;
         SwapChainCreateInfo.compositeAlpha   = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     
+        SwapChainCreateInfo.oldSwapchain = m_swapChainKHR;
         VkResult res = vkCreateSwapchainKHR(m_device, &SwapChainCreateInfo, NULL, &m_swapChainKHR);
         CHECK_VULKAN_ERROR("vkCreateSwapchainKHR error %d\n", res);    
 
@@ -1104,7 +1105,7 @@ VkCommandBuffer VKRenderBackEnd::beginSingleTimeCommands()
 
 void VKRenderBackEnd::createSyncObjects() {
         imageAvailableSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
-        renderFinishedSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
+        createPresentSemaphores();
         inFlightFences.resize(MAX_FRAMES_IN_FLIGHT);
         imagesInFlight.resize(m_images.size(), VK_NULL_HANDLE);
 
@@ -1117,12 +1118,20 @@ void VKRenderBackEnd::createSyncObjects() {
 
         for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
             if (vkCreateSemaphore(m_device, &semaphoreInfo, nullptr, &imageAvailableSemaphores[i]) != VK_SUCCESS ||
-                vkCreateSemaphore(m_device, &semaphoreInfo, nullptr, &renderFinishedSemaphores[i]) != VK_SUCCESS ||
                 vkCreateFence(m_device, &fenceInfo, nullptr, &inFlightFences[i]) != VK_SUCCESS) {
                 throw std::runtime_error("failed to create synchronization objects for a frame!");
             }
         }
  }
+
+void VKRenderBackEnd::createPresentSemaphores()
+{
+    VkSemaphoreCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    renderFinishedSemaphores.resize(m_images.size());
+    for (auto& semaphore : renderFinishedSemaphores)
+        VK_CHECK_RESULT(vkCreateSemaphore(m_device, &info, nullptr, &semaphore));
+}
 
 void VKRenderBackEnd::initVMAPool()
 {
@@ -1153,14 +1162,84 @@ void VKRenderBackEnd::endSingleTimeCommands(VkCommandBuffer commandBuffer)
     vkFreeCommandBuffers(m_device, m_cmdBufPool, 1, &commandBuffer);
 }
 
-void VKRenderBackEnd::prepareFrame()
+bool VKRenderBackEnd::recreateSwapChain()
 {
-    if (imagesInFlight[m_imageIndex] != VK_NULL_HANDLE) {
-        vkWaitForFences(m_device, 1, &imagesInFlight[m_imageIndex], VK_TRUE, UINT64_MAX);
+    auto& caps = m_physicsDevices.m_surfaceCaps[m_gfxDevIndex];
+    VK_CHECK_RESULT(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(GetPhysDevice(), m_surface, &caps));
+    if (!caps.currentExtent.width || !caps.currentExtent.height)
+        return false;
+
+    VK_CHECK_RESULT(vkDeviceWaitIdle(m_device));
+    auto previousChain = m_swapChainKHR;
+    auto previousFormat = GetSurfaceFormat();
+    uint32_t formatCount = 0;
+    VK_CHECK_RESULT(vkGetPhysicalDeviceSurfaceFormatsKHR(GetPhysDevice(), m_surface, &formatCount, nullptr));
+    auto& formats = m_physicsDevices.m_surfaceFormats[m_gfxDevIndex];
+    formats.resize(formatCount);
+    if (formats.empty()) { tlogError("No Vulkan presentation surface formats available."); abort(); }
+    VK_CHECK_RESULT(vkGetPhysicalDeviceSurfaceFormatsKHR(GetPhysDevice(), m_surface, &formatCount, formats.data()));
+    if (formats.front().format == VK_FORMAT_UNDEFINED) formats.front().format = previousFormat.format;
+    auto same = std::find_if(formats.begin(), formats.end(), [&](const VkSurfaceFormatKHR& format) {
+        return format.format == previousFormat.format && format.colorSpace == previousFormat.colorSpace;
+    });
+    if (same != formats.end()) std::iter_swap(formats.begin(), same);
+
+    for (auto framebuffer : m_screenFrameBuffer) delete framebuffer;
+    for (auto texture : m_screenTexs) delete texture;
+    delete m_screenDepth;
+    for (auto view : m_views) vkDestroyImageView(m_device, view, nullptr);
+    vkDestroyImageView(m_device, depthImageView, nullptr);
+    vkDestroyImage(m_device, depthImage, nullptr);
+    vkFreeMemory(m_device, depthImageMemory, nullptr);
+    delete m_screenRenderPass;
+    for (auto semaphore : renderFinishedSemaphores) vkDestroySemaphore(m_device, semaphore, nullptr);
+
+    auto previousCount = m_images.size();
+    createSwapChain();
+    vkDestroySwapchainKHR(m_device, previousChain, nullptr);
+    if (m_images.size() != previousCount)
+    {
+        vkDestroyCommandPool(m_device, m_cmdBufPool, nullptr);
+        vkDestroyCommandPool(m_device, m_generalCmdBufPool, nullptr);
+        m_generalCmdBuff.clear();
+        CreateCommandBuffer();
+        createCommandBufferPoolForGeneral();
+        createCommandBufferForGeneral(100);
     }
-    VkResult res = vkAcquireNextImageKHR(m_device, m_swapChainKHR, UINT64_MAX, imageAvailableSemaphores[currentFrame], NULL, &m_imageIndex);
+    CreateRenderPass();
+    createDepthResources();
+    CreateFramebuffer();
+    createPresentSemaphores();
+    imagesInFlight.assign(m_images.size(), VK_NULL_HANDLE);
+    m_imageIndex = 0;
+    m_swapChainDirty = false;
+    return true;
+}
+
+FrameStatus VKRenderBackEnd::prepareFrame()
+{
+    int width, height;
+    glfwGetFramebufferSize(m_window, &width, &height);
+    if (!width || !height) return FrameStatus::Skipped;
+    auto extent = GetSurfaceCaps().currentExtent;
+    if (m_swapChainDirty || width != extent.width || height != extent.height)
+        return recreateSwapChain() ? FrameStatus::SwapChainRecreated : FrameStatus::Skipped;
+
+    VK_CHECK_RESULT(vkWaitForFences(m_device, 1, &inFlightFences[currentFrame], VK_TRUE, UINT64_MAX));
+    VkResult res = vkAcquireNextImageKHR(m_device, m_swapChainKHR, UINT64_MAX,
+        imageAvailableSemaphores[currentFrame], VK_NULL_HANDLE, &m_imageIndex);
+    if (res == VK_ERROR_OUT_OF_DATE_KHR)
+    {
+        m_swapChainDirty = true;
+        return FrameStatus::Skipped;
+    }
+    if (res == VK_SUBOPTIMAL_KHR) m_swapChainDirty = true;
+    else CHECK_VULKAN_ERROR("vkAcquireNextImageKHR error %d\n", res);
+    if (imagesInFlight[m_imageIndex] != VK_NULL_HANDLE)
+        VK_CHECK_RESULT(vkWaitForFences(m_device, 1, &imagesInFlight[m_imageIndex], VK_TRUE, UINT64_MAX));
     clearCommandBuffer();
     m_itemBufferPool->reset();
+    return FrameStatus::Ready;
 }
 
 void VKRenderBackEnd::endFrame(RenderPath * renderPath)
@@ -1172,9 +1251,6 @@ void VKRenderBackEnd::endFrame(RenderPath * renderPath)
     }*/
     commandList.push_back( static_cast<DeviceRenderCommandVK *>( renderPath->getCmd())->getVK());
 
-    if (imagesInFlight[m_imageIndex] != VK_NULL_HANDLE) {
-        vkWaitForFences(m_device, 1, &imagesInFlight[m_imageIndex], VK_TRUE, UINT64_MAX);
-    }
     imagesInFlight[m_imageIndex] = inFlightFences[currentFrame];
 
 
@@ -1191,14 +1267,13 @@ void VKRenderBackEnd::endFrame(RenderPath * renderPath)
     submitInfo.pWaitDstStageMask = waitStages;
 
 
-    VkSemaphore signalSemaphores[] = {renderFinishedSemaphores[currentFrame]};
+    VkSemaphore signalSemaphores[] = {renderFinishedSemaphores[m_imageIndex]};
     submitInfo.signalSemaphoreCount = 1;
     submitInfo.pSignalSemaphores = signalSemaphores;
 
     vkResetFences(m_device, 1, &inFlightFences[currentFrame]);
     
     VkResult res = vkQueueSubmit(m_queue, 1, &submitInfo, inFlightFences[currentFrame]);    
-    if(res){exit(0);}
     CHECK_VULKAN_ERROR("vkQueueSubmit error %d\n", res);
     
     VkPresentInfoKHR presentInfo = {};
@@ -1210,7 +1285,8 @@ void VKRenderBackEnd::endFrame(RenderPath * renderPath)
     presentInfo.pWaitSemaphores = signalSemaphores;
     
     res = vkQueuePresentKHR(m_queue, &presentInfo);    
-    CHECK_VULKAN_ERROR("vkQueuePresentKHR error %d\n" , res);
+    if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR) m_swapChainDirty = true;
+    else CHECK_VULKAN_ERROR("vkQueuePresentKHR error %d\n", res);
     currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
 }
 
@@ -1554,6 +1630,7 @@ VkImageView VKRenderBackEnd::createImageView(VkImage image, VkFormat format, VkI
 }
 void VKRenderBackEnd::initDevice(GLFWwindow * window)
 	{
+		m_window = window;
 		std::vector<VkExtensionProperties> ExtProps;
 		VulkanEnumExtProps(ExtProps);
         CreateInstance();

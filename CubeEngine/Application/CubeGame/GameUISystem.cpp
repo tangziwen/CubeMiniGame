@@ -372,7 +372,6 @@ void GameUISystem::drawIMGUI()
 			//}
 			if(ImGui::Button(TRC(u8"选项"), ImVec2(160, 35)))
 			{
-				m_option.open();
 				setWindowShow(WindowType::OPTION_MENU, true);
 				
 				setWindowShow(WindowType::RESUME_MENU, false);
@@ -737,7 +736,8 @@ void GameUISystem::setWindowShow(WindowType type, bool isShow)
 {
 	if(isShow)
 	{
-		m_currOpenWindowSet.insert(type);
+        if (m_currOpenWindowSet.insert(type).second && type == WindowType::OPTION_MENU)
+            m_option.open();
 	}else
 	{
 		if(m_currOpenWindowSet.find(type) != m_currOpenWindowSet.end())
@@ -784,7 +784,6 @@ void GameUISystem::drawEntryInterFace()
 		ImGui::Spacing();
 		if(ImGui::Button(TRC("Option"), ImVec2(160, 35)))
 		{
-			m_option.open();
 			setWindowShow(WindowType::OPTION_MENU, true);
 		}
 		ImGui::Spacing();

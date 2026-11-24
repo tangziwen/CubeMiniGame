@@ -7,7 +7,7 @@ Platform/window bridge and graphics backend abstraction. Current production path
 ## Important Objects
 
 - `RenderBackEndBase`: abstract factory and frame interface for textures, shaders, buffers, render passes, pipelines, stages, framebuffers, materials, frame begin/end, current frame command, swapchain framebuffer access and wireframe capability queries. `createTexture_imp(DeviceTextureDesc)` creates a caller-owned empty texture in Undefined state.
-- `VKRenderBackEnd`: Vulkan device/swapchain/descriptor/command/pipeline owner and concrete backend factory; maps `ImageFormat` to supported Vulkan formats and validates empty texture format/usage/extent.
+- `VKRenderBackEnd`: Vulkan device/swapchain/descriptor/command/pipeline owner and concrete backend factory; maps `ImageFormat` to supported Vulkan formats and validates empty texture format/usage/extent. `prepareFrame()` calls `recreateSwapChain()` when the framebuffer extent changes or image acquisition or presentation reports an outdated or suboptimal swapchain. It returns `FrameStatus::SwapChainRecreated` after rebuilding the screen framebuffers and depth attachment.
 - `RenderBackEnd`: older GL-style facade plus fallback factory surface; still appears in config/debug paths.
 - `WindowBackEnd` / `WindowBackEndMgr` / `GLFW_BackEnd`: window loop and platform input source.
 - `AbstractDevice`: translates GLFW/platform input into `EventMgr`, owns delta timing, resize, and backend creation.

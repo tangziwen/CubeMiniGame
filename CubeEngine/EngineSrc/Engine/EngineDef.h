@@ -19,6 +19,13 @@ typedef int integer;
 typedef unsigned int integer_u;
 typedef unsigned short short_u;
 
+enum class WindowMode
+{
+    Windowed,
+    Fullscreen,
+    Borderless
+};
+
 enum class RenderDeviceType{
     Vulkan_Device,
     OpenGl_Device,
