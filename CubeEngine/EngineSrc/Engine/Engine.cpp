@@ -122,6 +122,8 @@ void Engine::loadConfig()
 	m_configuredSize = vec2(width, height);
 	m_windowWidth = width;
 	m_windowHeight = height;
+	if (doc.HasMember("ShadowEnable") && doc["ShadowEnable"].IsBool())
+		GraphicsRenderer::shared()->renderSettings().setShadowsEnabled(doc["ShadowEnable"].GetBool());
 	auto enable3D = doc["3DEnable"].GetBool();
 	auto enable2D = doc["2DEnable"].GetBool();
 	//RenderBackEnd::shared()->setIsCheckGL(doc["IsGraphicsDebugCheck"].GetBool());
@@ -160,8 +162,10 @@ void Engine::saveConfig()
 	doc["BloomEnable"].SetBool(Renderer::shared()->isBloomEnable());
 	doc["HDREnable"].SetBool(Renderer::shared()->isHdrEnable());
 	doc["AAEnable"].SetBool(Renderer::shared()->isAaEnable());
-	doc["ShadowEnable"].SetBool(Renderer::shared()->isShadowEnable());
 	*/
+	if (!doc.HasMember("ShadowEnable"))
+		doc.AddMember("ShadowEnable", true, doc.GetAllocator());
+	doc["ShadowEnable"].SetBool(GraphicsRenderer::shared()->renderSettings().shadowsEnabled());
 	doc["IsGraphicsDebugCheck"].SetBool(RenderBackEnd::shared()->isCheckGL());
 	
 	doc["IsFullScreen"].SetBool(isIsFullScreen());

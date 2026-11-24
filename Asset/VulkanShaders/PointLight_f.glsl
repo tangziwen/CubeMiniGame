@@ -239,6 +239,10 @@ void main()
 	vec2 uv = getScreenCoord();
 	vec3 albedo = texture(RT_albedo, uv).rgb;
 	vec3 normal = texture(RT_normal, uv).rgb;
+	if (dot(normal, normal) < 1e-8)
+	{
+		discard;
+	}
 	float depth = texture(RT_depth, uv).x;
 	vec3 mixMap = texture(RT_mix, uv).rgb;
 	float metallic = mixMap.y;

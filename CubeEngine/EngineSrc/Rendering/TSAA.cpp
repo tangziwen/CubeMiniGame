@@ -1,4 +1,5 @@
 #include "TSAA.h"
+#include <algorithm>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -43,7 +44,7 @@ namespace tzw
 			MaterialPool::shared()->addMaterial("TSAA", m_material);
 		}
 		m_attachments = {
-			{ImageFormat::RGBA16_UNorm, false},
+			{ImageFormat::RGBA16_Float, false},
 			{ImageFormat::D24_UNorm_S8_UInt, true}
 		};
         m_offset = vec2(0, 0);
@@ -120,8 +121,10 @@ namespace tzw
         Matrix44 cameraTransform = camera->getTransform();
         bool useHistory = m_hasHistory && camera == m_historyCamera
             && winSize.x == m_historySize.x && winSize.y == m_historySize.y;
+        bool stationary = useHistory && std::equal(projection.data(), projection.data() + 16, m_historyProjection.data())
+            && std::equal(cameraTransform.data(), cameraTransform.data() + 16, m_historyCameraTransform.data());
         Matrix44 clipToHistory;
-        if(useHistory)
+        if(useHistory && !stationary)
         {
             clipToHistory = buildHistoryClipTransform(m_historyProjection, m_historyCameraTransform, projection, cameraTransform);
         }
@@ -129,7 +132,7 @@ namespace tzw
         vec2 jitterUV = vec2(m_offset.x / winSize.x, m_offset.y / winSize.y);
         pipeline->getMat()->setVar("TU_jitterUV", jitterUV);
         pipeline->getMat()->setVar("TU_ClipToHistory", clipToHistory);
-        pipeline->getMat()->setVar("TU_HistoryInfo", vec4(historyClipPlanes.x, historyClipPlanes.y, useHistory ? 1.0f : 0.0f, 0.0f));
+        pipeline->getMat()->setVar("TU_HistoryInfo", vec4(historyClipPlanes.x, historyClipPlanes.y, useHistory ? 1.0f : 0.0f, stationary ? 1.0f : 0.0f));
         pipeline->getMat()->setVar("TU_TSAAResolveParams", m_resolveParams);
         pipeline->getMat()->setVar("TU_TSAARejectionParams", m_rejectionParams);
         pipeline->getMat()->setVar("TU_TSAADebugMode", m_debugMode);

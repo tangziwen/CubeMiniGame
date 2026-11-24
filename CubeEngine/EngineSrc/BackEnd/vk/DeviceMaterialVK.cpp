@@ -81,7 +81,7 @@ namespace tzw
         std::vector<VkWriteDescriptorSet> descriptorWrites{};
         void* data;
         //copy new data
-        vkMapMemory(VKRenderBackEnd::shared()->getDevice(), m_matUniformBufferMemory, 0, sizeof(materialUniformBufferInfo.size), 0, &data);
+        vkMapMemory(VKRenderBackEnd::shared()->getDevice(), m_matUniformBufferMemory, 0, materialUniformBufferInfo.size, 0, &data);
 
         for(int idx = 0; idx < materialUniformBufferInfo.m_member.size(); idx++)
         {
@@ -294,7 +294,7 @@ namespace tzw
         auto materialUniformBufferInfo = shader->getLocationInfo("t_shaderUnifom");
         int idx = materialUniformBufferInfo.getBlockMemberIndex(name);
         void * data;
-        vkMapMemory(VKRenderBackEnd::shared()->getDevice(), m_matUniformBufferMemory, 0, sizeof(materialUniformBufferInfo.size), 0, &data);
+        vkMapMemory(VKRenderBackEnd::shared()->getDevice(), m_matUniformBufferMemory, 0, materialUniformBufferInfo.size, 0, &data);
         auto & blockMember = materialUniformBufferInfo.m_member[idx];
         void * offsetDst = (char *)data + blockMember.offset;
         if(size > blockMember.size){

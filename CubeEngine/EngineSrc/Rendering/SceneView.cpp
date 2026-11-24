@@ -100,10 +100,10 @@ void SceneView::init()
 	m_tsaaHistoryInitialized[1] = false;
 
 	m_tsaaFrameBufferResources[0] = m_renderGraph.createFrameBuffer(
-		makeGraphResourceDesc("TSAAFrameBufferA", ImageFormat::RGBA16_UNorm, TextureRoleEnum::AS_COLOR, TextureUsageEnum::SAMPLE_AND_ATTACHMENT, size),
+		makeGraphResourceDesc("TSAAFrameBufferA", m_tsaa.attachments().front().format, TextureRoleEnum::AS_COLOR, TextureUsageEnum::SAMPLE_AND_ATTACHMENT, size),
 		m_tsaa.attachments(), DeviceRenderPass::OpType::LOADCLEAR_AND_STORE, false);
 	m_tsaaFrameBufferResources[1] = m_renderGraph.createFrameBuffer(
-		makeGraphResourceDesc("TSAAFrameBufferB", ImageFormat::RGBA16_UNorm, TextureRoleEnum::AS_COLOR, TextureUsageEnum::SAMPLE_AND_ATTACHMENT, size),
+		makeGraphResourceDesc("TSAAFrameBufferB", m_tsaa.attachments().front().format, TextureRoleEnum::AS_COLOR, TextureUsageEnum::SAMPLE_AND_ATTACHMENT, size),
 		m_tsaa.attachments(), DeviceRenderPass::OpType::LOADCLEAR_AND_STORE, false);
 
 	DeviceAttachmentInfoList hbaoAttachments = {
@@ -123,9 +123,9 @@ void SceneView::init()
 			TextureUsageEnum::SAMPLE_AND_ATTACHMENT, size),
 		outlineMaskAttachments, DeviceRenderPass::OpType::LOADCLEAR_AND_STORE, false);
 	m_outlineFrameBufferResource = m_renderGraph.createFrameBuffer(
-		makeGraphResourceDesc("OutlineFrameBuffer", ImageFormat::RGBA16_UNorm, TextureRoleEnum::AS_COLOR,
+		makeGraphResourceDesc("OutlineFrameBuffer", ImageFormat::RGBA16_Float, TextureRoleEnum::AS_COLOR,
 			TextureUsageEnum::SAMPLE_AND_ATTACHMENT, size),
-		{{ImageFormat::RGBA16_UNorm, false}}, DeviceRenderPass::OpType::LOADCLEAR_AND_STORE, false);
+		{{ImageFormat::RGBA16_Float, false}}, DeviceRenderPass::OpType::LOADCLEAR_AND_STORE, false);
 
 	m_bloom.init(m_renderGraph, size);
 
@@ -242,6 +242,12 @@ void SceneView::initRenderGraphMaterials()
 
 	m_ssrMat = new MaterialInstance();
 	m_ssrMat->loadFromMaterial("SSR");
+	auto environmentGamma = [this](const char* name)
+	{
+		auto texture = m_ssrMat->getTex(name);
+		return texture && texture->handle() && texture->handle()->m_metaInfo.samplesLinearColor ? 1.0f : 2.2f;
+	};
+	m_ssrMat->setVar("TU_IBLGamma", vec2(environmentGamma("environmentMap"), environmentGamma("prefilterMap")));
 	MaterialPool::shared()->addMaterial("SSR", m_ssrMat);
 
 	m_fogMat = new MaterialInstance();
@@ -792,18 +798,24 @@ void SceneView::executeDeferredLightingPass(RenderGraphPassContext& graphContext
 		return;
 	}
 
-	Matrix44 lightVPList[SHADOWMAP_CASCADE_NUM] = {};
-	float shadowEnd[SHADOWMAP_CASCADE_NUM] = {};
-	for(int i = 0; i < SHADOWMAP_CASCADE_NUM; i++)
-	{
-		shadowEnd[i] = ShadowMap::shared()->getCascadeEnd(i);
-		lightVPList[i] = ShadowMap::shared()->getLightProjectionMatrix(i) * ShadowMap::shared()->getLightViewMatrix();
-	}
-	material->updateUniformSingle("TU_LightVP", lightVPList, sizeof(lightVPList));
-	material->updateUniformSingle("TU_ShadowMapEnd", shadowEnd, sizeof(shadowEnd));
-
 	bindGBufferTextures(descriptorSet, 1);
-	graphContext.bindTextures(8, m_shadowTextureResources);
+	int cascadeCount = static_cast<int>(m_shadowTextureResources.size());
+	material->updateUniformSingle("TU_ShadowCascadeCount", &cascadeCount, sizeof(cascadeCount));
+	if (cascadeCount > 0)
+	{
+		auto shadowMap = ShadowMap::shared();
+		auto lightView = shadowMap->getLightViewMatrix();
+		Matrix44 lightVPList[SHADOWMAP_CASCADE_NUM];
+		for (int i = 0; i < cascadeCount; ++i)
+			lightVPList[i] = shadowMap->getLightProjectionMatrix(i) * lightView;
+		material->updateUniformSingle("TU_LightVP", lightVPList, sizeof(lightVPList));
+		graphContext.bindTextures(8, m_shadowTextureResources);
+	}
+	else
+	{
+		// Vulkan still requires valid descriptors for the statically used sampler array.
+		graphContext.bindTextures(8, std::vector<RenderGraphResourceHandle>(SHADOWMAP_CASCADE_NUM, m_gBufferBaseColorResource));
+	}
 	graphContext.bindSinglePipelineDescriptor();
 	graphContext.drawScreenQuad();
 }

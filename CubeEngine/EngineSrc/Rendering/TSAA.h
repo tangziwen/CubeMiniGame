@@ -40,9 +40,9 @@ class Camera;
 		// TSAA resolve tuning parameters.
 		float m_jitterScalePixels = 1.0f;
 		// History weight, moving history weight, depth-edge threshold, motion scale.
-		vec4 m_resolveParams = vec4(0.90f, 0.10f, 0.010f, 0.15f);
-		// Relative luma threshold, edge history weight, relative/absolute depth tolerance.
-		vec4 m_rejectionParams = vec4(0.20f, 0.75f, 0.02f, 0.01f);
+		vec4 m_resolveParams = vec4(15.0f / 16.0f, 0.10f, 0.010f, 0.15f);
+		// Static variance clip width, moving edge history weight, relative/absolute depth tolerance.
+		vec4 m_rejectionParams = vec4(2.5f, 0.75f, 0.02f, 0.01f);
 		int m_debugMode = 0;
 	};
 }

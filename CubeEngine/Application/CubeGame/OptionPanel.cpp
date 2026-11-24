@@ -55,7 +55,6 @@ namespace tzw
 		m_isOpenBloom = renderSettings.bloomEnabled();
 		m_isOpenAA = renderSettings.aaEnabled();
 		m_isOpenFog = renderSettings.fogEnabled();
-		//m_isOpenShadow = Renderer::shared()->isShadowEnable();
 		
 	}
 	
@@ -129,11 +128,12 @@ namespace tzw
 		if(ImGui::RadioButton(TRC(u8"关##BLOOM"), !m_isOpenBloom)) m_isOpenBloom = false;
 
 
+		auto& renderSettings = GraphicsRenderer::shared()->renderSettings();
 		ImGui::TextUnformatted(TRC(u8"阴影:"));
 		ImGui::SameLine();
-		if(ImGui::RadioButton(TRC(u8"开##SHADOW"), m_isOpenShadow)) m_isOpenShadow = true;
+		if (ImGui::RadioButton(TRC(u8"开##SHADOW"), renderSettings.shadowsEnabled())) renderSettings.setShadowsEnabled(true);
 		ImGui::SameLine();
-		if(ImGui::RadioButton(TRC(u8"关##SHADOW"), !m_isOpenShadow)) m_isOpenShadow = false;
+		if (ImGui::RadioButton(TRC(u8"关##SHADOW"), !renderSettings.shadowsEnabled())) renderSettings.setShadowsEnabled(false);
 	
 		ImGui::TextUnformatted(TRC(u8"抗锯齿:"));
 		ImGui::SameLine();
@@ -148,7 +148,6 @@ namespace tzw
 		if(ImGui::RadioButton(TRC(u8"开##FOG"), m_isOpenFog)) m_isOpenFog = true;
 		ImGui::SameLine();
 		if(ImGui::RadioButton(TRC(u8"关##FOG"), !m_isOpenFog)) m_isOpenFog = false;
-		auto& renderSettings = GraphicsRenderer::shared()->renderSettings();
 		renderSettings.setSSGIEnabled(m_isOpenSSGI);
 		renderSettings.setSSREnabled(m_isOpenSSR);
 		renderSettings.setBloomEnabled(m_isOpenBloom);

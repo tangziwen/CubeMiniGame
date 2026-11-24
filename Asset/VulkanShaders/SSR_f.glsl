@@ -10,6 +10,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObjectMat
 	vec3 TU_camPos;
 	mat4 TU_viewProjectInverted;
 	vec4 TU_camInfo;
+	vec2 TU_IBLGamma;
 } t_shaderUnifom;
 
 layout(set = 1, binding = 0) uniform UniformBufferObject {
@@ -196,8 +197,8 @@ void main()
 
 	vec3 irradiance = dualParobolidSampleLOD(environmentMap, normal, 0).rgb;
 	vec3 prefilteredColor = dualParobolidSampleLOD(prefilterMap, reflectionVector,Roughness *MAX_REFLECTION_LOD).rgb;
-	irradiance = pow(irradiance, vec3(2.2));
-	prefilteredColor = pow(prefilteredColor, vec3(2.2));
+	irradiance = pow(max(irradiance, vec3(0.0)), vec3(t_shaderUnifom.TU_IBLGamma.x));
+	prefilteredColor = pow(max(prefilteredColor, vec3(0.0)), vec3(t_shaderUnifom.TU_IBLGamma.y));
 	vec3 ambientDiffuse = diffuseColor * irradiance;
 	vec3 ambientSpecular =  EnvBRDFApprox(F0, Roughness, NoV) * prefilteredColor;
 	vec3 ambient = (ambientDiffuse * AO + mix(ambientSpecular, F0 * reflectColor, isHit) * AO);

@@ -38,12 +38,14 @@ namespace tzw
 		void initImguiStuff();
 		MaterialInstance * m_imguiMat = nullptr;
 		MaterialInstance* m_textureToScreenMat = nullptr;
+		MaterialInstance* m_presentSRGBMat = nullptr;
+		RenderGraphResourceHandle m_displayFrameBuffer;
 		RenderPath * m_renderPath;
 		RenderGraphResourceHandle m_imguiFont;
 		std::vector<RenderGraphResourceHandle> m_screenFrameBuffers;
 		std::vector<ThumbNail *> m_thumbNailList;
 		RenderGraphNode buildScreenGraph(RenderGraphNode sceneOutput, int imageIndex);
-		RenderGraphNode buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous);
+		RenderGraphNode buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous, const DeviceAttachmentInfoList& attachments);
 		void drawPendingThumbnail(DeviceRenderCommand * cmd);
 		void handleThumbNails();
 		void collectUICommands();

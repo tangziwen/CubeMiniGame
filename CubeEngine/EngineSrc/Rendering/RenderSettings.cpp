@@ -2,6 +2,16 @@
 
 namespace tzw
 {
+bool RenderSettings::shadowsEnabled() const
+{
+	return m_shadowsEnabled;
+}
+
+void RenderSettings::setShadowsEnabled(bool enabled)
+{
+	m_shadowsEnabled = enabled;
+}
+
 bool RenderSettings::aaEnabled() const
 {
 	return m_aaEnabled;

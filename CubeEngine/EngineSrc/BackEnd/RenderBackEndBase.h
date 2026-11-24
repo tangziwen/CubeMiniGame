@@ -26,6 +26,7 @@ public:
 	virtual DeviceTexture * loadTextureRaw_imp(const unsigned char* buf, int width, int height, ImageFormat format, unsigned int loadingFlag)= 0;
 	// Creates an empty texture in Undefined state; the caller owns it.
 	virtual DeviceTexture* createTexture_imp(const DeviceTextureDesc& desc) { return nullptr; }
+	virtual bool isSwapChainSRGB() const { return false; }
 	virtual bool isWireframeRasterModeSupported() const { return false; }
 	virtual DeviceShaderCollection * createShader_imp() = 0;
 	virtual DeviceBuffer * createBuffer_imp() = 0;

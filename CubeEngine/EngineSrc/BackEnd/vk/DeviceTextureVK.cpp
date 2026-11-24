@@ -1,4 +1,7 @@
 #include <cstdint>
+#include <algorithm>
+#include <limits>
+#include <glm/gtc/packing.hpp>
 #include "gli/gli.hpp"
 #include "DeviceTextureVK.h"
 #include "SOIL2/stb_image.h"
@@ -179,6 +182,7 @@ void DeviceTextureVK::initDataRaw(const unsigned char * buff, size_t texWidth, s
 	m_metaInfo.width = texWidth;
 	m_metaInfo.height = texHeight;
 	m_metaInfo.m_imageFormat = format;
+    m_metaInfo.samplesLinearColor = format == ImageFormat::RGBA16_Float || format == ImageFormat::RGB16_Float;
     if (!pixels) 
     {
         abort();
@@ -249,6 +253,7 @@ void DeviceTextureVK::initEmpty(size_t texWidth, size_t texHeight, ImageFormat f
     
 	
 	m_metaInfo.m_imageFormat = format;
+    m_metaInfo.samplesLinearColor = format == ImageFormat::RGBA16_Float || format == ImageFormat::RGB16_Float;
 	m_metaInfo.width = texWidth;
 	m_metaInfo.height = texHeight;
     m_textureRole = texRole;
@@ -374,33 +379,52 @@ void DeviceTextureVK::initEmpty(size_t texWidth, size_t texHeight, ImageFormat f
 void DeviceTextureVK::initData(const unsigned char* buff, size_t size)
 {
     auto backEnd = VKRenderBackEnd::shared();
-    int texWidth, texHeight, texChannels;
-    stbi_set_flip_vertically_on_load(true);
-    stbi_uc* pixels = stbi_load_from_memory(buff, size, &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
-    gli::texture t =  gli::load((const char *)buff, size);
-    int theBaselevel = t.base_level();
-    printf("the level %d %d\n",t.base_level(),t.max_level());
-    VkDeviceSize imageSize = texWidth * texHeight * 4;
+    gli::texture t = gli::load(reinterpret_cast<const char*>(buff), size);
+    VkFormat vkformat;
     size_t baseMip = 0;
-
     size_t mipLevels = 1;
-	m_metaInfo.width = texWidth;
-	m_metaInfo.height = texHeight;
-    if (!pixels) 
-    {
-        abort();
-        //throw std::runtime_error("failed to load texture image!");
-    }
-    VkFormat vkformat = VKRenderBackEnd::shared()->getFormat(ImageFormat::RGBA8_UNorm);
     VkBuffer stagingBuffer;
     VkDeviceMemory stagingBufferMemory;
-    if(t.empty())
+    if (t.empty())
     {
+        if (size > static_cast<size_t>(std::numeric_limits<int>::max()))
+        {
+            tlogError("Texture exceeds decoder input limit");
+            abort();
+        }
+        const int length = static_cast<int>(size);
+        const bool hdr = stbi_is_hdr_from_memory(buff, length) != 0;
+        int texWidth = 0, texHeight = 0, texChannels = 0;
+        stbi_set_flip_vertically_on_load(true);
+        void* pixels = hdr
+            ? static_cast<void*>(stbi_loadf_from_memory(buff, length, &texWidth, &texHeight, &texChannels, STBI_rgb_alpha))
+            : static_cast<void*>(stbi_load_from_memory(buff, length, &texWidth, &texHeight, &texChannels, STBI_rgb_alpha));
+        if (!pixels)
+        {
+            tlogError("Cannot decode texture: %s", stbi_failure_reason());
+            abort();
+        }
+        m_metaInfo.width = texWidth;
+        m_metaInfo.height = texHeight;
+        m_metaInfo.m_imageFormat = hdr ? ImageFormat::RGBA16_Float : ImageFormat::RGBA8_UNorm;
+        m_metaInfo.samplesLinearColor = hdr;
+        vkformat = backEnd->getFormat(m_metaInfo.m_imageFormat);
+        const VkDeviceSize imageSize = VkDeviceSize(texWidth) * texHeight * ImageFormatGetSize(m_metaInfo.m_imageFormat);
         mipLevels = static_cast<uint32_t>(std::floor(std::log2(std::max(texWidth, texHeight)))) + 1;
-        VKRenderBackEnd::shared()->createVKBuffer(imageSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingBuffer, stagingBufferMemory);
+        backEnd->createVKBuffer(imageSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingBuffer, stagingBufferMemory);
         void* data;
         vkMapMemory(backEnd->getDevice(), stagingBufferMemory, 0, imageSize, 0, &data);
+        if (hdr)
+        {
+            auto src = static_cast<const float*>(pixels);
+            auto dst = static_cast<uint16_t*>(data);
+            for (size_t i = 0; i < imageSize / sizeof(uint16_t); ++i)
+                dst[i] = glm::packHalf1x16(std::clamp(src[i], 0.0f, 65504.0f));
+        }
+        else
+        {
             memcpy(data, pixels, static_cast<size_t>(imageSize));
+        }
         vkUnmapMemory(backEnd->getDevice(), stagingBufferMemory);
 
         stbi_image_free(pixels);
@@ -412,8 +436,15 @@ void DeviceTextureVK::initData(const unsigned char* buff, size_t size)
         generateMipmaps(m_textureImage, vkformat, texWidth, texHeight, mipLevels);
     }else
     {
+        const auto extent = t.extent(0);
+        m_metaInfo.width = extent.x;
+        m_metaInfo.height = extent.y;
+        m_metaInfo.dds_mipMapLevel = static_cast<int>(t.levels()) - 1;
+        m_metaInfo.samplesLinearColor = gli::is_float(t.format()) || gli::is_srgb(t.format());
         vkformat = static_cast<VkFormat>(t.format());
-        backEnd->createImage(texWidth, texHeight, vkformat, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_DST_BIT |  VK_IMAGE_USAGE_SAMPLED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_textureImage, m_textureImageMemory, t.levels());
+        if (vkformat == VK_FORMAT_R16G16B16A16_SFLOAT) m_metaInfo.m_imageFormat = ImageFormat::RGBA16_Float;
+        if (vkformat == VK_FORMAT_R16G16B16_SFLOAT) m_metaInfo.m_imageFormat = ImageFormat::RGB16_Float;
+        backEnd->createImage(extent.x, extent.y, vkformat, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_DST_BIT |  VK_IMAGE_USAGE_SAMPLED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_textureImage, m_textureImageMemory, t.levels());
         VKRenderBackEnd::shared()->createVKBuffer(static_cast<size_t>(t.size(0)), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, stagingBuffer, stagingBufferMemory);
         backEnd->transitionImageLayout(m_textureImage, vkformat, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_ASPECT_COLOR_BIT, t.base_level(), t.levels());
         for(int i = t.base_level(); i <= t.max_level(); i++)

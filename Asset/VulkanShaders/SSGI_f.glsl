@@ -221,7 +221,7 @@ void main()
 	
 	uvec2 RandomSeed = Rand3DPCG16(ivec3(gl_FragCoord.x, gl_FragCoord.y, t_shaderUnifom.TU_FrameIndex)).xy;
 	//SSGI
-	if(depth < 1.0)
+	if(depth < 1.0 && dot(normal, normal) >= 1e-8)
 	{
 		for (int j = 0; j < NumRays; j++)
 		{
@@ -232,7 +232,7 @@ void main()
 			mat3 TangentBasis = GetTangentBasis(normal);//TBN
 			vec3 L;
 			L.xy = UniformSampleDiskConcentric( E );
-			L.z = sqrt( 1 - dot( L.xy, L.xy ) );
+			L.z = sqrt(max(0.0, 1.0 - dot(L.xy, L.xy)));
 			L = TangentBasis * L; //tangent -> world
 			vec3 rayDir = L;//reflect(viewDir, normalize(normal));
 			rayDir = normalize(rayDir);

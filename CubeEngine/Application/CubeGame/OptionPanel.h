@@ -24,7 +24,6 @@ namespace tzw
 		bool m_isOpenBloom;
 		bool m_isOpenAA;
 		bool m_isOpenFog;
-		bool m_isOpenShadow;
 	};
 
 }

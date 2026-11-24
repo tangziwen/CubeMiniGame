@@ -17,9 +17,10 @@ layout(location = 3) out vec4 out_mix;
 
 vec3 CalcBumpedNormal(vec3 inputNormal)
 {
-	vec3 Normal = normalize(inputNormal);
-	vec3 Tangent = normalize(v_tangent.xyz);
-	Tangent = normalize(Tangent - dot(Tangent, Normal) * Normal);
+	vec3 Normal = dot(inputNormal, inputNormal) > 1e-8 ? normalize(inputNormal) : vec3(0, 1, 0);
+	vec3 Tangent = v_tangent - dot(v_tangent, Normal) * Normal;
+	float tangentLength2 = dot(Tangent, Tangent);
+	Tangent *= inversesqrt(max(tangentLength2, 1e-8));
 	vec3 Bitangent = cross(Tangent, Normal);
 	vec3 BumpMapNormal = texture(NormalMap, v_texcoord).xyz;
 	BumpMapNormal.y = 1.0 - BumpMapNormal.y;//we use directx style normal map. 1.0 - Green
@@ -28,8 +29,7 @@ vec3 CalcBumpedNormal(vec3 inputNormal)
 	mat3 TBN = mat3(Tangent, Bitangent, Normal);
 	NewNormal = TBN * BumpMapNormal;
 
-	NewNormal = normalize(NewNormal);
-	return NewNormal;	
+	return tangentLength2 > 1e-8 && dot(NewNormal, NewNormal) > 1e-8 ? normalize(NewNormal) : Normal;
 }
 
 void main() 

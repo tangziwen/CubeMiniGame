@@ -105,7 +105,8 @@ vec3 ReconstructNormal(vec2 UV, vec3 P)
   vec3 Pl = FetchViewPos(UV + vec2(1.0 / -t_shaderUnifom.TU_winSize.x, 0));
   vec3 Pt = FetchViewPos(UV + vec2(0, 1.0 / t_shaderUnifom.TU_winSize.y));
   vec3 Pb = FetchViewPos(UV + vec2(0, 1.0 / -t_shaderUnifom.TU_winSize.y));
-  return normalize(cross(MinDiff(P, Pr, Pl), MinDiff(P, Pt, Pb)));
+  vec3 normal = cross(MinDiff(P, Pr, Pl), MinDiff(P, Pt, Pb));
+  return normal * inversesqrt(max(dot(normal, normal), 1e-30));
 }
 
 
@@ -138,15 +139,18 @@ float computeAO(vec3 shadingPoint, vec3 marchingPoint, vec3 shadingPointNormal)
 	
 	vec3 V = marchingPoint - shadingPoint;
 	float VdotV = dot(V, V);
-	float NdotV = dot(shadingPointNormal, V) * (1.0/sqrt(VdotV));
+	float NdotV = dot(shadingPointNormal, V) * inversesqrt(max(VdotV, 1e-12));
 	return clamp(NdotV - NOV_Bias, 0, 1)* clamp(Falloff(VdotV),0,1);
 }
 
 void main() 
 {
-	float depth = texture(RT_depth, getScreenCoord()).r;
-	vec3 normal = texture(RT_normal, getScreenCoord() ).xyz;
-	vec3 worldPos = getWorldPosFromDepth(depth).xyz;
+	vec3 normal = texture(RT_normal, getScreenCoord()).xyz;
+	if (dot(normal, normal) < 1e-8)
+	{
+		out_Color = vec4(1.0);
+		return;
+	}
 	vec3 viewPos = FetchViewPos(getScreenCoord()).xyz;
 	vec3 normalView = ReconstructNormal(getScreenCoord(), viewPos);
 	

@@ -149,6 +149,7 @@ public:
     DeviceRenderPassVK* getScreenRenderPass();
     void beginDebugRegion(VkCommandBuffer cmd, const char * labelStr);
     void endDebugRegion(VkCommandBuffer cmd);
+    bool isSwapChainSRGB() const override;
     bool isWireframeRasterModeSupported() const override;
 
     void setIsEnableValidation(bool newVal) {m_isEnableValidation = newVal;};

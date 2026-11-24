@@ -5,6 +5,8 @@ namespace tzw
 class RenderSettings
 {
 public:
+	bool shadowsEnabled() const;
+	void setShadowsEnabled(bool enabled);
 	bool aaEnabled() const;
 	void setAAEnabled(bool enabled);
 	bool bloomEnabled() const;
@@ -17,6 +19,7 @@ public:
 	void setSSGIEnabled(bool enabled);
 
 private:
+	bool m_shadowsEnabled = true;
 	bool m_aaEnabled = true;
 	bool m_bloomEnabled = true;
 	bool m_fogEnabled = true;

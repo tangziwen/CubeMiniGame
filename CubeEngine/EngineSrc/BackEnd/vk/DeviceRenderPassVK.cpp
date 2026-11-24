@@ -98,7 +98,7 @@ namespace tzw
                 depthAttachmentRef.attachment = i;
                 depthAttachmentRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
                 VkAttachmentDescription depthAttachmentDesc{};
-                depthAttachmentDesc.format = VK_FORMAT_D24_UNORM_S8_UINT;
+                depthAttachmentDesc.format = VKRenderBackEnd::shared()->getFormat(format);
                 depthAttachmentDesc.samples = VK_SAMPLE_COUNT_1_BIT;
                 switch(m_opType)
                 {

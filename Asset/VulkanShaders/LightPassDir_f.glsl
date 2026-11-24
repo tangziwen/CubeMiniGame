@@ -8,7 +8,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObjectMat
 	vec3 TU_sunDirection;
 	vec3 TU_sunColor;
 	mat4 TU_LightVP[NUM_CASCADES];
-	vec4 TU_ShadowMapEnd;
+	int TU_ShadowCascadeCount;
 } t_shaderUnifom;
 
 layout(set = 0, binding = 1) uniform sampler2D RT_albedo;
@@ -294,7 +294,7 @@ void main()
 	float shadowFactor = 1.0;
 
 	vec4 colorList[NUM_CASCADES] = vec4[NUM_CASCADES](vec4(1, 0, 0, 1), vec4(0, 1, 0, 1), vec4(0, 0, 1, 1));
-	for(int i = 0; i < NUM_CASCADES; i++)
+	for(int i = 0; i < t_shaderUnifom.TU_ShadowCascadeCount; i++)
 	{
 		vec4 litUV = t_shaderUnifom.TU_LightVP[i] * worldPos;
 		litUV.xyz / litUV.w;

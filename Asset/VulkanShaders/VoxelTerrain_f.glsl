@@ -113,12 +113,17 @@ vec2 getUV(vec2 uv, int index, out vec2 theDx, out vec2 theDy)
 }
 
 
+vec3 terrainNormal()
+{
+	return dot(v_normal, v_normal) > 1e-8 ? normalize(v_normal) : vec3(0.0, 1.0, 0.0);
+}
+
 vec4 triplanarSample(sampler2D samp, float texIndex, float scaleFactor)
 {
 	int index = int(texIndex);
 	float plateauSize = 0.25;
 	float transitionSpeed = 1.0;
-	vec3 blending = abs( normalize(v_normal));
+	vec3 blending = abs(terrainNormal());
 	blending = clamp(blending - plateauSize, 0.0, 1.0);
 	blending = powVec(blending, transitionSpeed);
 	blending /= dot(blending, vec3(1.0, 1.0, 1.0));
@@ -288,8 +293,8 @@ vec4 getTerrainTex(sampler2D samp)
 }
 vec3 CalcBumpedNormal(vec3 normalMapColor)
 {
-	vec3 Normal = normalize(v_normal);
-	vec3 Tangent = vec3(1, 0, 0);//normalize(v_tangent.xyz);
+	vec3 Normal = terrainNormal();
+	vec3 Tangent = abs(Normal.x) < 0.999 ? vec3(1, 0, 0) : vec3(0, 0, 1);
 	Tangent = normalize(Tangent - dot(Tangent, Normal) * Normal);
 	vec3 Bitangent = cross(Tangent, Normal);
 
@@ -300,13 +305,13 @@ vec3 CalcBumpedNormal(vec3 normalMapColor)
 	vec3 NewNormal;
 	mat3 TBN = mat3(Tangent, Bitangent, Normal);
 	NewNormal = TBN * BumpMapNormal; 
-	NewNormal = normalize(NewNormal);
-	return NewNormal;	
+	return dot(NewNormal, NewNormal) > 1e-8 ? normalize(NewNormal) : Normal;
 }
 void main() 
 {
 	out_albedo = vec4(pow(getTerrainTex(GrassTex).rgb, vec3(2.2)) * fragColor.rgb, 1.0);
-	out_position = vec4(v_worldPos.xyz, 1.0);
+	// Deferred passes reconstruct world position from depth; this UNorm slot is reserved.
+	out_position = vec4(0.0, 0.0, 0.0, 1.0);
 	out_normal = vec4(CalcBumpedNormal(getTerrainTex(NormalTex).rgb),1.0);
 	out_mix = vec4(getTerrainTex(RoughnessTex).r,0.0,0.0,1.0);
   //out_mix = vec4(0.1,0.0,0.0,1.0);

@@ -1,0 +1,21 @@
+{
+    "name": "PresentSRGB",
+    "techniques": {
+        "default": {
+            "shaders": {
+                "vs": "Shaders/ScreenQuad_v.glsl",
+                "fs": "Shaders/PresentSRGB_f.glsl"
+            },
+            "cullFace": false,
+            "DepthTestEnable": false,
+            "DepthWriteEnable": false,
+            "BlendEnable": false,
+            "SrcBlendFactor": "One",
+            "DstBlendFactor": "One"
+        }
+    },
+    "property": {
+        "attributes": [],
+        "maps": []
+    }
+}

@@ -338,7 +338,7 @@ vec3 FilmToneMap( vec3 LinearColor )
 	float StraightMatch = ( 1 - FilmToe ) / FilmSlope - ToeMatch;
 	float ShoulderMatch = FilmShoulder / FilmSlope - StraightMatch;
 	
-	vec3 LogColor = log10( WorkingColor );
+	vec3 LogColor = log10(max(WorkingColor, vec3(1e-10)));
 	vec3 StraightColor = FilmSlope * ( LogColor + StraightMatch );
 	
 	vec3 ToeColor		= (    -FilmBlackClip ) + (2 *      ToeScale) / ( 1 + exp( (-2 * FilmSlope /      ToeScale) * ( LogColor -      ToeMatch ) ) );

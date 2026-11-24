@@ -102,6 +102,7 @@ namespace tzw
             m_renderGraph.refreshSwapChainFrameBuffers(m_screenFrameBuffers);
             auto size = Engine::shared()->winSize();
             m_sceneView->resize(size);
+            if (m_displayFrameBuffer.isValid()) m_renderGraph.resizeOwnedFrameBuffer(m_displayFrameBuffer, size);
             if (auto scene = g_GetCurrScene())
             {
                 if (auto camera = scene->defaultGUICamera())
@@ -122,9 +123,13 @@ namespace tzw
         for(auto view : m_additionalSceneViews) view->collect();
         m_sceneView->collect();
 
-        m_csmShadowSystem->collect();
         m_renderGraph.beginBuild();
-        auto shadows = m_csmShadowSystem->buildRenderGraph();
+        std::vector<RenderGraphNode> shadows;
+        if (m_renderSettings.shadowsEnabled())
+        {
+            m_csmShadowSystem->collect();
+            shadows = m_csmShadowSystem->buildRenderGraph();
+        }
         std::vector<RenderGraphNode> viewOutputs;
         for(auto view : m_additionalSceneViews)
         {
@@ -153,13 +158,29 @@ namespace tzw
 
     RenderGraphNode GraphicsRenderer::buildScreenGraph(RenderGraphNode sceneOutput, int imageIndex)
     {
-        auto target = m_screenFrameBuffers.at(imageIndex);
+        auto swapTarget = m_screenFrameBuffers.at(imageIndex);
+        bool srgb = Engine::shared()->getRenderBackEnd()->isSwapChainSRGB();
+        DeviceAttachmentInfoList attachments = {
+            {srgb ? ImageFormat::RGBA8_UNorm : ImageFormat::Surface, false}, {ImageFormat::D24_UNorm_S8_UInt, true}
+        };
+        if (srgb && !m_displayFrameBuffer.isValid())
+        {
+            // Compose the tone-mapped scene and the UI in their shared display encoding.
+            RenderGraphResourceDesc desc;
+            desc.name = "SDR Display Composite";
+            desc.format = ImageFormat::RGBA8_UNorm;
+            desc.size = Engine::shared()->winSize();
+            m_displayFrameBuffer = m_renderGraph.createFrameBuffer(desc, attachments,
+                DeviceRenderPass::OpType::LOADCLEAR_AND_STORE, false);
+            m_presentSRGBMat = MaterialInstance::createFromMaterial("PresentSRGB");
+        }
+        auto target = srgb ? m_displayFrameBuffer : swapTarget;
         auto color = m_renderGraph.colorAttachment(target);
         auto depth = m_renderGraph.depthAttachment(target);
         RenderGraphRasterPassDesc screen;
         screen.name = "Texture To Screen";
         screen.frameBufferResource = target;
-        screen.attachments = {{ImageFormat::Surface, false}, {ImageFormat::D24_UNorm_S8_UInt, true}};
+        screen.attachments = attachments;
         screen.opType = DeviceRenderPass::OpType::LOADCLEAR_AND_STORE;
         screen.material = m_textureToScreenMat;
         RenderGraphPassDesc accesses;
@@ -188,11 +209,32 @@ namespace tzw
         {
             context.drawSceneQueue();
         }).dependsOn(composite);
-        auto imgui = buildImguiGraph(target, guiNode);
-        return m_renderGraph.addPresentNode("Present", color).dependsOn(imgui);
+        auto finalNode = buildImguiGraph(target, guiNode, attachments);
+        if (srgb)
+        {
+            auto displayColor = color;
+            color = m_renderGraph.colorAttachment(swapTarget);
+            RenderGraphRasterPassDesc present;
+            present.name = "SDR To sRGB Surface";
+            present.frameBufferResource = swapTarget;
+            present.attachments = {{ImageFormat::Surface, false}, {ImageFormat::D24_UNorm_S8_UInt, true}};
+            present.opType = DeviceRenderPass::OpType::LOADCLEAR_AND_STORE;
+            present.material = m_presentSRGBMat;
+            RenderGraphPassDesc presentAccess;
+            presentAccess.readColor(displayColor).writeColor(color)
+                .writeDepth(m_renderGraph.depthAttachment(swapTarget));
+            present.resourceAccesses = presentAccess.resourceAccesses;
+            finalNode = m_renderGraph.addFullscreenNode(present, [displayColor](RenderGraphPassContext& context)
+            {
+                context.bindTexture(1, displayColor);
+                context.bindSinglePipelineDescriptor();
+                context.drawScreenQuad();
+            }).dependsOn(finalNode);
+        }
+        return m_renderGraph.addPresentNode("Present", color).dependsOn(finalNode);
     }
 
-    RenderGraphNode GraphicsRenderer::buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous)
+    RenderGraphNode GraphicsRenderer::buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous, const DeviceAttachmentInfoList& attachments)
     {
         if(!m_imguiMat) initImguiStuff();
         IMGUISystem::shared()->renderIMGUI();
@@ -266,7 +308,7 @@ namespace tzw
         RenderGraphRasterPassDesc pass;
         pass.name = "ImGui";
         pass.frameBufferResource = target;
-        pass.attachments = {{ImageFormat::Surface, false}, {ImageFormat::D24_UNorm_S8_UInt, true}};
+        pass.attachments = attachments;
         pass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
         pass.material = m_imguiMat;
         RenderGraphPassDesc accesses;

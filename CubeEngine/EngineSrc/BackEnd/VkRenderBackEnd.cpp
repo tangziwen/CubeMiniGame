@@ -443,6 +443,24 @@ VkApplicationInfo appInfo = {};
 
     g_DEBUG_UTILS_NAME = (PFN_vkSetDebugUtilsObjectNameEXT)vkGetInstanceProcAddr(m_inst, "vkSetDebugUtilsObjectNameEXT");
     }
+    static void preferSDRSurfaceFormat(std::vector<VkSurfaceFormatKHR>& formats)
+    {
+        if (formats.size() == 1 && formats.front().format == VK_FORMAT_UNDEFINED)
+            formats.front().format = VK_FORMAT_B8G8R8A8_UNORM;
+        for (auto preferred : {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
+                               VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB})
+        {
+            auto match = std::find_if(formats.begin(), formats.end(), [preferred](const VkSurfaceFormatKHR& entry) {
+                return entry.format == preferred && entry.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+            });
+            if (match != formats.end())
+            {
+                std::iter_swap(formats.begin(), match);
+                return;
+            }
+        }
+    }
+
     void VKRenderBackEnd::VulkanGetPhysicalDevices(const VkInstance& inst, const VkSurfaceKHR& Surface, VulkanPhysicalDevices& PhysDevices)
     {
         uint32_t deviceCount = 0;
@@ -491,8 +509,7 @@ VkApplicationInfo appInfo = {};
             formats.resize(formatCount);
             res = vkGetPhysicalDeviceSurfaceFormatsKHR(device, Surface, &formatCount, formats.data());
             formats.resize(res == VK_SUCCESS ? formatCount : 0);
-            if (formats.size() == 1 && formats.front().format == VK_FORMAT_UNDEFINED)
-                formats.front().format = VK_FORMAT_B8G8R8A8_UNORM;
+            preferSDRSurfaceFormat(formats);
         }
     }
 
@@ -607,6 +624,13 @@ VkApplicationInfo appInfo = {};
                 tlog("[warning] Vulkan physical device does not support fillModeNonSolid. Wireframe raster mode is disabled.");
         }
         return res;
+    }
+
+    bool VKRenderBackEnd::isSwapChainSRGB() const
+    {
+        auto format = GetSurfaceFormat().format;
+        return format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB
+            || format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
     }
 
     bool VKRenderBackEnd::isWireframeRasterModeSupported() const
@@ -1171,18 +1195,13 @@ bool VKRenderBackEnd::recreateSwapChain()
 
     VK_CHECK_RESULT(vkDeviceWaitIdle(m_device));
     auto previousChain = m_swapChainKHR;
-    auto previousFormat = GetSurfaceFormat();
     uint32_t formatCount = 0;
     VK_CHECK_RESULT(vkGetPhysicalDeviceSurfaceFormatsKHR(GetPhysDevice(), m_surface, &formatCount, nullptr));
     auto& formats = m_physicsDevices.m_surfaceFormats[m_gfxDevIndex];
     formats.resize(formatCount);
     if (formats.empty()) { tlogError("No Vulkan presentation surface formats available."); abort(); }
     VK_CHECK_RESULT(vkGetPhysicalDeviceSurfaceFormatsKHR(GetPhysDevice(), m_surface, &formatCount, formats.data()));
-    if (formats.front().format == VK_FORMAT_UNDEFINED) formats.front().format = previousFormat.format;
-    auto same = std::find_if(formats.begin(), formats.end(), [&](const VkSurfaceFormatKHR& format) {
-        return format.format == previousFormat.format && format.colorSpace == previousFormat.colorSpace;
-    });
-    if (same != formats.end()) std::iter_swap(formats.begin(), same);
+    preferSDRSurfaceFormat(formats);
 
     for (auto framebuffer : m_screenFrameBuffer) delete framebuffer;
     for (auto texture : m_screenTexs) delete texture;

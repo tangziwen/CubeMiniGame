@@ -34,6 +34,7 @@ struct ImageMetaInfo
 	int width;
 	int height;
 	int dds_mipMapLevel;
+	bool samplesLinearColor = false; // HDR or hardware-decoded sRGB color input.
 	ImageFormat m_imageFormat;
 };
 
