@@ -11,6 +11,7 @@
 #include "CSMShadowSystem.h"
 #include "Engine/Engine.h"
 #include "RenderPath.h"
+#include "GameViewport.h"
 #include "RenderQueues.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneMgr.h"
@@ -32,6 +33,7 @@ namespace tzw
 
         m_sceneView = new SceneView(m_renderGraph);
         m_sceneView->init();
+        m_mainViewSize = Engine::shared()->winSize();
         m_sceneView->setRenderSettings(&m_renderSettings);
         m_csmShadowSystem = new CSMShadowSystem();
         m_csmShadowSystem->init(m_renderGraph);
@@ -85,10 +87,27 @@ namespace tzw
         return view;
     }
 
+    void GraphicsRenderer::resizeMainView(vec2 size)
+    {
+        m_sceneView->resize(size);
+        if (m_gameFrameBuffer.isValid()) m_renderGraph.resizeOwnedFrameBuffer(m_gameFrameBuffer, size);
+        if (auto scene = g_GetCurrScene())
+            if (auto camera = scene->defaultGUICamera()) camera->setOrtho(0, size.x, 0, size.y, -1, 100);
+        m_mainViewSize = size;
+    }
+
     void GraphicsRenderer::preTick()
     {
         if(m_sceneView)
         {
+            auto engine = Engine::shared();
+            const auto size = engine->winSize();
+            if (engine->gameViewport() && (size.x != m_mainViewSize.x || size.y != m_mainViewSize.y))
+            {
+                // Previous submissions may still reference attachments about to be replaced.
+                engine->getRenderBackEnd()->waitForRenderIdle();
+                resizeMainView(size);
+            }
             m_sceneView->preTick(m_renderSettings);
             for(auto view : m_additionalSceneViews) view->preTick(m_renderSettings);
         }
@@ -100,14 +119,10 @@ namespace tzw
         if (status == FrameStatus::SwapChainRecreated)
         {
             m_renderGraph.refreshSwapChainFrameBuffers(m_screenFrameBuffers);
-            auto size = Engine::shared()->winSize();
-            m_sceneView->resize(size);
-            if (m_displayFrameBuffer.isValid()) m_renderGraph.resizeOwnedFrameBuffer(m_displayFrameBuffer, size);
-            if (auto scene = g_GetCurrScene())
-            {
-                if (auto camera = scene->defaultGUICamera())
-                    camera->setOrtho(0, size.x, 0, size.y, -1, 100);
-            }
+            auto engine = Engine::shared();
+            if (!engine->gameViewport()) resizeMainView(engine->winSize());
+            if (m_displayFrameBuffer.isValid())
+                m_renderGraph.resizeOwnedFrameBuffer(m_displayFrameBuffer, engine->framebufferSize());
         }
         if (status != FrameStatus::Ready)
         {
@@ -169,12 +184,29 @@ namespace tzw
             RenderGraphResourceDesc desc;
             desc.name = "SDR Display Composite";
             desc.format = ImageFormat::RGBA8_UNorm;
-            desc.size = Engine::shared()->winSize();
+            desc.size = Engine::shared()->framebufferSize();
             m_displayFrameBuffer = m_renderGraph.createFrameBuffer(desc, attachments,
                 DeviceRenderPass::OpType::LOADCLEAR_AND_STORE, false);
             m_presentSRGBMat = MaterialInstance::createFromMaterial("PresentSRGB");
         }
-        auto target = srgb ? m_displayFrameBuffer : swapTarget;
+        auto displayTarget = srgb ? m_displayFrameBuffer : swapTarget;
+        const auto displayAttachments = attachments;
+        auto viewport = Engine::shared()->gameViewport();
+        auto target = displayTarget;
+        if (viewport)
+        {
+            attachments.front().format = ImageFormat::RGBA8_UNorm;
+            if (!m_gameFrameBuffer.isValid())
+            {
+                RenderGraphResourceDesc desc;
+                desc.name = "Game Viewport";
+                desc.format = ImageFormat::RGBA8_UNorm;
+                desc.size = Engine::shared()->winSize();
+                m_gameFrameBuffer = m_renderGraph.createFrameBuffer(desc, attachments,
+                    DeviceRenderPass::OpType::LOADCLEAR_AND_STORE, false);
+            }
+            target = m_gameFrameBuffer;
+        }
         auto color = m_renderGraph.colorAttachment(target);
         auto depth = m_renderGraph.depthAttachment(target);
         RenderGraphRasterPassDesc screen;
@@ -209,7 +241,17 @@ namespace tzw
         {
             context.drawSceneQueue();
         }).dependsOn(composite);
-        auto finalNode = buildImguiGraph(target, guiNode, attachments);
+        if (!m_imguiMat) initImguiStuff();
+        IMGUISystem::shared()->renderIMGUI();
+        auto finalNode = buildImguiGraph(target, guiNode, attachments, IMGUISystem::shared()->getDrawData(), false);
+        if (viewport)
+        {
+            auto gameFrame = color->get<DeviceTexture>();
+            gameFrame->useOpaqueSampledView();
+            const auto hostDrawData = viewport->drawHost(g_GetCurrScene(), gameFrame);
+            finalNode = buildImguiGraph(displayTarget, finalNode, displayAttachments, hostDrawData, true);
+            color = m_renderGraph.colorAttachment(displayTarget);
+        }
         if (srgb)
         {
             auto displayColor = color;
@@ -234,11 +276,9 @@ namespace tzw
         return m_renderGraph.addPresentNode("Present", color).dependsOn(finalNode);
     }
 
-    RenderGraphNode GraphicsRenderer::buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous, const DeviceAttachmentInfoList& attachments)
+    RenderGraphNode GraphicsRenderer::buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous,
+        const DeviceAttachmentInfoList& attachments, const ImDrawData* drawData, bool clearTarget)
     {
-        if(!m_imguiMat) initImguiStuff();
-        IMGUISystem::shared()->renderIMGUI();
-        const auto drawData = IMGUISystem::shared()->getDrawData();
         if(!drawData || drawData->DisplaySize.x <= 0 || drawData->DisplaySize.y <= 0
             || drawData->FramebufferScale.x <= 0 || drawData->FramebufferScale.y <= 0)
         {
@@ -306,14 +346,16 @@ namespace tzw
             vertexOffset += list->VtxBuffer.Size;
         }
         RenderGraphRasterPassDesc pass;
-        pass.name = "ImGui";
+        pass.name = clearTarget ? "Viewport Host ImGui" : "ImGui";
         pass.frameBufferResource = target;
         pass.attachments = attachments;
-        pass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
+        pass.opType = clearTarget ? DeviceRenderPass::OpType::LOADCLEAR_AND_STORE : DeviceRenderPass::OpType::LOAD_AND_STORE;
         pass.material = m_imguiMat;
         RenderGraphPassDesc accesses;
-        accesses.readWriteColor(m_renderGraph.colorAttachment(target))
-            .readWriteDepth(m_renderGraph.depthAttachment(target));
+        auto color = m_renderGraph.colorAttachment(target);
+        auto depth = m_renderGraph.depthAttachment(target);
+        if (clearTarget) accesses.writeColor(color).writeDepth(depth);
+        else accesses.readWriteColor(color).readWriteDepth(depth);
         pass.resourceAccesses = accesses.resourceAccesses;
         return m_renderGraph.addIndexedRasterNode(pass, std::move(data)).dependsOn(previous);
     }

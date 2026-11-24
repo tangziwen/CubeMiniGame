@@ -46,6 +46,7 @@ DeviceTextureVK::~DeviceTextureVK()
     {
         vkDestroySampler(device, m_sampler, nullptr);
     }
+    if (m_opaqueSampledView) vkDestroyImageView(device, m_opaqueSampledView, nullptr);
     if(m_textureStencilImageView)
     {
         vkDestroyImageView(device, m_textureStencilImageView, nullptr);
@@ -67,6 +68,14 @@ DeviceTextureVK::~DeviceTextureVK()
 const VkImage DeviceTextureVK::getImage()
 {
     return m_textureImage;
+}
+
+void DeviceTextureVK::useOpaqueSampledView()
+{
+    if (m_opaqueSampledView) return;
+    auto backend = VKRenderBackEnd::shared();
+    m_opaqueSampledView = backend->createImageView(m_textureImage, backend->getFormat(m_metaInfo.m_imageFormat),
+        VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_COMPONENT_SWIZZLE_ONE);
 }
 
 const VkImageView DeviceTextureVK::getImageView()

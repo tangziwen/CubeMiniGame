@@ -39,6 +39,7 @@ public:
 	virtual DeviceFrameBuffer* getSwapChainFrameBuffer(unsigned int imageIndex) { return nullptr; }
 	virtual unsigned int getSwapChainImageCount() const { return 0; }
 	virtual int getCurrSwapIndex() { return 0; }
+	virtual void waitForRenderIdle() {}
 	virtual FrameStatus prepareFrame() = 0;
 	virtual void endFrame(RenderPath * renderPath) = 0;
 }; // namespace tzw

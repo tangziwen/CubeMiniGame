@@ -108,6 +108,7 @@ set(APP_SOURCES
     CubeGame/UIHelper.cpp
     CubeGame/Vehicle.cpp
     CubeGame/VehicleBroswer.cpp
+    CubeEditor/CubeEditor.cpp
     GameEntry.cpp
     PTMGame/PTMAlchemyDepartment.cpp
     PTMGame/PTMArmy.cpp
@@ -272,6 +273,7 @@ set(APP_HEADERS
     CubeGame/UIHelper.h
     CubeGame/Vehicle.h
     CubeGame/VehicleBroswer.h
+    CubeEditor/CubeEditor.h
     GameEntry.h
     PTMGame/PTMAlchemyDepartment.h
     PTMGame/PTMArmy.h

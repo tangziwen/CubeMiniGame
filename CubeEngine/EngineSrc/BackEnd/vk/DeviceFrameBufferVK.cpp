@@ -98,7 +98,7 @@ namespace tzw
 		static_cast<DeviceTextureVK *>(tex)->getImageView(), //color buffer of swap chain
 		static_cast<DeviceTextureVK *>(depth)->getImageView(), //the depth buffer
 		};
-        auto screenSize = Engine::shared()->winSize();
+        auto screenSize = Engine::shared()->framebufferSize();
         m_textureList.clear();
         m_textureList.emplace_back(tex);
         m_textureList.emplace_back(depth);

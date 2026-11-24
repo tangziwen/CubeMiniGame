@@ -4,6 +4,7 @@
 #include "BackEnd/DeviceRenderStage.h"
 #include "RenderSettings.h"
 #include "RenderGraph.h"
+struct ImDrawData;
 namespace tzw
 {
 	class Camera;
@@ -40,12 +41,16 @@ namespace tzw
 		MaterialInstance* m_textureToScreenMat = nullptr;
 		MaterialInstance* m_presentSRGBMat = nullptr;
 		RenderGraphResourceHandle m_displayFrameBuffer;
+        RenderGraphResourceHandle m_gameFrameBuffer;
+        vec2 m_mainViewSize;
+        void resizeMainView(vec2 size);
 		RenderPath * m_renderPath;
 		RenderGraphResourceHandle m_imguiFont;
 		std::vector<RenderGraphResourceHandle> m_screenFrameBuffers;
 		std::vector<ThumbNail *> m_thumbNailList;
 		RenderGraphNode buildScreenGraph(RenderGraphNode sceneOutput, int imageIndex);
-		RenderGraphNode buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous, const DeviceAttachmentInfoList& attachments);
+        RenderGraphNode buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous,
+            const DeviceAttachmentInfoList& attachments, const ImDrawData* drawData, bool clearTarget);
 		void drawPendingThumbnail(DeviceRenderCommand * cmd);
 		void handleThumbNails();
 		void collectUICommands();

@@ -1,6 +1,9 @@
 #ifndef MYAPPDELEGATE_H
 #define MYAPPDELEGATE_H
 #include "EngineSrc/Engine/AppEntry.h"
+#include <memory>
+
+namespace tzw { class CubeEditor; }
 
 #define GAME_MODE_PLAYGROUND 1
 #define GAME_MODE_SIM 2
@@ -10,11 +13,13 @@
 class GameEntry :public tzw::AppEntry
 {
 public:
-	GameEntry();
+	explicit GameEntry(bool enableEditor = false);
+    ~GameEntry() override;
 	void onStart() override;
 	void onExit() override;
 	void onUpdate(float delta) override;
 private:
+    std::unique_ptr<tzw::CubeEditor> m_editor;
 	float m_ticks;
 };
 

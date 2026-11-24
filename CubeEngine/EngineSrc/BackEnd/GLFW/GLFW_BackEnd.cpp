@@ -36,6 +36,17 @@ mouse_button_callback(GLFWwindow* window, int button, int action, int mods)
 {
   double x, y;
   glfwGetCursorPos(window, &x, &y);
+  if (Engine::shared()->gameViewport() && glfwGetInputMode(window, GLFW_CURSOR) != GLFW_CURSOR_DISABLED)
+  {
+    // Route the button at its event position even if the cursor already crossed a divider.
+    const DWORD packed = GetMessagePos();
+    POINT point = {static_cast<short>(LOWORD(packed)), static_cast<short>(HIWORD(packed))};
+    if (ScreenToClient(glfwGetWin32Window(window), &point))
+    {
+      x = point.x;
+      y = point.y;
+    }
+  }
   switch (action) {
     case GLFW_PRESS:
       AbstractDevice::shared()->mousePressEvent(button, vec2(x, y));

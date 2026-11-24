@@ -8,6 +8,7 @@
 
 namespace tzw {
 class RenderBackEndBase;
+class GameViewport;
 class Engine
 {
 public:
@@ -20,8 +21,16 @@ public:
     AppEntry *delegate() const;
     void setDelegate(AppEntry *delegate);
     void initSingletons();
-    vec2 winSize();
+    // Logical game extent, shared by gameplay, camera projection and game UI.
+    vec2 winSize() const;
+    vec2 framebufferSize() const { return vec2(m_windowWidth, m_windowHeight); }
 	vec2 getMousePos();
+    vec2 windowMousePos() const;
+    int windowMouseButton(int button) const;
+    void setGameViewport(GameViewport* viewport);
+    GameViewport* gameViewport() const { return m_gameViewport; }
+    bool isUnlimitedCursorRequested() const { return m_unlimitedCursor; }
+    void refreshCursorMode();
     float deltaTime() const;
     void update(float delta);
     void onStart();
@@ -73,6 +82,8 @@ private:
     RenderBackEndBase * m_renderBackEnd;
     bool m_isEnableOutLine;
     AppEntry * m_delegate{};
+    GameViewport* m_gameViewport = nullptr;
+    bool m_unlimitedCursor = false;
 };
 
 } // namespace tzw

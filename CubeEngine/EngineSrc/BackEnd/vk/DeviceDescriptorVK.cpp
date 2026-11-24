@@ -60,7 +60,7 @@ namespace tzw
         
         }
         
-        imageInfo.imageView = vkTex->getImageView();
+        imageInfo.imageView = vkTex->sampledImageView();
         imageInfo.sampler = vkTex->getSampler();
         VkWriteDescriptorSet texWriteSet{};
         texWriteSet.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -94,7 +94,7 @@ namespace tzw
         
             }
         
-            imageInfo.imageView = vkTex->getImageView();
+            imageInfo.imageView = vkTex->sampledImageView();
             imageInfo.sampler = vkTex->getSampler();
             imageInfoList.push_back(imageInfo);
         }

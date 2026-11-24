@@ -892,7 +892,7 @@ VkApplicationInfo appInfo = {};
     void VKRenderBackEnd::createDepthResources()
 	{
         VkFormat depthFormat = VK_FORMAT_D24_UNORM_S8_UINT;//findDepthFormat();
-		auto screenSize = Engine::shared()->winSize();
+		auto screenSize = Engine::shared()->framebufferSize();
         createImage(screenSize.x, screenSize.y, depthFormat, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, depthImage, depthImageMemory);
         depthImageView = createImageView(depthImage, depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT);
     }
@@ -1233,6 +1233,11 @@ bool VKRenderBackEnd::recreateSwapChain()
     m_imageIndex = 0;
     m_swapChainDirty = false;
     return true;
+}
+
+void VKRenderBackEnd::waitForRenderIdle()
+{
+    VK_CHECK_RESULT(vkDeviceWaitIdle(m_device));
 }
 
 FrameStatus VKRenderBackEnd::prepareFrame()
@@ -1623,11 +1628,12 @@ void VKRenderBackEnd::createTextureSampler()
     }
 }
 
-VkImageView VKRenderBackEnd::createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags,int baseMipLevel, int levelCount)
+VkImageView VKRenderBackEnd::createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags,int baseMipLevel, int levelCount, VkComponentSwizzle alpha)
 	{
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = image;
+    viewInfo.components.a = alpha;
     viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
     viewInfo.format = format;
     if(aspectFlags==0)

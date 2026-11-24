@@ -124,7 +124,7 @@ public:
     const VulkanPhysicalDevices GetPhysDeviceWrapper();
     VkPhysicalDeviceProperties GetPhysDeviceProperties();
 	void createImage(uint32_t width, uint32_t height, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkMemoryPropertyFlags properties, VkImage& image, VkDeviceMemory& imageMemory, int mipLevels = 1);
-	VkImageView VKRenderBackEnd::createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags = VK_IMAGE_ASPECT_COLOR_BIT,int baseMipLevel = 0, int levelCount = 1);
+	VkImageView VKRenderBackEnd::createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags = VK_IMAGE_ASPECT_COLOR_BIT,int baseMipLevel = 0, int levelCount = 1, VkComponentSwizzle alpha = VK_COMPONENT_SWIZZLE_IDENTITY);
     void createVKBuffer(size_t size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer&buffer, VkDeviceMemory& bufferMemory);
     DeviceMemoryPoolVK * getMemoryPool();
     DeviceTexture* createTexture_imp(const DeviceTextureDesc& desc) override;
@@ -132,7 +132,8 @@ public:
 
 	VkCommandBuffer beginSingleTimeCommands();
 	void endSingleTimeCommands(VkCommandBuffer commandBuffer);
-	FrameStatus prepareFrame() override;
+	void waitForRenderIdle() override;
+    FrameStatus prepareFrame() override;
 	void endFrame(RenderPath * renderPath) override;
     DeviceRenderCommand* getGeneralCommandBuffer();
 	void beginGeneralCommandBuffer();

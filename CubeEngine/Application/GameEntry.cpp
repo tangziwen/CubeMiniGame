@@ -1,4 +1,7 @@
 #include "Application/GameEntry.h"
+#include "CubeEditor/CubeEditor.h"
+#include "Engine/Engine.h"
+#include "Scene/SceneMgr.h"
 #include "CubeGame/GameWorld.h"
 #include "Application/CubeGame/GameScriptBinding.h"
 #include "Action/TintTo.h"
@@ -14,8 +17,11 @@ namespace tzw {
 using namespace tzw;
 using namespace std;
 
-GameEntry::GameEntry()
+GameEntry::~GameEntry() = default;
+
+GameEntry::GameEntry(bool enableEditor)
 {
+    if (enableEditor) m_editor = std::make_unique<CubeEditor>();
 	m_ticks = 0;
 }
 static void showSplash()
@@ -68,7 +74,9 @@ static void showSplash2()
 }
 #pragma optimize("", off)
 void GameEntry::onStart()
-{ 
+{
+    if (m_editor && Engine::shared()->getRenderDeviceType() == RenderDeviceType::Vulkan_Device)
+        Engine::shared()->setGameViewport(m_editor.get());
 	g_binding_game_objects();
 	GameWorld::shared();
 	GameWorld::shared()->init();	
@@ -77,12 +85,12 @@ void GameEntry::onStart()
 
 void GameEntry::onExit()
 {
-
+    if (m_editor) Engine::shared()->setGameViewport(nullptr);
 }
 
 void GameEntry::onUpdate(float delta)
 {
-	
+
 }
 
 TestVulkanEntry::TestVulkanEntry()

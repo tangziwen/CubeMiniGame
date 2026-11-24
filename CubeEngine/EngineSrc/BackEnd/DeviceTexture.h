@@ -44,6 +44,8 @@ class DeviceTexture
 {
 public:
 	virtual ~DeviceTexture() = default;
+    // Use for a finished display image whose stored alpha is irrelevant to its consumer.
+    virtual void useOpaqueSampledView() {}
 
 	ImageMetaInfo m_metaInfo = {};
 	unsigned int m_uid = 0;//temporally for opengl

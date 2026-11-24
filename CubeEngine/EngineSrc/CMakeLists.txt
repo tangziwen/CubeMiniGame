@@ -199,6 +199,7 @@ set(ENGINE_SOURCES
     Rendering/CSMShadowSystem.cpp
     Rendering/DrawPass.cpp
     Rendering/FrameBuffer.cpp
+    Rendering/GameViewport.cpp
     Rendering/GraphicsRenderer.cpp
     Rendering/ImageFormat.cpp
     Rendering/InstancingMgr.cpp
@@ -463,6 +464,7 @@ set(ENGINE_HEADERS
     Rendering/CSMShadowSystem.h
     Rendering/DrawPass.h
     Rendering/FrameBuffer.h
+    Rendering/GameViewport.h
     Rendering/GraphicsRenderer.h
     Rendering/ImageFormat.h
     Rendering/InstancingMgr.h

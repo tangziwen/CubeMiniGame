@@ -15,6 +15,8 @@ public:
 	~DeviceTextureVK() override;
 	const VkImage getImage();
 	const VkImageView getImageView();
+    void useOpaqueSampledView() override;
+    VkImageView sampledImageView() const { return m_opaqueSampledView ? m_opaqueSampledView : m_textureImageView; }
 	const VkSampler getSampler();
 	bool getIsDepth();
 	void initDataRaw(const unsigned char * buff, size_t w, size_t h, ImageFormat format);
@@ -28,6 +30,7 @@ private:
 	VkImage m_textureImage = {};
 	VkDeviceMemory m_textureImageMemory = {};
 	VkImageView m_textureImageView = {};
+    VkImageView m_opaqueSampledView = VK_NULL_HANDLE;
 	VkImageView m_textureStencilImageView = {};
 	VkSampler m_sampler = {};
 	bool m_ownsImage = true;

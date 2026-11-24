@@ -2,6 +2,7 @@
 #include "Application/GameEntry.h"
 #include <rapidjson/rapidjson.h>
 #include <iostream>
+#include <string_view>
 #include <time.h>
 #include <windows.h>
 #include <DbgHelp.h>
@@ -38,7 +39,6 @@ extern "C"
 #pragma comment(linker, "/subsystem:console")
 
 #define macro_test(A,B,C) printf("hehehe" #A #B #C );
-#define TEST_VULKAN_ENTRY
 #define TEST_SCRIPT 0
 
 
@@ -70,14 +70,8 @@ int main(int argc, char *argv[])
 	return 0;
 #endif
 
-	return Engine::run(argc,argv,new GameEntry());
-	//return Engine::run(argc,argv,new PTMEntry());
-
-#ifdef  TEST_VULKAN_ENTRY
-    return Engine::run(argc,argv,new TestVulkanEntry());
-#else
-    return Engine::run(argc,argv,new GameEntry());
-#endif //  TEST_VULKAN_ENTRY
-
-	
+    bool enableEditor = false;
+    for (int i = 1; i < argc; ++i)
+        if (std::string_view(argv[i]) == "--editor") enableEditor = true;
+    return Engine::run(argc, argv, new GameEntry(enableEditor));
 }

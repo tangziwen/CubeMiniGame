@@ -28,6 +28,7 @@
 #include "DebugSystem.h"
 #include "BackEnd/VkRenderBackEnd.h"
 #include "Rendering/GraphicsRenderer.h"
+#include "Rendering/GameViewport.h"
 #include <windows.h>
 #include <DbgHelp.h>
 #include "Scene/SceneCuller.h"
@@ -87,7 +88,20 @@ void Engine::setClearColor(float r, float g, float b)
 
 void Engine::setUnlimitedCursor(bool enable)
 {
-	m_winBackEnd->setUnlimitedCursor(enable);
+    m_unlimitedCursor = enable;
+    refreshCursorMode();
+}
+
+void Engine::setGameViewport(GameViewport* viewport)
+{
+    m_gameViewport = viewport;
+    if (viewport) viewport->updateLayout(framebufferSize());
+    refreshCursorMode();
+}
+
+void Engine::refreshCursorMode()
+{
+    m_winBackEnd->setUnlimitedCursor(m_unlimitedCursor && (!m_gameViewport || m_gameViewport->hasGameFocus()));
 }
 
 std::string Engine::getWorkingDirectory()
@@ -100,7 +114,13 @@ std::string Engine::getWorkingDirectory()
 
 int Engine::getMouseButton(int mouseButton)
 {
-	return m_winBackEnd->getMouseButton(mouseButton);
+    if (m_gameViewport) return m_gameViewport->isGameButtonDown(mouseButton);
+    return windowMouseButton(mouseButton);
+}
+
+int Engine::windowMouseButton(int button) const
+{
+    return m_winBackEnd->getMouseButton(button);
 }
 
 void Engine::loadConfig()
@@ -275,6 +295,7 @@ float Engine::deltaTime() const
 void Engine::update(float delta)
 {
     m_deltaTime = delta;
+    if (m_gameViewport) m_gameViewport->updateLayout(framebufferSize());
 	GraphicsRenderer::shared()->preTick();
 	Counter logicBefore = Counter::now();
 	DebugSystem::shared()->handleDraw(delta);
@@ -337,12 +358,19 @@ void Engine::initSingletons()
 	ScriptPyMgr::shared()->init();
 }
 
-vec2 Engine::winSize()
+vec2 Engine::winSize() const
 {
-    return vec2(m_windowWidth,m_windowHeight);
+    return m_gameViewport ? m_gameViewport->imageSize() : framebufferSize();
 }
 
-tzw::vec2 Engine::getMousePos()
+vec2 Engine::getMousePos()
+{
+    const vec2 pos = windowMousePos();
+    if (!m_gameViewport) return pos;
+    return m_gameViewport->acceptsPointer(pos) ? m_gameViewport->gamePosition(pos) : vec2(-10000, -10000);
+}
+
+vec2 Engine::windowMousePos() const
 {
 	double x, y;
 	m_winBackEnd->getMousePos(&x, &y);
@@ -351,7 +379,7 @@ tzw::vec2 Engine::getMousePos()
 
 float Engine::windowHeight() const
 {
-    return m_windowHeight;
+    return winSize().y;
 }
 
 void Engine::setWindowSize(float w, float h)
@@ -361,7 +389,7 @@ void Engine::setWindowSize(float w, float h)
 
 float Engine::windowWidth() const
 {
-    return m_windowWidth;
+    return winSize().x;
 }
 
 int Engine::run(int argc, char *argv[], AppEntry * delegate)
