@@ -102,6 +102,7 @@ if(BUILD_TESTING)
         target_compile_options(RenderGraphTests PRIVATE /utf-8)
     endif()
     add_test(NAME RenderGraphTests COMMAND RenderGraphTests)
+    add_test(NAME ModelMaterialTests COMMAND RenderGraphTests --model-materials)
 
     add_executable(TSAATests Tests/TSAATests.cpp)
     target_compile_features(TSAATests PRIVATE cxx_std_17)

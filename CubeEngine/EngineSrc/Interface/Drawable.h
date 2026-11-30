@@ -15,7 +15,7 @@ public:
     void setCamera(Camera *camera);
     virtual Node::NodeType getNodeType();
     virtual void reCache();
-	virtual MaterialInstance *getMaterial() const;
+	virtual MaterialBinding *getMaterial() const;
 	virtual void setMaterial(MaterialInstance *technique);
     virtual void setUpTransFormation(TransformationInfo & info);
 	virtual void setUpCommand(RenderCommand & command);

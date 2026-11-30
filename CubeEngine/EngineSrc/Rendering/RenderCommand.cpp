@@ -5,7 +5,7 @@
 #include "../Mesh/VertexData.h"
 namespace tzw {
 
-RenderCommand::RenderCommand(Mesh *mesh, MaterialInstance *material, void * obj, DrawPassTypeMask drawPassMask, PrimitiveType primitiveType, RenderBatchType batchType)
+RenderCommand::RenderCommand(Mesh *mesh, MaterialBinding *material, void * obj, DrawPassTypeMask drawPassMask, PrimitiveType primitiveType, RenderBatchType batchType)
     :m_mesh(mesh),m_material(material),
 	m_primitiveType(primitiveType),m_Zorder(0),
     m_batchType(batchType),
@@ -95,11 +95,11 @@ void RenderCommand::setInstancedMesh(InstancedMesh* const instancedMesh)
 {
 	m_instancedMesh = instancedMesh;
 }
-MaterialInstance* RenderCommand::getMat()
+MaterialBinding* RenderCommand::getMat()
 {
     return m_material;
 }
-void RenderCommand::setMat(MaterialInstance* newMat)
+void RenderCommand::setMat(MaterialBinding* newMat)
 {
     m_material = newMat;
 }

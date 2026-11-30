@@ -1,0 +1,9 @@
+{
+    "name": "ShadowInstance",
+    "base": "./Shadow.matdef",
+    "techniques": {
+        "default": {
+            "EnableInstanced": true
+        }
+    }
+}

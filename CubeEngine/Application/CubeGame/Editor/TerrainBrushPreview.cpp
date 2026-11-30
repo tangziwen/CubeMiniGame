@@ -77,7 +77,7 @@ void TerrainBrushPreview::updateBrush(TerrainToolAction action, const vec3& hit,
 	m_volume->setIsVisible(sphere || flatten);
 	if (sphere || flatten)
 	{
-		m_volume->getMaterial()->setVar("TU_color", vec4(color, 0.28f));
+		m_volume->getMaterial()->getShadingParams()->setVar("TU_color", vec4(color, 0.28f));
 		m_volume->setScale(radius, flatten ? 0.015f : radius, radius);
 		m_volume->setPos(vec3(hit.x, flatten ? targetHeight : hit.y, hit.z));
 	}

@@ -130,12 +130,12 @@ namespace tzw
         }
         vec2 historyClipPlanes = useHistory ? m_historyClipPlanes : vec2(camera->getNear(), camera->getFar());
         vec2 jitterUV = vec2(m_offset.x / winSize.x, m_offset.y / winSize.y);
-        pipeline->getMat()->setVar("TU_jitterUV", jitterUV);
-        pipeline->getMat()->setVar("TU_ClipToHistory", clipToHistory);
-        pipeline->getMat()->setVar("TU_HistoryInfo", vec4(historyClipPlanes.x, historyClipPlanes.y, useHistory ? 1.0f : 0.0f, stationary ? 1.0f : 0.0f));
-        pipeline->getMat()->setVar("TU_TSAAResolveParams", m_resolveParams);
-        pipeline->getMat()->setVar("TU_TSAARejectionParams", m_rejectionParams);
-        pipeline->getMat()->setVar("TU_TSAADebugMode", m_debugMode);
+        pipeline->getShadingParams()->setVar("TU_jitterUV", jitterUV);
+        pipeline->getShadingParams()->setVar("TU_ClipToHistory", clipToHistory);
+        pipeline->getShadingParams()->setVar("TU_HistoryInfo", vec4(historyClipPlanes.x, historyClipPlanes.y, useHistory ? 1.0f : 0.0f, stationary ? 1.0f : 0.0f));
+        pipeline->getShadingParams()->setVar("TU_TSAAResolveParams", m_resolveParams);
+        pipeline->getShadingParams()->setVar("TU_TSAARejectionParams", m_rejectionParams);
+        pipeline->getShadingParams()->setVar("TU_TSAADebugMode", m_debugMode);
 
         graphContext.material()->updateUniform();
         descriptor->updateDescriptorByBinding(1, historyFrame);

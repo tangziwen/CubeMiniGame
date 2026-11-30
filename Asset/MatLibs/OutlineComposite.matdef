@@ -1,0 +1,34 @@
+{
+    "name": "OutlineComposite",
+    "techniques": {
+        "default": {
+            "shaders": {
+                "vs": "Shaders/ScreenQuad_v.glsl",
+                "fs": "Shaders/OutlineComposite_f.glsl"
+            },
+            "cullFace": false,
+            "DepthTestEnable": false,
+            "DepthWriteEnable": false,
+            "BlendEnable": false
+        }
+    },
+    "property": {
+        "attributes": [
+            {
+                "name": "TU_winSize",
+                "type": "semantic_WinSize"
+            },
+            {
+                "name": "TU_outlineWidth",
+                "type": "float",
+                "default": 2.0
+            },
+            {
+                "name": "TU_depthEpsilon",
+                "type": "float",
+                "default": 0.0005
+            }
+        ],
+        "maps": []
+    }
+}

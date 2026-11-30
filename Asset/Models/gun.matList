@@ -1,7 +1,7 @@
 {
     "MaterialList": [
         {
-            "Material": "ModelPBR",
+            "base": "MatLibs/ModelPBR.matdef",
             "maps": {
                 "DiffuseMap": "Material Base Color.png",
                 "MetallicMap": "Material Metallic.png",
@@ -9,7 +9,7 @@
             }
         },
         {
-            "Material": "ModelPBR",
+            "base": "MatLibs/ModelPBR.matdef",
             "maps": {
                 "DiffuseMap": "Material Base Color.png",
                 "MetallicMap": "Material Metallic.png"

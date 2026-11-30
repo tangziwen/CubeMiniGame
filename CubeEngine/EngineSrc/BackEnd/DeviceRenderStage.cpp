@@ -4,6 +4,7 @@
 #include "DeviceTexture.h"
 #include "DeviceFrameBuffer.h"
 #include "DeviceRenderStage.h"
+#include "Technique/MaterialInstance.h"
 #include "EngineSrc/Mesh/VertexData.h"
 #include "Rendering/RenderCommand.h"
 #include "DeviceBuffer.h"

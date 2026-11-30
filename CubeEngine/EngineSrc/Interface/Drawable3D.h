@@ -47,8 +47,8 @@ public:
 	void setColor(vec4 newColor) override;
 	uint32_t getDrawableFlag() const;
 	void setDrawableFlag(const uint32_t drawableFlag);
-	DrawPassTypeMask getDrawPassMask(MaterialInstance* materialHint = nullptr) const;
-	DrawPassTypeMask getDrawPassForRequest(MaterialInstance* materialHint, DrawPassTypeMask requestedDrawPassMask) const;
+	DrawPassTypeMask getDrawPassMask(MaterialBinding* materialHint = nullptr) const;
+	DrawPassTypeMask getDrawPassForRequest(MaterialBinding* materialHint, DrawPassTypeMask requestedDrawPassMask) const;
 	void setDrawPassMask(DrawPassTypeMask drawPassMask)
 	{
 		m_drawPassMask = drawPassMask;

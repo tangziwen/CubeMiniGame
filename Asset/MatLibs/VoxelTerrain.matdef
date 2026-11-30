@@ -112,17 +112,17 @@
             [
                 "GrassTex",
                 0,
-                "Texture/terrain_atlas.png"
+                "Texture/terrain_atlas.DDS"
             ],
             [
                 "NormalTex",
                 1,
-                "Texture/terrain_atlas_normal.png"
+                "Texture/terrain_atlas_normal.DDS"
             ],
             [
                 "RoughnessTex",
                 2,
-                "Texture/terrain_atlas_roughness.png"
+                "Texture/terrain_atlas_roughness.DDS"
             ]
         ]
     }

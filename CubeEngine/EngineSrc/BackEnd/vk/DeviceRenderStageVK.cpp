@@ -34,7 +34,7 @@ namespace tzw
         {
 
             //if(a.batchType() != RenderCommand::RenderBatchType::Single) continue;
-            MaterialInstance * mat = a.getMat();
+            auto* mat = a.getMat();
             auto material = mat->getMaterial();
             const auto& technique = material->getTechnique(techniqueType);
 
@@ -42,7 +42,8 @@ namespace tzw
             DeviceMaterialVK * currDeviceMat = nullptr;
             // A material instance can be drawn through different techniques in future passes.
             // Keep descriptor caches separated by technique so shader-layout-specific bindings do not collide.
-            std::string deviceMaterialKey = std::to_string(reinterpret_cast<uintptr_t>(mat)) + "|" + materialTechniqueTypeToString(techniqueType);
+            std::string deviceMaterialKey = std::to_string(reinterpret_cast<uintptr_t>(mat)) + "|" + materialTechniqueTypeToString(techniqueType)
+                + "|" + std::to_string(reinterpret_cast<uintptr_t>(technique.m_program));
             auto deviceMatIter = m_deviceMaterialPool.find(deviceMaterialKey);
             if (deviceMatIter == m_deviceMaterialPool.end())
             {
@@ -129,6 +130,7 @@ namespace tzw
                 uniformStruct.view = a.m_transInfo.m_viewMatrix;
                 uniformStruct.projection = a.m_transInfo.m_projectMatrix;
                 uniformStruct.outlineColor = a.outlineColor();
+                uniformStruct.tint = a.m_transInfo.tint;
             itemBuf.copyFrom(&uniformStruct, sizeof(uniformStruct));
             itemBuf.unMap();
 		    Mesh * mesh = nullptr;

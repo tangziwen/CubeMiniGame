@@ -1,24 +1,25 @@
 {
-    "name": "Shadow",
+    "name": "ModelStd",
+    "DrawPassType": "AfterDepthClear",
     "techniques": {
         "default": {
             "shaders": {
                 "vs": "Shaders/GeometryPass_v.glsl",
-                "fs": "Shaders/Shadow_f.glsl"
+                "fs": "Shaders/GeometryPass_f.glsl"
             },
-            "EnableInstanced": true
+            "DepthTestEnable": true,
+            "DepthWriteEnable": true,
+            "BlendEnable": false,
+            "SrcBlendFactor": "SrcAlpha",
+            "DstBlendFactor": "OneMinusSrcAlpha"
         }
     },
     "property": {
         "attributes": [
             {
-                "name": "TU_camPos",
-                "type": "semantic_CameraPos"
-            },
-            {
                 "name": "TU_roughness",
                 "type": "float",
-                "default": 1.0
+                "default": 5.0
             },
             {
                 "name": "TU_color",
@@ -30,6 +31,12 @@
                     1.0
                 ]
             }
+        ],
+        "maps": [
+            [
+                "DiffuseMap",
+                0
+            ]
         ]
     }
 }

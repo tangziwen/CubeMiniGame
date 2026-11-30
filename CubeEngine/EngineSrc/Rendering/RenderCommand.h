@@ -8,16 +8,17 @@
 
 namespace tzw {
 class Mesh;
-class MaterialInstance;
+class MaterialBinding;
 class InstancedMesh;
 struct InstanceRendereData
 {
 	InstanceData data;
-    MaterialInstance * material;
+    MaterialBinding * material;
     Mesh * m_mesh;
 	DrawPassTypeMask drawPassMask = DrawPassType::Unset;
 };
 struct TransformationInfo{
+    vec4 tint = vec4(1, 1, 1, 1);
     Matrix44 m_worldMatrix;
     Matrix44 m_viewMatrix;
     Matrix44 m_projectMatrix;
@@ -40,7 +41,7 @@ public:
         Single,
 		Instanced,
     };
-    RenderCommand(Mesh * mesh,MaterialInstance * material, void * obj, DrawPassTypeMask drawPassMask, PrimitiveType primitiveType = PrimitiveType::TRIANGLES, RenderBatchType batchType = RenderBatchType::Single);
+    RenderCommand(Mesh * mesh,MaterialBinding * material, void * obj, DrawPassTypeMask drawPassMask, PrimitiveType primitiveType = PrimitiveType::TRIANGLES, RenderBatchType batchType = RenderBatchType::Single);
     void render();
 
     RenderBatchType batchType() const;
@@ -62,8 +63,8 @@ public:
 	RenderBatchType m_batchType;
 	InstancedMesh* getInstancedMesh() const;
 	void setInstancedMesh(InstancedMesh* const instancedMesh);
-    MaterialInstance * getMat();
-    void setMat(MaterialInstance * newMat);
+    MaterialBinding * getMat();
+    void setMat(MaterialBinding * newMat);
     Mesh * getMesh();
     void * getDrawableObj();
 	void setOutlineColor(const vec4& outlineColor);
@@ -73,7 +74,7 @@ private:
 	DrawPassTypeMask m_drawPassMask;
     Mesh * m_mesh;
 	InstancedMesh * m_instancedMesh;
-    MaterialInstance *m_material;
+    MaterialBinding *m_material;
     PrimitiveType m_primitiveType;
     unsigned int m_Zorder;
     DepthPolicy m_depthTestPolicy;

@@ -246,7 +246,7 @@ namespace tzw {
 	{
 		std::string uniqueName = "Particle" + filePath;
 		auto mat = MaterialPool::shared()->getMaterialByName(uniqueName);
-		//auto mat = getMaterial();
+		//auto mat = m_material;
 		if (!mat) {
 			mat = MaterialInstance::createFromMaterial("Particle");
 			MaterialPool::shared()->addMaterial(uniqueName, mat);
@@ -275,7 +275,7 @@ namespace tzw {
 	void
 		ParticleEmitter::setBlendState(int state)
 	{
-		auto mat = getMaterial();
+		auto mat = m_material;
 		auto material = mat->ensureUniqueMaterial();
 		switch (state) {
 		case 0:
@@ -293,7 +293,7 @@ namespace tzw {
 		ParticleEmitter::setDepthBias(const float depthBias)
 	{
 		m_depthBias = depthBias;
-		auto mat = getMaterial();
+		auto mat = m_material;
 		mat->setVar("TU_depthBias", depthBias);
 	}
 
@@ -308,7 +308,7 @@ namespace tzw {
 		case BillboardPolicy::Y_FIXED:
 		{
 			auto mat = MaterialInstance::createFromMaterial("ParticleFixedY");
-			mat->setTex("DiffuseMap", getMaterial()->getTex("DiffuseMap"));
+			mat->setTex("DiffuseMap", m_material->getTex("DiffuseMap"));
 			setMaterial(mat);
 			setDrawPassMask(DrawPassType::Transparent);
 		}

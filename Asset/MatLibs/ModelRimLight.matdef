@@ -1,17 +1,13 @@
 {
-    "name": "ModelStd",
-    "RenderStage": "AFTER_DEPTH_CLEAR",
+    "name": "ModelRimLight",
+    "DrawPassType": "Transparent",
     "techniques": {
         "default": {
             "shaders": {
                 "vs": "Shaders/GeometryPass_v.glsl",
-                "fs": "Shaders/GeometryPass_f.glsl"
+                "fs": "Shaders/GeometryPassRimLight_f.glsl"
             },
-            "DepthTestEnable": true,
-            "DepthWriteEnable": true,
-            "BlendEnable": false,
-            "SrcBlendFactor": "SrcAlpha",
-            "DstBlendFactor": "OneMinusSrcAlpha"
+            "BlendEnable": true
         }
     },
     "property": {
@@ -36,6 +32,18 @@
             [
                 "DiffuseMap",
                 0
+            ],
+            [
+                "MetallicMap",
+                1
+            ],
+            [
+                "RoughnessMap",
+                2
+            ],
+            [
+                "NormalMap",
+                3
             ]
         ]
     }

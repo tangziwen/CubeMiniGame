@@ -897,14 +897,14 @@ void SceneView::executeHBAOPass(RenderGraphPassContext& graphContext)
 	Matrix44 proj = camera()->projection();
 	const float* P = proj.data();
 	float R = 0.8;
-	pipeline->getMat()->setVar("TU_RadiusInfo", vec4(R, R * R, tanf(camera()->getFov() * 0.5f* 3.14 / 180.0), 0.0));
+	pipeline->getShadingParams()->setVar("TU_RadiusInfo", vec4(R, R * R, tanf(camera()->getFov() * 0.5f* 3.14 / 180.0), 0.0));
 	vec4 projInfoPerspective = vec4(
 		2.0f / (P[4 * 0 + 0]),
 		2.0f / (P[4 * 1 + 1]),
 		-(1.0f - P[4 * 2 + 0]) / P[4 * 0 + 0],
 		-(1.0f + P[4 * 2 + 1]) / P[4 * 1 + 1]
 	);
-	pipeline->getMat()->setVar("TU_ProjInfo", projInfoPerspective);
+	pipeline->getShadingParams()->setVar("TU_ProjInfo", projInfoPerspective);
 	bindGBufferTextures(descriptorSet, 1);
 
 	Matrix44 m = camera()->getViewProjectionMatrix();

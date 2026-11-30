@@ -35,7 +35,7 @@ void Drawable::reCache()
     Node::reCache();
 }
 
-MaterialInstance *Drawable::getMaterial() const
+MaterialBinding *Drawable::getMaterial() const
 {
     return m_material;
 }
@@ -62,7 +62,7 @@ void Drawable::setColor(vec4 newColor)
 {
 	m_color = newColor;
 	if (!getMaterial()) return;
-	getMaterial()->setVar("TU_color", newColor);
+	getMaterial()->getShadingParams()->setVar("TU_color", newColor);
 }
 
 void Drawable::setColor(vec3 newColorV3)

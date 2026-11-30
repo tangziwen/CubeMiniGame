@@ -2,16 +2,8 @@
     "info": {
         "author": "tzw",
         "meshAmount": 1,
-        "materialAmount": 1
+        "materialAmount": 2
     },
-    "materialList": [
-        {
-            "Material": "ModelPBR",
-            "maps": {
-                "DiffuseMap": "MaterialBaseColor.png"
-            }
-        }
-    ],
     "MaterialsFileName": "gun.matList",
     "MeshList": [
         {

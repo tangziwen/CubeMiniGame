@@ -100,8 +100,8 @@ namespace tzw
 
 		auto treeModel = Model::create("Models/tree/tree.tzw");
 		g_GetCurrScene()->addNode(treeModel);
-		treeModel->getMat(0)->setTex("DiffuseMap", TextureMgr::shared()->getByPath("Models/tree/bark.jpg", true));
-		treeModel->getMat(1)->setTex("DiffuseMap", TextureMgr::shared()->getByPath("Models/tree/twig.png", true));
+		treeModel->getOrCreateMaterialInstance(0)->setTex("DiffuseMap", TextureMgr::shared()->getByPath("Models/tree/bark.jpg", true));
+		treeModel->getOrCreateMaterialInstance(1)->setTex("DiffuseMap", TextureMgr::shared()->getByPath("Models/tree/twig.png", true));
 		treeModel->setPos(vec3(5, 5, -5));
 	}
 

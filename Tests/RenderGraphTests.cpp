@@ -1,4 +1,13 @@
 #include "BackEnd/DeviceFrameBuffer.h"
+#include "BackEnd/DeviceShaderCollection.h"
+#include "3D/Model/Model.h"
+#include "Scene/SceneMgr.h"
+#include <array>
+#include <memory>
+#include "Utility/file/Tfile.h"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include "BackEnd/DeviceRenderCommand.h"
 #include "BackEnd/DeviceTexture.h"
 #include "BackEnd/DeviceRenderStage.h"
@@ -201,7 +210,7 @@ public:
     DeviceDescriptor* getMaterialDescriptorSet() override { return &descriptor; }
     void updateUniform() override {}
     void initCompute(DeviceShaderCollection*) override {}
-    void init(MaterialInstance*, MaterialTechniqueType) override {}
+    void init(MaterialBinding*, MaterialTechniqueType) override {}
     void updateUniformSingle(std::string, void*, size_t) override {}
     void updateMaterialDescriptorSet() override {}
     FakeDescriptor descriptor;
@@ -211,7 +220,7 @@ class FakePipeline final : public DevicePipeline
 {
 public:
 	void initCompute(DeviceShaderCollection*) override {}
-	void init(vec2, MaterialInstance*, DeviceRenderPass*, VertexLayout, bool, VertexLayout, int,
+	void init(vec2, MaterialBinding*, DeviceRenderPass*, VertexLayout, bool, VertexLayout, int,
 		MaterialTechniqueType) override {}
 	void resetItemWiseDescritporSet() override {}
 	DeviceDescriptor* giveItemWiseDescriptorSet() override { return &descriptor; }
@@ -264,6 +273,14 @@ protected:
 	void fetchCommand() override {}
 };
 
+class FakeShaderCollection final : public DeviceShaderCollection
+{
+public:
+    bool create() override { return true; }
+    bool finish() override { return true; }
+    void addShader(const unsigned char*, size_t, DeviceShaderType, const unsigned char*) override {}
+};
+
 class FakeBackend final : public RenderBackEndBase
 {
 public:
@@ -281,7 +298,8 @@ public:
         texture->setTextureUsage(desc.usage);
         return texture;
     }
-    DeviceShaderCollection* createShader_imp() override { return nullptr; }
+    DeviceShaderCollection* createShader_imp() override { return new FakeShaderCollection(); }
+    DeviceTexture* loadTexture_imp(const unsigned char*, size_t, unsigned int) override { return new FakeTexture(); }
 	DeviceBuffer* createBuffer_imp() override { return new FakeBuffer(); }
 	DeviceRenderPass* createDeviceRenderpass_imp() override { return new FakeRenderPass(); }
 	DevicePipeline* createPipeline_imp() override { return new FakePipeline(); }
@@ -314,6 +332,91 @@ void expect(bool condition, const std::string& message)
 	}
 	failureCount++;
 	std::cerr << "FAILED: " << message << '\n';
+}
+
+void testSharedModelMaterials()
+{
+    namespace fs = std::filesystem;
+    FakeBackend backend;
+    Engine::shared()->setRenderDeviceType(RenderDeviceType::Vulkan_Device);
+    const auto directory = fs::temp_directory_path() / ("cube-model-materials-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(directory / "parts");
+    fs::create_directories(directory / "VulkanShaders");
+    Tfile::shared()->addSearchPath(directory.generic_string() + "/");
+    std::ofstream(directory / "VulkanShaders/test.glsl") << "void main() {}";
+    std::ofstream(directory / "base.matdef") << R"({
+        "techniques":{"default":{"shaders":{"vs":"Shaders/test.glsl","fs":"Shaders/test.glsl"}}},
+        "property":{"attributes":[{"name":"roughness","type":"float","default":0.3}]}
+    })";
+    std::ofstream(directory / "parts/tread.png") << "fake texture";
+    std::ofstream(directory / "parts/tire.matdef") << R"({
+        "base":"../base.matdef","maps":{"DiffuseMap":"./tread.png"},
+        "attributes":[{"name":"roughness","type":"float","value":0.7}]
+    })";
+    std::ofstream(directory / "parts/wheel.matList") << R"({"MaterialList":[{"base":"./tire.matdef"}]})";
+    std::ofstream(directory / "parts/hub.matList") << R"({"MaterialList":[
+        {"base":"./tire.matdef"},
+        {"base":"./tire.matdef","attributes":[{"name":"roughness","type":"float","value":0.1}]}
+    ]})";
+    std::ofstream(directory / "wheel.tzw") << R"({"MaterialsFileName":"parts/wheel.matList",
+        "MeshList":[{"vertices":[],"indices":[],"materialIndex":0}]})";
+
+    std::ofstream(directory / "hub.tzw") << R"({"MaterialsFileName":"parts/hub.matList",
+        "MeshList":[{"vertices":[],"indices":[],"materialIndex":0},{"vertices":[],"indices":[],"materialIndex":1}]})";
+    Material* base = Material::getFromFile("base.matdef");
+    Material* tire = Material::getFromFile("parts/tire.matdef");
+    expect(tire->getProgram() == base->getProgram(), "derived definition inherits shader");
+    expect(base->getShadingParams()->findVar("roughness")->data.rawData.f == 0.3f, "derived definitions preserve base parameters");
+    expect(tire->getShadingParams()->getTex("DiffuseMap") != nullptr, "texture path resolves relative to the defining file");
+
+    Scene scene;
+    Camera camera;
+    scene.setDefaultCamera(&camera);
+    SceneMgr::shared()->setCurrentScene(&scene);
+    std::array<std::unique_ptr<Model>, 10> wheels;
+    for(size_t i = 0; i < wheels.size(); ++i)
+    {
+        wheels[i].reset(Model::create("./wheel.tzw", i % 2 == 0));
+        wheels[i]->setIsAccpectOcTtree(false); // Standalone test nodes never enter the scene octree.
+        expect(wheels[i]->getMatCount() == 1 && wheels[i]->getMat(0) == tire,
+            "cached and uncached models share the original slot materials");
+        expect(wheels[i]->getMesh(0) == wheels[0]->getMesh(0), "repeated loads share geometry");
+    }
+    std::unique_ptr<Model> multi(Model::create("hub.tzw"));
+    multi->setIsAccpectOcTtree(false);
+    auto* hub = multi->getMat(1);
+    expect(multi->getMat(0) == tire && multi->getMesh(1)->getMatIndex() == 1 &&
+        hub != tire && hub->getShadingParams()->findVar("roughness")->data.rawData.f == 0.1f,
+        "inline slot override creates a distinct shared material");
+    wheels[1]->setColor(vec4(1, 0, 0, 1));
+    RenderQueue queue;
+    wheels[1]->submitDrawCmd(DrawPassType::GBuffer, &queue, 0);
+    expect(queue.getList().size() == 1 && queue.getList()[0].getMat() == tire &&
+        queue.getList()[0].m_transInfo.tint.y == 0 && wheels[2]->getColor().y == 1,
+        "model tint reaches the draw without making a material instance");
+    auto* custom = wheels[0]->getOrCreateMaterialInstance(0);
+    custom->setTex("DiffuseMap", nullptr);
+    expect(custom->get("roughness")->data.rawData.f == 0.7f, "reading an inherited value preserves inheritance");
+    tire->setDefaultVar("roughness", 0.5f);
+    expect(custom->getShadingParams()->findVar("roughness")->data.rawData.f == 0.5f,
+        "explicit instance inherits edits to values it did not override");
+    expect(custom->getTex("DiffuseMap") == nullptr && wheels[1]->getMat(0)->getShadingParams()->getTex("DiffuseMap") != nullptr,
+        "an explicit texture override is local");
+    expect(wheels[0]->getOrCreateMaterialInstance(0) == custom, "repeated local edits keep the same instance");
+    std::unique_ptr<Model> later(Model::create("wheel.tzw", true));
+    later->setIsAccpectOcTtree(false);
+    expect(later->getMat(0) == tire, "a local edit cannot contaminate a later cache hit");
+    wheels[2]->setSlotMaterial(0, custom);
+    wheels[0]->setSlotMaterial(0, tire);
+    expect(wheels[2]->getMat(0)->getShadingParams()->getTex("DiffuseMap") == nullptr,
+        "an instance explicitly shared with another model survives detaching its original slot");
+    std::ofstream(directory / "cycle.matdef") << R"({"base":"./cycle.matdef"})";
+    bool rejected = false;
+    try { Material::getFromFile("cycle.matdef"); }
+    catch(const std::runtime_error&) { rejected = true; }
+    expect(rejected, "cyclic material definitions are rejected");
+    fs::remove_all(directory);
 }
 
 RenderGraphResourceDesc textureDesc(const std::string& name)
@@ -1084,10 +1187,15 @@ void testPresentRejectsOffscreenTexture()
 }
 }
 
-int main()
+int main(int argc, char** argv)
 {
 	using namespace tzw;
 	Engine::shared()->setRenderBackEnd(nullptr);
+    if(argc == 2 && std::string(argv[1]) == "--model-materials")
+    {
+        testSharedModelMaterials();
+        return failureCount == 0 ? 0 : 1;
+    }
 	testTypedResourceHandles();
 	testOwnedEmptyTexture();
 	testNeutralStageAndUniformUpload();

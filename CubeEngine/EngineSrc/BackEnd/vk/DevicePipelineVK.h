@@ -11,7 +11,7 @@
 #include "../DeviceRenderItem.h"
 namespace tzw
 {
-class MaterialInstance;
+class MaterialBinding;
 class DeviceShaderCollectionVK;
 class DeviceItemBufferPoolVK;
 class DeviceTextureVK;
@@ -23,7 +23,7 @@ public:
 	DevicePipelineVK();
 	~DevicePipelineVK() override;
 	void initCompute(DeviceShaderCollection * computeShader) override;
-	void init(vec2 viewPortSize, MaterialInstance * mat, DeviceRenderPass* targetRenderPass
+	void init(vec2 viewPortSize, MaterialBinding * mat, DeviceRenderPass* targetRenderPass
 		,VertexLayout vertexInput, bool isSupportInstancing, VertexLayout instanceVertexInput, int colorAttachmentCount = 1,
 		MaterialTechniqueType techniqueType = MaterialTechniqueType::Default) override;
 	VkDescriptorSetLayout getDescriptorSetLayOut();

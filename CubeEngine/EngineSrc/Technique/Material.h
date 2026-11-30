@@ -14,17 +14,31 @@ namespace tzw
 
 class Texture;
 
-class Material
+class Material;
+
+// Both shared materials and explicit instances can be bound to a draw.
+class MaterialBinding
+{
+public:
+    virtual ~MaterialBinding() = default;
+    virtual Material* getMaterial() = 0;
+    virtual ShadingParams* getShadingParams() = 0;
+};
+
+class Material : public MaterialBinding
 {
 public:
     Material();
+    Material* getMaterial() override { return this; }
+    ShadingParams* getShadingParams() override { return &m_shadingParams; }
+    static std::string assetKey(const std::string& path);
     Material(const Material& other) = default;
     Material * clone() const;
     void loadFromFile(std::string filePath);
     void loadFromJson(rapidjson::Value& doc, std::string envFolder);
 
     static Material * getFromLib(std::string name);
-    static Material * getFromFile(std::string filePath);
+    static Material * getFromFile(std::string filePath, const std::string& folder = {});
 
     MaterialTechnique& getTechnique(MaterialTechniqueType type);
     const MaterialTechnique& getTechnique(MaterialTechniqueType type) const;
@@ -79,6 +93,7 @@ public:
 private:
     friend class MaterialInstance;
 
+    void applyDefinitionOverrides(rapidjson::Value& doc, const std::string& folder);
     void loadTechnique(MaterialTechnique& technique, rapidjson::Value& doc, std::string envFolder, const MaterialTechnique& defaultRenderState);
     void updateTechniqueFullDescriptionStr(MaterialTechnique& technique);
     void updateFullDescriptionStr();

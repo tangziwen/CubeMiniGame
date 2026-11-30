@@ -10,17 +10,7 @@ namespace tzw
  */
 void ShadingParams::setVar(std::string name, const Matrix44 & value)
 {
-	auto result = m_varList.find(name);
-	if(result != m_varList.end())
-	{
-		auto & var =  result->second;
-		var.setM(value);
-	}else
-	{
-		TechniqueVar var;
-		var.setM(value);
-		m_varList.insert(std::make_pair(name,var));
-	}
+    getVar(name)->setM(value);
 }
 
 /**
@@ -31,17 +21,7 @@ void ShadingParams::setVar(std::string name, const Matrix44 & value)
  */
 void ShadingParams::setVar(std::string name, const float &value)
 {
-	auto result = m_varList.find(name);
-	if(result != m_varList.end())
-	{
-		auto& var =  result->second;
-		var.setF(value);
-	}else
-	{
-		TechniqueVar var;
-		var.setF(value);
-		m_varList.insert(std::make_pair(name,var));
-	}
+    getVar(name)->setF(value);
 }
 
 /**
@@ -52,34 +32,13 @@ void ShadingParams::setVar(std::string name, const float &value)
  */
 void ShadingParams::setVar(std::string name, const int &value)
 {
-	auto result = m_varList.find(name);
-	if(result != m_varList.end())
-	{
-		auto& var =  result->second;
-		var.setI(value);
-	}else
-	{
-		TechniqueVar var;
-		var.setI(value);
-		m_varList.insert(std::make_pair(name,var));
-	}
+    getVar(name)->setI(value);
 }
 
- void ShadingParams::setVar(std::string name, const vec2 & value)
- {
-	 auto result = m_varList.find(name);
-	 if (result != m_varList.end())
-	 {
-		 auto &var = result->second;
-		 var.setV2(value);
-	 }
-	 else
-	 {
-		 TechniqueVar var;
-		 var.setV2(value);
-		 m_varList.insert(std::make_pair(name, var));
-	 }
- }
+void ShadingParams::setVar(std::string name, const vec2 & value)
+{
+    getVar(name)->setV2(value);
+}
 
 /**
  * @brief Technique::setVar 设置Technique的变量
@@ -89,17 +48,7 @@ void ShadingParams::setVar(std::string name, const int &value)
  */
 void ShadingParams::setVar(std::string name, const vec3 &value)
 {
-	auto result = m_varList.find(name);
-	if(result != m_varList.end())
-	{
-		auto& var =  result->second;
-		var.setV3(value);
-	}else
-	{
-		TechniqueVar var;
-		var.setV3(value);
-		m_varList.insert(std::make_pair(name,var));
-	}
+    getVar(name)->setV3(value);
 }
 
 /**
@@ -110,17 +59,7 @@ void ShadingParams::setVar(std::string name, const vec3 &value)
  */
 void ShadingParams::setVar(std::string name, const vec4 & value)
 {
-	auto result = m_varList.find(name);
-	if(result != m_varList.end())
-	{
-		auto &var =  result->second;
-		var.setV4(value);
-	}else
-	{
-		TechniqueVar var;
-		var.setV4(value);
-		m_varList.insert(std::make_pair(name,var));
-	}
+    getVar(name)->setV4(value);
 }
 
 void ShadingParams::setVar(std::string name, const TechniqueVar &value)
@@ -141,46 +80,49 @@ void ShadingParams::setVar(std::string name, const TechniqueVar &value)
  */
 void ShadingParams::setTex(std::string name, Texture *texture, int id)
 {
-	auto result = m_varList.find(name);
-	if(result != m_varList.end())
-	{
-		auto& var =  result->second;
-		var.setT(texture, id);
-	}else
-	{
-		TechniqueVar var;
-		var.setT(texture, id);
-		m_varList.insert(std::make_pair(name,var));
-	}
+    getVar(name)->setT(texture, id);
 }
 
 
 Texture* ShadingParams::getTex(std::string name)
 {
-	auto result = m_varList.find(name);
-	if(result == m_varList.end())
-	{
-		return nullptr;
-	}
-	return result->second.data.rawData.texInfo.tex;
+    const auto* var = findVar(name);
+    return var && var->type == TechniqueVar::Type::Texture ? var->data.rawData.texInfo.tex : nullptr;
 }
 
-
-TechniqueVar * ShadingParams::getVar(std::string name)
+const TechniqueVar* ShadingParams::findVar(const std::string& name) const
 {
-	return &m_varList[name];
+    const auto local = m_varList.find(name);
+    if(local != m_varList.end())
+        return &local->second;
+    return m_parent ? m_parent->findVar(name) : nullptr;
 }
 
-std::unordered_map<std::string,TechniqueVar> & ShadingParams::getVarList()
+TechniqueVar* ShadingParams::getVar(std::string name)
 {
-	// TODO: 在此处插入 return 语句
-	return m_varList;
+    // A writable reference edits the local value, including when inherited.
+    auto [it, inserted] = m_varList.try_emplace(name);
+    if(inserted && m_parent)
+    {
+        if(const auto* inherited = m_parent->findVar(name))
+            it->second = *inherited;
+    }
+    return &it->second;
+}
+
+std::unordered_map<std::string, TechniqueVar> ShadingParams::getVarList() const
+{
+    if(!m_parent)
+        return m_varList;
+    auto values = m_parent->getVarList();
+    for(const auto& entry : m_varList)
+        values[entry.first] = entry.second;
+    return values;
 }
 
 bool ShadingParams::isVarExist(std::string name)
 {
-	auto result = m_varList.find(name);
-	return (result != m_varList.end());
+    return findVar(name) != nullptr;
 }
 
 }

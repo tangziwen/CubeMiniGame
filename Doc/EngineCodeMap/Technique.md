@@ -2,12 +2,13 @@
 
 ## Role
 
-Material templates, material instances, shader parameters, render-state identity, and material/mesh pools.
+Shared runtime materials, explicit material instances, shader parameters, render-state identity, and material/mesh pools.
 
 ## Important Objects
 
-- `Material`: template loaded from material JSON. Owns techniques, default `ShadingParams`, texture slots, render state, source path, and full description string.
-- `MaterialInstance`: per-object material facade. References a `Material`, owns or shares `ShadingParams`, supports instance overrides, clone/reload, and `ensureUniqueMaterial()`.
+- `Material` loads and caches .matdef files. A root supplies techniques and defaults. A derived definition specifies a base and overrides by name. Model slots use the same parser for inline definitions.
+- `MaterialBinding` exposes the resolved material and shading parameters to draw submission for both shared materials and instances.
+- `MaterialInstance` provides explicit parameter and texture overrides. `ShadingParams::findVar` resolves a local override or follows the parent. `ensureUniqueMaterial()` also isolates technique state when needed.
 - `MaterialTechnique`: shader paths, `ShaderProgram`, render state, instancing/blend/depth/cull/topology/fill mode, and mutation/material flags.
 - `ShadingParams`: uniform/texture name map used by materials and device descriptor updates.
 - `TechniqueVar`: typed uniform value container.

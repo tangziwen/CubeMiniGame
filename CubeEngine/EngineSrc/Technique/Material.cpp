@@ -5,6 +5,12 @@
 #include "Utility/file/Tfile.h"
 #include "Utility/log/Log.h"
 #include <cstring>
+#include <filesystem>
+#include <algorithm>
+#include <cctype>
+#include <mutex>
+#include <memory>
+#include <stdexcept>
 #include <unordered_map>
 
 namespace tzw
@@ -105,24 +111,20 @@ void applyRenderState(MaterialTechnique& technique, rapidjson::Value& doc)
 
 void loadAttribute(ShadingParams& params, rapidjson::Value& attribute)
 {
+    if(!attribute.IsObject() || !attribute.HasMember("name") || !attribute["name"].IsString() ||
+        !attribute.HasMember("type") || !attribute["type"].IsString())
+        throw std::runtime_error("Expected a named and typed material attribute");
     auto theName = attribute["name"].GetString();
-    bool hasDefaultVal = true;
-    rapidjson::GenericValue<rapidjson::UTF8<>> val;
-    if(attribute.HasMember("default"))
-    {
-        val = attribute["default"];
-        if(val.IsArray() && val.Size() <= 0)
-        {
-            hasDefaultVal = false;
-        }
-    }
-    else
-    {
-        hasDefaultVal = false;
-    }
+    const auto value = attribute.FindMember("value");
+    const auto defaultValue = attribute.FindMember("default");
+    const rapidjson::Value empty;
+    const auto& val = value != attribute.MemberEnd() ? value->value :
+        (defaultValue != attribute.MemberEnd() ? defaultValue->value : empty);
+    const bool hasDefaultVal = !val.IsNull() && (!val.IsArray() || !val.Empty());
 
     std::string typeStr = attribute["type"].GetString();
-    TechniqueVar var;
+    const auto* inherited = params.findVar(theName);
+    TechniqueVar var = inherited ? *inherited : TechniqueVar();
     if(typeStr == "int")
     {
         if(hasDefaultVal)
@@ -216,10 +218,10 @@ void loadAttribute(ShadingParams& params, rapidjson::Value& attribute)
 
 std::string resolvePathInFolder(const std::string& filePath, const std::string& envFolder)
 {
-    auto filePathInFolder = Tfile::shared()->toAbsFilePath(filePath, envFolder);
-    if(Tfile::shared()->isExist(filePathInFolder))
+    const auto local = (std::filesystem::path(envFolder) / filePath).lexically_normal().generic_string();
+    if(envFolder.empty() || filePath.compare(0, 2, "./") == 0 || filePath.compare(0, 3, "../") == 0 || Tfile::shared()->isExist(local))
     {
-        return filePathInFolder;
+        return local;
     }
     return filePath;
 }
@@ -243,19 +245,19 @@ void loadDefaultTextureMapParam(ShadingParams& params, rapidjson::Value& tex, st
     {
         if(name == "DiffuseMap")
         {
-            params.setTex(name, TextureMgr::shared()->getByPath("Texture/BuiltInTexture/defaultMetallic.png", true));
+            params.setTex(name, TextureMgr::shared()->getByPath("Texture/BuiltInTexture/defaultMetallic.DDS", true));
         }
         else if(name == "MetallicMap")
         {
-            params.setTex(name, TextureMgr::shared()->getByPath("Texture/BuiltInTexture/defaultMetallic.png", true));
+            params.setTex(name, TextureMgr::shared()->getByPath("Texture/BuiltInTexture/defaultMetallic.DDS", true));
         }
         else if(name == "RoughnessMap")
         {
-            params.setTex(name, TextureMgr::shared()->getByPath("Texture/BuiltInTexture/defaultRoughnessMap.png", true));
+            params.setTex(name, TextureMgr::shared()->getByPath("Texture/BuiltInTexture/defaultRoughnessMap.DDS", true));
         }
         else if(name == "NormalMap")
         {
-            params.setTex(name, TextureMgr::shared()->getByPath("Texture/BuiltInTexture/defaultNormalMap.png", true));
+            params.setTex(name, TextureMgr::shared()->getByPath("Texture/BuiltInTexture/defaultNormalMap.DDS", true));
         }
         else
         {
@@ -270,11 +272,6 @@ void loadDefaultTextureMap(ShadingParams& params, std::unordered_map<std::string
     loadDefaultTextureMapParam(params, tex, envFolder);
 }
 
-std::unordered_map<std::string, Material*>& getMaterialCache()
-{
-    static std::unordered_map<std::string, Material*> cache;
-    return cache;
-}
 
 }
 
@@ -303,8 +300,7 @@ void Material::loadFromFile(std::string filePath)
     doc.Parse<rapidjson::kParseDefaultFlags>(data.getString().c_str());
     if(doc.HasParseError())
     {
-        tlog("[error] get json data err! %s %d offset %d", filePath.c_str(), doc.GetParseError(), doc.GetErrorOffset());
-        abort();
+        throw std::runtime_error("Invalid material JSON in " + filePath + " at offset " + std::to_string(doc.GetErrorOffset()));
     }
 
     m_sourcePath = filePath;
@@ -313,6 +309,18 @@ void Material::loadFromFile(std::string filePath)
 
 void Material::loadFromJson(rapidjson::Value& doc, std::string envFolder)
 {
+    if(!doc.IsObject())
+        throw std::runtime_error("Invalid material definition in " + m_sourcePath);
+    if(doc.HasMember("base"))
+    {
+        if(!doc["base"].IsString() || !doc["base"].GetStringLength())
+            throw std::runtime_error("Expected a base material path in " + m_sourcePath);
+        const auto path = m_sourcePath;
+        *this = *getFromFile(doc["base"].GetString(), envFolder);
+        m_sourcePath = path;
+        applyDefinitionOverrides(doc, envFolder);
+        return;
+    }
     m_shadingParams = ShadingParams();
     m_texSlotMap.clear();
     m_techniques.clear();
@@ -324,19 +332,9 @@ void Material::loadFromJson(rapidjson::Value& doc, std::string envFolder)
         m_name = doc["name"].GetString();
     }
 
-    if(doc.HasMember("RenderStage"))
-    {
-        m_drawPassType = parseDrawPassType(doc["RenderStage"].GetString(), m_drawPassType);
-    }
     if(doc.HasMember("DrawPassType"))
     {
         m_drawPassType = parseDrawPassType(doc["DrawPassType"].GetString(), m_drawPassType);
-    }
-
-    if(doc.HasMember("shaders"))
-    {
-        tlog("[error] legacy top-level shaders are not supported anymore. file=%s material=%s missing techniques.default", m_sourcePath.c_str(), m_name.c_str());
-        abort();
     }
 
     if(!doc.HasMember("techniques") || !doc["techniques"].IsObject() || !doc["techniques"].HasMember("default"))
@@ -389,24 +387,101 @@ void Material::loadFromJson(rapidjson::Value& doc, std::string envFolder)
     updateFullDescriptionStr();
 }
 
-Material * Material::getFromLib(std::string name)
+void Material::applyDefinitionOverrides(rapidjson::Value& doc, const std::string& folder)
 {
-    return getFromFile(std::string("MatLibs/") + name + ".mat");
+    if(doc.HasMember("name"))
+        m_name = doc["name"].GetString();
+    if(doc.HasMember("DrawPassType"))
+        m_drawPassType = parseDrawPassType(doc["DrawPassType"].GetString(), m_drawPassType);
+    for(auto& entry : m_techniques)
+        applyRenderState(entry.second, doc);
+    if(doc.HasMember("techniques"))
+    {
+        auto& techniques = doc["techniques"];
+        if(!techniques.IsObject())
+            throw std::runtime_error("Expected named material techniques in " + m_sourcePath);
+        for(auto it = techniques.MemberBegin(); it != techniques.MemberEnd(); ++it)
+        {
+            if(!it->value.IsObject())
+                throw std::runtime_error("Expected a material technique object in " + m_sourcePath);
+            auto& technique = getTechnique(materialTechniqueTypeFromString(it->name.GetString()));
+            if(it->value.HasMember("shaders"))
+            {
+                const auto inherited = technique;
+                loadTechnique(technique, it->value, folder, inherited);
+            }
+            else
+                applyRenderState(technique, it->value);
+        }
+    }
+    if(doc.HasMember("attributes"))
+    {
+        if(!doc["attributes"].IsArray())
+            throw std::runtime_error("Expected material attributes array in " + m_sourcePath);
+        for(auto& attribute : doc["attributes"].GetArray())
+            loadAttribute(m_shadingParams, attribute);
+    }
+    if(doc.HasMember("maps"))
+    {
+        auto& maps = doc["maps"];
+        if(!maps.IsObject())
+            throw std::runtime_error("Expected named texture maps in " + m_sourcePath);
+        for(auto it = maps.MemberBegin(); it != maps.MemberEnd(); ++it)
+        {
+            if(!it->value.IsString() || !it->value.GetStringLength())
+                throw std::runtime_error("Invalid texture path in " + m_sourcePath);
+            auto texturePath = resolvePathInFolder(it->value.GetString(), folder);
+            setDefaultTex(it->name.GetString(), TextureMgr::shared()->getByPath(texturePath, true));
+        }
+    }
+    reload();
 }
 
-Material * Material::getFromFile(std::string filePath)
+std::string Material::assetKey(const std::string& path)
 {
-    auto& cache = getMaterialCache();
-    auto iter = cache.find(filePath);
-    if(iter != cache.end())
-    {
-        return iter->second;
-    }
+    auto key = std::filesystem::path(path).lexically_normal().generic_string();
+#ifdef _WIN32
+    std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+#endif
+    return key;
+}
 
-    auto material = new Material();
-    material->loadFromFile(filePath);
-    cache[filePath] = material;
-    return material;
+Material * Material::getFromLib(std::string name)
+{
+    return getFromFile("MatLibs/" + name + ".matdef");
+}
+
+Material * Material::getFromFile(std::string filePath, const std::string& folder)
+{
+    static std::recursive_mutex mutex;
+    static std::unordered_map<std::string, std::unique_ptr<Material>> cache;
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    filePath = resolvePathInFolder(filePath, folder);
+    if(std::filesystem::path(filePath).extension() != ".matdef")
+        throw std::runtime_error("Expected a .matdef file: " + filePath);
+    const auto key = assetKey(filePath);
+    auto [it, inserted] = cache.try_emplace(key);
+    if(!inserted)
+    {
+        if(!it->second)
+            throw std::runtime_error("Circular material definition: " + filePath);
+        return it->second.get();
+    }
+    try
+    {
+        if(!Tfile::shared()->isExist(filePath))
+            throw std::runtime_error("Material definition not found: " + filePath);
+        auto material = std::make_unique<Material>();
+        material->loadFromFile(filePath);
+        auto& loaded = cache.at(key);
+        loaded = std::move(material);
+        return loaded.get();
+    }
+    catch(...)
+    {
+        cache.erase(key);
+        throw;
+    }
 }
 
 ShaderProgram * Material::getProgram() const

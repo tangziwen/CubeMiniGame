@@ -71,7 +71,7 @@ void SwitchPart::onToggle()
 	{
 		tex = TextureMgr::shared()->getByPath("Blocks/Switch/SwitchOff_diffuse.png");
 	}
-	static_cast<Model *>(m_node)->getMat(0)->setTex("DiffuseMap", tex);
+	static_cast<Model *>(m_node)->getOrCreateMaterialInstance(0)->setTex("DiffuseMap", tex);
 	
 }
 

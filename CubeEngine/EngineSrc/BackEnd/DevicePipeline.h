@@ -9,7 +9,7 @@
 #include "Rendering/VertexLayout.h"
 namespace tzw
 {
-class MaterialInstance;
+class MaterialBinding;
 class ShadingParams;
 class DeviceRenderPass;
 class DeviceDescriptor;
@@ -28,7 +28,7 @@ public:
 	}
 	
 	virtual void initCompute(DeviceShaderCollection * computeShader) = 0;
-	virtual void init(vec2 viewPortSize, MaterialInstance * mat, DeviceRenderPass* targetRenderPass
+	virtual void init(vec2 viewPortSize, MaterialBinding * mat, DeviceRenderPass* targetRenderPass
 	                  ,VertexLayout vertexInput, bool isSupportInstancing, VertexLayout instanceVertexInput, int colorAttachmentCount = 1,
 	                  MaterialTechniqueType techniqueType = MaterialTechniqueType::Default) = 0;
 	virtual void resetItemWiseDescritporSet() = 0;
@@ -37,7 +37,7 @@ public:
 	{
 		m_dynamicState = state;
 	}
-	MaterialInstance * getMat()
+	MaterialBinding * getMat()
 	{
 		return m_mat;
 	}
@@ -48,7 +48,7 @@ public:
 	void setShadingParams(ShadingParams * params){ m_shadingParams = params;}
 protected:
 	uint32_t m_dynamicState = 0;
-	MaterialInstance * m_mat = nullptr;
+	MaterialBinding * m_mat = nullptr;
 	ShadingParams * m_shadingParams = nullptr;
 
 };

@@ -7,80 +7,16 @@
 
 #include "../Interface/Drawable3D.h"
 #include "EngineSrc/3D/Effect/EffectMgr.h"
-#include <rapidjson/rapidjson.h>
-#include <rapidjson/document.h>
 #include "Utility/log/Log.h"
 #include "EngineSrc/Shader/ShaderMgr.h"
 #include "2D/IMGUISystem.h"
 #include "Texture/TextureMgr.h"
-#include "Utility/file/Tfile.h"
 #include "Engine/Engine.h"
 #include "Scene/SceneMgr.h"
 #include <sstream> 
 
 namespace tzw {
-namespace
-{
-
-std::string resolvePathInFolder(const std::string& filePath, const std::string& envFolder)
-{
-	auto filePathInFolder = Tfile::shared()->toAbsFilePath(filePath, envFolder);
-	if(Tfile::shared()->isExist(filePathInFolder))
-	{
-		return filePathInFolder;
-	}
-	return filePath;
-}
-
-void applyAttributeOverride(MaterialInstance * material, rapidjson::Value& attribute)
-{
-	if(!attribute.HasMember("name") || !attribute.HasMember("type"))
-	{
-		return;
-	}
-
-	std::string name = attribute["name"].GetString();
-	std::string typeStr = attribute["type"].GetString();
-	rapidjson::Value * val = nullptr;
-	if(attribute.HasMember("value"))
-	{
-		val = &attribute["value"];
-	}
-	else if(attribute.HasMember("default"))
-	{
-		val = &attribute["default"];
-	}
-
-	if(!val)
-	{
-		return;
-	}
-
-	if(typeStr == "int")
-	{
-		material->setVar(name, val->GetInt());
-	}
-	else if(typeStr == "float")
-	{
-		material->setVar(name, static_cast<float>(val->GetDouble()));
-	}
-	else if(typeStr == "vec2")
-	{
-		material->setVar(name, vec2((*val)[0].GetDouble(), (*val)[1].GetDouble()));
-	}
-	else if(typeStr == "vec3")
-	{
-		material->setVar(name, vec3((*val)[0].GetDouble(), (*val)[1].GetDouble(), (*val)[2].GetDouble()));
-	}
-	else if(typeStr == "vec4")
-	{
-		material->setVar(name, vec4((*val)[0].GetDouble(), (*val)[1].GetDouble(), (*val)[2].GetDouble(), (*val)[3].GetDouble()));
-	}
-}
-
-}
-
-MaterialInstance::MaterialInstance(): m_material(nullptr),m_isMaterialUnique(false),m_shadingParams(nullptr)
+MaterialInstance::MaterialInstance(): m_material(nullptr)
 {
 }
 
@@ -96,40 +32,6 @@ void MaterialInstance::loadFromMaterial(Material * material)
 	applyMaterial(material);
 }
 
-void MaterialInstance::loadFromFile(std::string filePath)
-{
-	rapidjson::Document doc;
-	auto data = Tfile::shared()->getData(filePath, true);
-	doc.Parse<rapidjson::kParseDefaultFlags>(data.getString().c_str());
-	if (doc.HasParseError())
-	{
-		tlog("[error] get json data err! %s %d offset %d", filePath.c_str(), doc.GetParseError(), doc.GetErrorOffset());
-		abort();
-	}
-	std::string envFolder = Tfile::shared()->getFolder(filePath);
-	if(doc.HasMember("MaterialInstance"))
-	{
-		loadFromInstanceJson(doc, envFolder);
-	}
-	else
-	{
-		applyMaterial(Material::getFromFile(filePath));
-	}
-}
-
-void MaterialInstance::loadFromJson(rapidjson::Value& doc, std::string envFolder)
-{
-	if(doc.HasMember("MaterialInstance"))
-	{
-		loadFromInstanceJson(doc, envFolder);
-		return;
-	}
-
-	auto material = new Material();
-	material->loadFromJson(doc, envFolder);
-	applyMaterial(material);
-}
-
 void MaterialInstance::applyMaterial(Material * material)
 {
 	if(!material)
@@ -139,65 +41,11 @@ void MaterialInstance::applyMaterial(Material * material)
 	}
 
 	m_material = material;
-	m_isMaterialUnique = false;
+	if(material != m_uniqueMaterial.get())
+        m_uniqueMaterial.reset();
 	m_name = material->m_name;
 
-	if(!m_shadingParams)
-	{
-		m_shadingParams = new ShadingParams();
-	}
-	m_shadingParams->copyFrom(material->m_shadingParams);
-}
-
-void MaterialInstance::loadFromInstanceJson(rapidjson::Value& doc, std::string envFolder)
-{
-	std::string materialPath = resolvePathInFolder(doc["MaterialInstance"].GetString(), envFolder);
-	applyMaterial(Material::getFromFile(materialPath));
-	if(doc.HasMember("overrides"))
-	{
-		applyInstanceOverrides(doc["overrides"], envFolder);
-	}
-}
-
-void MaterialInstance::applyInstanceOverrides(rapidjson::Value& overrides, std::string envFolder)
-{
-	if(overrides.HasMember("attributes"))
-	{
-		auto& attributes = overrides["attributes"];
-		for(unsigned int i = 0; i < attributes.Size(); i++)
-		{
-			applyAttributeOverride(this, attributes[i]);
-		}
-	}
-
-	if(overrides.HasMember("maps"))
-	{
-		auto& texMap = overrides["maps"];
-		for(unsigned int i = 0; i < texMap.Size(); i++)
-		{
-			auto& tex = texMap[i];
-			std::string name = tex[0].GetString();
-			std::string texturePath;
-			if(tex[1].IsString())
-			{
-				texturePath = tex[1].GetString();
-			}
-			else if(tex[1].IsInt())
-			{
-				ensureUniqueMaterial()->m_texSlotMap[name] = tex[1].GetInt();
-				if(tex.Size() > 2 && tex[2].IsString())
-				{
-					texturePath = tex[2].GetString();
-				}
-			}
-			if(!texturePath.empty())
-			{
-				texturePath = resolvePathInFolder(texturePath, envFolder);
-				setTex(name, TextureMgr::shared()->getByPath(texturePath, true));
-			}
-		}
-	}
-
+	m_shadingParams.inherit(material->m_shadingParams);
 }
 
 MaterialInstance *MaterialInstance::createFromMaterial(std::string name)
@@ -214,20 +62,6 @@ MaterialInstance *MaterialInstance::createFromMaterial(Material * material)
 	return mat;
 }
 
-MaterialInstance * MaterialInstance::createFromFile(std::string matPath)
-{
-	auto mat = new MaterialInstance();
-	mat->loadFromFile(matPath);
-	return mat;
-}
-
-MaterialInstance* MaterialInstance::createFromJson(rapidjson::Value& obj, std::string envFolder)
-{
-	auto mat = new MaterialInstance();
-	mat->loadFromJson(obj, envFolder);
-	return mat;
-}
-
 /**
  * @brief Technique::setVar 设置Technique的变量
  * @param name 变量的类型
@@ -236,7 +70,7 @@ MaterialInstance* MaterialInstance::createFromJson(rapidjson::Value& obj, std::s
  */
 void MaterialInstance::setVar(std::string name, const Matrix44 & value)
 {
-	m_shadingParams->setVar(name, value);
+	m_shadingParams.setVar(name, value);
 }
 
 /**
@@ -247,7 +81,7 @@ void MaterialInstance::setVar(std::string name, const Matrix44 & value)
  */
 void MaterialInstance::setVar(std::string name, const float &value)
 {
-	m_shadingParams->setVar(name, value);
+	m_shadingParams.setVar(name, value);
 }
 
 /**
@@ -258,12 +92,12 @@ void MaterialInstance::setVar(std::string name, const float &value)
  */
 void MaterialInstance::setVar(std::string name, const int &value)
 {
-	m_shadingParams->setVar(name, value);
+	m_shadingParams.setVar(name, value);
 }
 
  void MaterialInstance::setVar(std::string name, const vec2 & value)
  {
-	 m_shadingParams->setVar(name, value);
+	 m_shadingParams.setVar(name, value);
  }
 
 /**
@@ -274,7 +108,7 @@ void MaterialInstance::setVar(std::string name, const int &value)
  */
 void MaterialInstance::setVar(std::string name, const vec3 &value)
 {
-	m_shadingParams->setVar(name, value);
+	m_shadingParams.setVar(name, value);
 }
 
 /**
@@ -285,12 +119,12 @@ void MaterialInstance::setVar(std::string name, const vec3 &value)
  */
 void MaterialInstance::setVar(std::string name, const vec4 & value)
 {
-	m_shadingParams->setVar(name, value);
+	m_shadingParams.setVar(name, value);
 }
 
 void MaterialInstance::setVar(std::string name, const TechniqueVar &value)
 {
-	m_shadingParams->setVar(name, value);
+	m_shadingParams.setVar(name, value);
 }
 
 /**
@@ -304,13 +138,13 @@ void MaterialInstance::setVar(std::string name, const TechniqueVar &value)
  */
 void MaterialInstance::setTex(std::string name, Texture *texture, int id)
 {
-	m_shadingParams->setTex(name, texture, id);
+	m_shadingParams.setTex(name, texture, id);
 
 }
 
 Texture* MaterialInstance::getTex(std::string name)
 {
-	return m_shadingParams->getTex(name);
+	return m_shadingParams.getTex(name);
 }
 
 /**
@@ -408,13 +242,10 @@ ShaderProgram *MaterialInstance::getProgram() const
 MaterialInstance *MaterialInstance::clone()
 {
 	auto mat = new MaterialInstance();
-	mat->m_material = m_material;
-	mat->m_isMaterialUnique = false;
-	mat->m_shadingParams = new ShadingParams();
-	if(m_shadingParams)
-	{
-		mat->m_shadingParams->copyFrom(*m_shadingParams);
-	}
+    if(m_uniqueMaterial)
+        mat->m_uniqueMaterial.reset(m_uniqueMaterial->clone());
+    mat->m_material = mat->m_uniqueMaterial ? mat->m_uniqueMaterial.get() : m_material;
+    mat->m_shadingParams = m_shadingParams;
 	mat->m_name = m_name;
 	return mat;
 }
@@ -434,53 +265,51 @@ RenderFlag::CullMode MaterialInstance::getCullMode()
 	return m_material->getCullMode();
 }
 
-TechniqueVar * MaterialInstance::get(std::string name)
+const TechniqueVar* MaterialInstance::get(const std::string& name) const
 {
-	return m_shadingParams->getVar(name);
+    return m_shadingParams.findVar(name);
 }
 
 void MaterialInstance::inspect()
 {
-	for(auto &iter:m_shadingParams->getVarList())
-	{
-		auto& var = iter.second;
-		switch (var.type)
-		{
-
-		case TechniqueVar::Type::Float:
-		{
-	
-			bindFloat(iter.first, &var.data.rawData.f,var.data.f_min, var.data.f_max, "%.2f");
-	
-		}
-			break;
-
-
-		default:
-			break;
-		}
-	}
+    for(const auto& entry : m_shadingParams.getVarList())
+    {
+        const auto& var = entry.second;
+        if(var.type == TechniqueVar::Type::Float)
+        {
+            float value = var.data.rawData.f;
+            bindFloat(entry.first, &value, var.data.f_min, var.data.f_max, "%.2f");
+            if(value != var.data.rawData.f)
+                setVar(entry.first, value);
+        }
+    }
 }
 
 void MaterialInstance::inspectIMGUI(std::string name, float min, float max, const char * fmt /*= "%.2f"*/)
 {
-	float uvSize = get(name)->data.rawData.f;
-	ImGui::SliderFloat(name.c_str(), &uvSize, min, max, fmt);
-	setVar(name, uvSize);
+	const auto* value = m_shadingParams.findVar(name);
+    if(!value || value->type != TechniqueVar::Type::Float)
+        return;
+    float number = value->data.rawData.f;
+    if(ImGui::SliderFloat(name.c_str(), &number, min, max, fmt))
+        setVar(name, number);
 }
 
 void MaterialInstance::inspectIMGUI_Color(std::string name)
 {
-	auto src = get(name)->data.rawData.v3;
-	static ImVec4 color = ImVec4(src.x, src.y, src.z, 1.0);
+	const auto* value = m_shadingParams.findVar(name);
+    if(!value || value->type != TechniqueVar::Type::Vec3)
+        return;
+    auto src = value->data.rawData.v3;
+    ImVec4 color = ImVec4(src.x, src.y, src.z, 1.0);
 	static bool alpha_preview = false;
 	static bool alpha_half_preview = false;
 	static bool drag_and_drop = true;
 	static bool options_menu = true;
 	static bool hdr = false;
 	int misc_flags = (hdr ? ImGuiColorEditFlags_HDR : 0) | (drag_and_drop ? 0 : 1<<9) | (alpha_half_preview ? ImGuiColorEditFlags_AlphaPreviewHalf : (alpha_preview ? ImGuiColorEditFlags_AlphaPreview : 0)) | (options_menu ? 0 : ImGuiColorEditFlags_NoOptions);
-	ImGui::ColorEdit3(name.c_str(), (float*)&color, misc_flags);
-	setVar(name, vec3(color.x, color.y, color.z));
+	if(ImGui::ColorEdit3(name.c_str(), (float*)&color, misc_flags))
+        setVar(name, vec3(color.x, color.y, color.z));
 }
 
 void MaterialInstance::handleSemanticValuePassing(TechniqueVar * val, const std::string name, ShaderProgram * program)
@@ -556,9 +385,9 @@ const std::string& MaterialInstance::getFullDescriptionStr()
 	return m_material->getFullDescriptionStr();
 }
 
-std::unordered_map<std::string, TechniqueVar>& MaterialInstance::getVarList()
+std::unordered_map<std::string, TechniqueVar> MaterialInstance::getVarList() const
 {
-	return m_shadingParams->getVarList();
+	return m_shadingParams.getVarList();
 }
 
 PrimitiveTopology MaterialInstance::getPrimitiveTopology()
@@ -598,12 +427,12 @@ bool MaterialInstance::isEnableInstanced()
  */
 bool MaterialInstance::isExist(std::string name)
 {
-	return m_shadingParams->isVarExist(name);
+	return m_shadingParams.isVarExist(name);
 }
 
 ShadingParams * MaterialInstance::getShadingParams()
 {
-	return m_shadingParams;
+	return &m_shadingParams;
 }
 
 Material * MaterialInstance::getMaterial()
@@ -618,10 +447,10 @@ const Material * MaterialInstance::getMaterial() const
 
 Material * MaterialInstance::ensureUniqueMaterial()
 {
-	if(!m_isMaterialUnique)
+	if(!m_uniqueMaterial)
 	{
-		m_material = m_material->clone();
-		m_isMaterialUnique = true;
+		m_uniqueMaterial.reset(m_material->clone());
+		m_material = m_uniqueMaterial.get();
 	}
 	return m_material;
 }

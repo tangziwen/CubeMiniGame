@@ -1,6 +1,7 @@
 #ifndef TZW_TECHNIQUE_H
 #define TZW_TECHNIQUE_H
 #include <vector>
+#include <memory>
 #include <string>
 #include <map>
 #include "../Shader/ShaderProgram.h"
@@ -8,7 +9,6 @@
 #include "../Math/Matrix44.h"
 #include "EngineSrc/3D/Effect/Effect.h"
 #include "2D/InspectableUI.h"
-#include "rapidjson/document.h"
 #include "Rendering/RenderFlag.h"
 #include "MaterialState.h"
 #include "Material.h"
@@ -19,18 +19,14 @@ class Node;
 class Drawable;
 
 
-class MaterialInstance : public InspectableUI
+class MaterialInstance : public InspectableUI, public MaterialBinding, public std::enable_shared_from_this<MaterialInstance>
 {
 public:
     MaterialInstance ();
 	void loadFromMaterial(std::string name);
 	void loadFromMaterial(Material * material);
-	void loadFromFile(std::string filePath);
-	void loadFromJson(rapidjson::Value & obj, std::string envFolder);
     static MaterialInstance * createFromMaterial(std::string name);
     static MaterialInstance * createFromMaterial(Material * material);
-	static MaterialInstance * createFromFile(std::string matPath);
-	static MaterialInstance * createFromJson(rapidjson::Value & obj, std::string envFolder);
     void setVar(std::string name, const Matrix44 &value);
     void setVar(std::string name,const float& value);
     void setVar(std::string name,const int& value);
@@ -49,7 +45,7 @@ public:
 
 	bool getIsCullFace();
 	RenderFlag::CullMode getCullMode();
-	TechniqueVar * get(std::string);
+	const TechniqueVar* get(const std::string& name) const;
 
 	void inspect() override;
 	void inspectIMGUI(std::string name, float min, float max, const char * fmt = "%.2f");
@@ -64,20 +60,18 @@ public:
 	uint32_t getMutationFlag();
 	uint32_t getMaterialFlag();
 	const std::string& getFullDescriptionStr();
-	std::unordered_map<std::string,TechniqueVar> & getVarList();
+	std::unordered_map<std::string,TechniqueVar> getVarList() const;
 	PrimitiveTopology getPrimitiveTopology();
 	RasterFillMode getRasterFillMode();
-	ShadingParams * getShadingParams();
-	Material * getMaterial();
+	ShadingParams * getShadingParams() override;
+	Material * getMaterial() override;
 	const Material * getMaterial() const;
 	Material * ensureUniqueMaterial();
 private:
 	void applyMaterial(Material * material);
-	void applyInstanceOverrides(rapidjson::Value& overrides, std::string envFolder);
-	void loadFromInstanceJson(rapidjson::Value& doc, std::string envFolder);
 	Material * m_material;
-	bool m_isMaterialUnique;
-	ShadingParams * m_shadingParams;
+	std::unique_ptr<Material> m_uniqueMaterial;
+	ShadingParams m_shadingParams;
 	// bool m_isEnableAlphaTest;
 	std::string m_name;
 public:

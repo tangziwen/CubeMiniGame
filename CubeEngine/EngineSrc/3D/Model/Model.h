@@ -12,11 +12,14 @@ public:
     Model();
     void initWithFile(std::string modelFilePath, bool useCache = false);
     static Model * create(std::string modelFilePath, bool useCache = false);
+    void setUpCommand(RenderCommand& command) override;
 	void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg) override;
 	Mesh * getMesh(int id) override;
 	Mesh * getMesh() override;
-	MaterialInstance * getMat(int index);
-	MaterialInstance * getMaterial() const override;
+	MaterialBinding* getMat(int index) const;
+    void setSlotMaterial(int index, MaterialBinding* material);
+    MaterialInstance* getOrCreateMaterialInstance(int index);
+	MaterialBinding * getMaterial() const override;
 	void setMaterial(MaterialInstance * mat) override;
 	void setColor(vec4 color) override;
 	std::vector<Mesh * > getMeshList();
@@ -24,13 +27,17 @@ public:
 	int addExtraMeshList(std::vector<Mesh * >newMeshList);
 	int getMeshCount() override;
 	int getMatCount();
-	void setMeshToMatMap(Mesh * mesh, MaterialInstance * mat);
 private:
     std::vector<Mesh *> m_meshList;
-    std::vector<MaterialInstance * >m_effectList;
+    std::vector<MaterialBinding*> m_materialSlots;
+    struct SlotInstance
+    {
+        std::shared_ptr<MaterialInstance> instance;
+        bool local;
+    };
+    std::unordered_map<int, SlotInstance> m_slotInstances;
 	std::vector<std::vector<Mesh *>> m_extraMeshList;
 	int m_currPose;
-	std::map<Mesh *, MaterialInstance *> m_meshToMat;
 	std::string filePath;
 public:
 	int getCurrPose() const;

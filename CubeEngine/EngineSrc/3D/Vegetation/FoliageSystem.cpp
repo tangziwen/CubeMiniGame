@@ -8,9 +8,9 @@
 namespace tzw {
 namespace
 {
-DrawPassTypeMask resolveMaterialDrawPassForRequest(MaterialInstance* material, DrawPassTypeMask requestedDrawPassMask)
+DrawPassTypeMask resolveMaterialDrawPassForRequest(MaterialBinding* material, DrawPassTypeMask requestedDrawPassMask)
 {
-	DrawPassTypeMask drawPass = material ? material->getDrawPassType()
+	DrawPassTypeMask drawPass = material ? material->getMaterial()->getDrawPassType()
 		: DrawPassType::GBuffer;
 	if(drawPass == DrawPassType::Unset)
 	{
@@ -125,7 +125,7 @@ VegetationBatch::VegetationBatch(const VegetationBatInfo * info)
 			m_model = treeModel;
 			for(auto i = 0; i < treeModel->getMatCount(); i ++)
 			{
-				auto mat = treeModel->getMat(i);
+				auto mat = treeModel->getOrCreateMaterialInstance(i);
 				mat->ensureUniqueMaterial()->setIsEnableInstanced(true);
 				mat->reload();
 			}

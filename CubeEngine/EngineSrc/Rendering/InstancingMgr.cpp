@@ -55,7 +55,7 @@ namespace tzw
 		{
 			auto mesh_to_instance = mat_to_mesh->second.find(data.material);
 			
-			if(mesh_to_instance != mat_to_mesh->second.end())// already have this MaterialInstance
+			if(mesh_to_instance != mat_to_mesh->second.end())// already have this MaterialBinding
 			{
 				auto instancedMesh = mesh_to_instance->second.find(data.m_mesh);
 				if(instancedMesh != mesh_to_instance->second.end()) //have this material and mesh
@@ -180,7 +180,7 @@ namespace tzw
 	void InstancingMgr::generateSingleCommand(DrawPassTypeMask requestedDrawPassMask, std::vector<InstanceRendereData> dataList, std::vector<RenderCommand> & cmdList)
 	{
 		std::unordered_map<Mesh *,InstancedMesh * > tmpMeshList;
-		std::unordered_map<Mesh *,MaterialInstance * > tmpMatList;
+		std::unordered_map<Mesh *,MaterialBinding * > tmpMatList;
 		for(auto data : dataList)
 		{
 			if(tmpMeshList.find(data.m_mesh) == tmpMeshList.end())

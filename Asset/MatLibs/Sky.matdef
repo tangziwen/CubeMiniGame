@@ -47,32 +47,32 @@
             [
                 "tint",
                 1,
-                "Texture/Sky/tint.tga"
+                "Texture/Sky/tint.DDS"
             ],
             [
                 "tint2",
                 2,
-                "Texture/Sky/tint2.tga"
+                "Texture/Sky/tint2.DDS"
             ],
             [
                 "sun",
                 3,
-                "Texture/Sky/sun.tga"
+                "Texture/Sky/sun.DDS"
             ],
             [
                 "moon",
                 4,
-                "Texture/Sky/moon.tga"
+                "Texture/Sky/moon.DDS"
             ],
             [
                 "clouds1",
                 5,
-                "Texture/Sky/clouds1.tga"
+                "Texture/Sky/clouds1.DDS"
             ],
             [
                 "clouds2",
                 6,
-                "Texture/Sky/clouds2.tga"
+                "Texture/Sky/clouds2.DDS"
             ]
         ]
     }

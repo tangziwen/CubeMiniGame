@@ -1,4 +1,5 @@
 #include "Thumbnail.h"
+#include "3D/Model/Model.h"
 #include "Rendering/FrameBuffer.h"
 #include "BackEnd/RenderBackEnd.h"
 #include "BackEnd/vk/DeviceTextureVK.h"
@@ -101,8 +102,10 @@ namespace tzw {
 		{
 			for (int i = 0; i < m_node->getMeshCount(); i++)
 			{
-				RenderCommand command(m_node->getMesh(i), m_node->getMaterial(), this,
-					m_node->getDrawPassMask(m_node->getMaterial()));
+				auto* mesh = m_node->getMesh(i);
+                auto* model = dynamic_cast<Model*>(m_node);
+                auto* slot = model ? model->getMat(mesh->getMatIndex()) : m_node->getMaterial();
+                RenderCommand command(mesh, slot, this, m_node->getDrawPassMask(slot));
 
     			m_node->setUpCommand(command);
 				m_node->setUpTransFormation(command.m_transInfo);
@@ -124,12 +127,12 @@ namespace tzw {
 				mat->loadFromMaterial("ThumbNail");
 				auto material = mat->ensureUniqueMaterial();
 				material->setCullMode(RenderFlag::CullMode::Front);
-				auto varList = command.getMat()->getVarList();
+				auto varList = command.getMat()->getShadingParams()->getVarList();
 				mat->setVar("DiffuseMap", varList["DiffuseMap"]);
 				mat->setVar("MetallicMap", varList["MetallicMap"]);
 				mat->setVar("RoughnessMap", varList["RoughnessMap"]);
 				mat->setVar("NormalMap", varList["NormalMap"]);
-				material->setIsEnableInstanced(command.getMat()->isEnableInstanced());
+				material->setIsEnableInstanced(command.getMat()->getMaterial()->isEnableInstanced());
 				mat->reload();
 				command.setMat(mat);
 				command.m_transInfo.m_projectMatrix = p;

@@ -34,9 +34,12 @@ namespace tzw
 		}
 	}
 
-    void DeviceMaterialVK::init(MaterialInstance* material, MaterialTechniqueType techniqueType)
+    void DeviceMaterialVK::init(MaterialBinding* material, MaterialTechniqueType techniqueType)
     {
 		m_mat = material;
+        // Stage descriptor caches can outlive a model which owned this instance.
+        if(auto* instance = dynamic_cast<MaterialInstance*>(material))
+            m_instanceOwner = instance->weak_from_this().lock();
         m_shadingParams = material->getShadingParams();
         auto& technique = material->getMaterial()->getTechnique(techniqueType);
         DeviceShaderCollectionVK * shader = static_cast<DeviceShaderCollectionVK *>(technique.m_program->getDeviceShader());
@@ -76,8 +79,6 @@ namespace tzw
         if(!shader->findLocationInfo("t_shaderUnifom")) return;
         auto materialUniformBufferInfo = shader->getLocationInfo("t_shaderUnifom");
         //update material parameter
-        std::unordered_map<std::string, TechniqueVar> emptyVarList;
-        auto& varList = m_shadingParams ? m_shadingParams->getVarList() : emptyVarList;
         std::vector<VkWriteDescriptorSet> descriptorWrites{};
         void* data;
         //copy new data
@@ -86,11 +87,10 @@ namespace tzw
         for(int idx = 0; idx < materialUniformBufferInfo.m_member.size(); idx++)
         {
             auto & blockMember = materialUniformBufferInfo.m_member[idx];
-            auto iter = varList.find(blockMember.name);
-            if(iter !=varList.end())
+            const auto* var = m_shadingParams ? m_shadingParams->findVar(blockMember.name) : nullptr;
+            if(var)
             {
                 void * offsetDst = (char *)data + blockMember.offset;
-                TechniqueVar* var = &iter->second;
                 switch(var->type)
                 {
                     case TechniqueVar::Type::Vec4:
@@ -224,8 +224,6 @@ namespace tzw
             return;
         }
         auto & matDescSet = matDescIter->second;
-        std::unordered_map<std::string, TechniqueVar> emptyVarList;
-        auto& varList = m_shadingParams ? m_shadingParams->getVarList() : emptyVarList;
 
 
         for(auto& i :matDescSet)
@@ -254,10 +252,9 @@ namespace tzw
                 break;
                 case DeviceShaderBindingType::Sampler:
                 {
-                    auto iter = varList.find(i.name);
-                    if(iter != varList.end())
+                    const auto* var = m_shadingParams ? m_shadingParams->findVar(i.name) : nullptr;
+                    if(var)
                     {
-                        TechniqueVar* var = &(iter->second);
                         assert(var->type == TechniqueVar::Type::Texture);
                         auto tex = var->data.rawData.texInfo.tex;
                         /*

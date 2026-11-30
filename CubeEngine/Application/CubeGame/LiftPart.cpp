@@ -18,7 +18,7 @@ LiftPart::LiftPart()
 	m_node = new Drawable3D();
 	m_plaftormPart = new CubePrimitive(blockSize, blockSize, blockSize);
 	auto texture =  TextureMgr::shared()->getByPath("Texture/metalgrid3-ue/metalgrid3_basecolor.png");
-	m_plaftormPart->getMaterial()->setTex("DiffuseMap", texture);
+	m_plaftormPart->getMaterial()->getShadingParams()->setTex("DiffuseMap", texture);
 	float pipeLength = 25.0;
 	m_pipePart = new CylinderPrimitive(0.10f, 0.10f, pipeLength);
 

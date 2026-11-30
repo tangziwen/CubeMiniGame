@@ -64,6 +64,7 @@ struct ItemUniform
     alignas(16) Matrix44 view;
     alignas(16) Matrix44 projection;
     alignas(16) vec4 outlineColor;
+    alignas(16) vec4 tint;
 };
 struct FrameBufferVK{
 	int32_t width, height;

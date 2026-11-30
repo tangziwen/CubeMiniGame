@@ -16,6 +16,7 @@
 namespace tzw
 {
 class Camera;
+class MaterialInstance;
 struct VertexLayout;
 class DeviceRenderStage
 {

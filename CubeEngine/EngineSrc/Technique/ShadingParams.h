@@ -25,14 +25,22 @@ public:
     void setTex(std::string name,Texture * texture,int id = 0);
     Texture * getTex(std::string name);
     TechniqueVar * getVar(std::string);
-    std::unordered_map<std::string,TechniqueVar> & getVarList();
+    std::unordered_map<std::string,TechniqueVar> getVarList() const;
+    const TechniqueVar* findVar(const std::string& name) const;
+    void inherit(const ShadingParams& defaults)
+    {
+        m_varList.clear();
+        m_parent = &defaults;
+    }
     bool isVarExist(std::string name);
     void copyFrom(const ShadingParams& other)
     {
+        m_parent = other.m_parent;
         m_varList = other.m_varList;
         m_texSlotMap = other.m_texSlotMap;
     }
 protected:
+    const ShadingParams* m_parent = nullptr;
     std::unordered_map<std::string,TechniqueVar> m_varList;
     std::unordered_map<std::string, unsigned int> m_texSlotMap;
 };

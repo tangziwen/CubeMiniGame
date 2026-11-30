@@ -11,6 +11,8 @@ layout(set = 1, binding = 0) uniform UniformBufferObject {
 	mat4 TU_mMatrix;
 	mat4 view;
 	mat4 projection;
+	vec4 outlineColor;
+	vec4 tint;
 } t_ObjectUniform;
 
 
@@ -47,5 +49,5 @@ void main() {
 	v_color = vec3(1.0, 1.0, 1.0);
 #endif
 	v_texcoord = texcoord;
-	fragColor = inColor;
+	fragColor = inColor * t_shaderUnifom.TU_color * t_ObjectUniform.tint;
 }

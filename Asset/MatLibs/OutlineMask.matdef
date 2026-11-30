@@ -1,0 +1,30 @@
+{
+    "name": "OutlineMask",
+    "techniques": {
+        "default": {
+            "shaders": {
+                "vs": "Shaders/OutlineMask_v.glsl",
+                "fs": "Shaders/OutlineMask_f.glsl"
+            },
+            "cullFace": true,
+            "DepthTestEnable": true,
+            "DepthWriteEnable": true,
+            "BlendEnable": false
+        }
+    },
+    "property": {
+        "attributes": [
+            {
+                "name": "TU_color",
+                "type": "vec4",
+                "default": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                ]
+            }
+        ],
+        "maps": []
+    }
+}

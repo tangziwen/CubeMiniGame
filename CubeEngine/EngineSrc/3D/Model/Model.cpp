@@ -1,4 +1,5 @@
 #include "Model.h"
+#include <stdexcept>
 
 #include "ModelLoader.h"
 #include "../../Scene/SceneMgr.h"
@@ -31,6 +32,12 @@ Model *Model::create(std::string modelFilePath, bool useCache)
     return theModel;
 }
 
+void Model::setUpCommand(RenderCommand& command)
+{
+    Drawable3D::setUpCommand(command);
+    command.m_transInfo.tint = m_color;
+}
+
 void Model::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
 {
 	if(getIsVisible())
@@ -39,16 +46,7 @@ void Model::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, i
 		{
 		    for(auto mesh : m_meshList)
 		    {
-		    	MaterialInstance* mat = nullptr;
-				if(mesh->getMatIndex() > m_effectList.size() - 1)
-				{
-					mat= m_effectList[0];
-					//try to adjust it
-				}
-				else
-				{
-					mat= m_effectList[mesh->getMatIndex()];
-				}
+				auto mat = getMat(mesh->getMatIndex());
 				const DrawPassTypeMask drawPass = getDrawPassForRequest(mat, drawPassMask);
 				if(drawPass == DrawPassType::Unset)
 				{
@@ -63,7 +61,7 @@ void Model::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, i
 		{
 		    for(auto mesh : m_extraMeshList[m_currPose])
 		    {
-		        auto tech = m_effectList[mesh->getMatIndex()];
+		        auto tech = getMat(mesh->getMatIndex());
 				const DrawPassTypeMask drawPass = getDrawPassForRequest(tech, drawPassMask);
 				if(drawPass == DrawPassType::Unset)
 				{
@@ -89,25 +87,53 @@ Mesh* Model::getMesh()
 	return m_meshList[0];
 }
 
-MaterialInstance* Model::getMat(int index)
+MaterialBinding* Model::getMat(int index) const
 {
-	return m_effectList[index];
+    return m_materialSlots.at(index);
 }
 
-MaterialInstance* Model::getMaterial() const
+MaterialBinding* Model::getMaterial() const
 {
-	return m_effectList[0];
+	return m_materialSlots[0];
 }
 
 void Model::setMaterial(MaterialInstance* mat)
 {
-	m_effectList[0] = mat;
+	setSlotMaterial(0, mat);
+}
+
+void Model::setSlotMaterial(int index, MaterialBinding* material)
+{
+    if(!material)
+        throw std::invalid_argument("A model material slot requires a material");
+    auto& slot = m_materialSlots.at(index);
+    if(slot == material)
+        return;
+    auto* instance = dynamic_cast<MaterialInstance*>(material);
+    auto owner = instance ? instance->weak_from_this().lock() : nullptr;
+    if(owner)
+        m_slotInstances[index] = {std::move(owner), false};
+    else
+        m_slotInstances.erase(index);
+    slot = material;
+}
+
+MaterialInstance* Model::getOrCreateMaterialInstance(int index)
+{
+    auto* binding = m_materialSlots.at(index);
+    const auto existing = m_slotInstances.find(index);
+    if(existing != m_slotInstances.end() && existing->second.local)
+        return existing->second.instance.get();
+    auto* source = dynamic_cast<MaterialInstance*>(binding);
+    auto* instance = source ? source->clone() : MaterialInstance::createFromMaterial(binding->getMaterial());
+    m_slotInstances[index] = {std::shared_ptr<MaterialInstance>(instance), true};
+    m_materialSlots[index] = instance;
+    return instance;
 }
 
 void Model::setColor(vec4 color)
 {
-	Drawable::setColor(color);
-	m_effectList[0]->setVar("TU_color", color);
+	m_color = color;
 }
 
 std::vector<Mesh*> Model::getMeshList()
@@ -133,12 +159,7 @@ int Model::getMeshCount()
 
 int Model::getMatCount()
 {
-	return m_effectList.size();
-}
-
-void Model::setMeshToMatMap(Mesh* mesh, MaterialInstance* mat)
-{
-	m_meshToMat[mesh] = mat;
+	return m_materialSlots.size();
 }
 
 int Model::getCurrPose() const

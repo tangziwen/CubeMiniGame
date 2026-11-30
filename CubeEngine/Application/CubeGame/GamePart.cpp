@@ -580,10 +580,11 @@ namespace tzw
 			//sorry not supported yet
 			auto model = Model::create(item->m_visualInfo.filePath);
 			auto tex = TextureMgr::shared()->getByPath(item->m_visualInfo.diffusePath, true);
-			model->getMat(0)->setTex("DiffuseMap", tex);
-			model->getMat(0)->setTex("RoughnessMap", TextureMgr::shared()->getByPath(item->m_visualInfo.roughnessPath, true));
-			model->getMat(0)->setTex("MetallicMap", TextureMgr::shared()->getByPath(item->m_visualInfo.metallicPath, true));
-			model->getMat(0)->setTex("NormalMap", TextureMgr::shared()->getByPath(item->m_visualInfo.normalMapPath, true));
+			auto* material = model->getOrCreateMaterialInstance(0);
+			material->setTex("DiffuseMap", tex);
+			material->setTex("RoughnessMap", TextureMgr::shared()->getByPath(item->m_visualInfo.roughnessPath, true));
+			material->setTex("MetallicMap", TextureMgr::shared()->getByPath(item->m_visualInfo.metallicPath, true));
+			material->setTex("NormalMap", TextureMgr::shared()->getByPath(item->m_visualInfo.normalMapPath, true));
 			model->setScale(size.x, size.y, size.z);
 			m_node = model;
 			isNeedSetDefaultMat = false;

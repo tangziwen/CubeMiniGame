@@ -181,7 +181,6 @@ static VkSurfaceKHR createVKSurface(VkInstance* instance, GLFWwindow * window)
         auto theList = shader->getSetInfo()[1];
         auto theSize = theList.size();
         int count = 0;
-        auto & varList = mat->getVarList();
         std::vector<VkWriteDescriptorSet> descriptorWrites{};
         //update descriptor
         VkDescriptorBufferInfo bufferInfo{};

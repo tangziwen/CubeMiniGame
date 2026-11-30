@@ -103,7 +103,7 @@ VkFormat g_GetVertexFormat(VertexAttributeFormat format)
 }
 }
 
-void DevicePipelineVK::init(vec2 viewPortSize, MaterialInstance* mat, DeviceRenderPass* targetRenderPass, VertexLayout vertexInput, bool isSupportInstancing, VertexLayout instanceVertexInput, int colorAttachmentCount, MaterialTechniqueType techniqueType)
+void DevicePipelineVK::init(vec2 viewPortSize, MaterialBinding* mat, DeviceRenderPass* targetRenderPass, VertexLayout vertexInput, bool isSupportInstancing, VertexLayout instanceVertexInput, int colorAttachmentCount, MaterialTechniqueType techniqueType)
 {
 
     m_totalItemWiseDesSet = 0;

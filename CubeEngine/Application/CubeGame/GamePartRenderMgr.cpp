@@ -14,7 +14,7 @@ namespace tzw
 {
 GamePartRenderMgr::GamePartRenderMgr()
 {
-	g_material = MaterialInstance::createFromMaterial("ModelSTD");
+	g_material = MaterialInstance::createFromMaterial("ModelStd");
 	g_material->ensureUniqueMaterial()->setIsEnableInstanced(true);
 	g_material->reload();
 	m_previewMat = nullptr;
@@ -34,34 +34,12 @@ void GamePartRenderMgr::getRenderInfo(bool isInstancing, GamePartRenderNode * pa
 	{
 		auto model = getModel(isInstancing, visualInfo);
 		auto meshList = model->getMeshList();
-		for(auto mesh : meshList)
-		{
-			MaterialInstance * material = nullptr;
-			auto matListIter = m_modelToMatList[model].find(getStateAndRenderModeStr(part));
-			if(matListIter!= m_modelToMatList[model].end())
-			{
-				auto&matList = matListIter->second.m_matList;
-				if(matList.size() > 1)
-				{
-					material = matList[mesh->getMatIndex()];
-				}
-				else
-				{
-					material = matList[0];
-				}
-			}
-			else
-			{
-				auto& newMatList = createModelMatList(model, part);
-				if(newMatList.m_matList.size() > 1)
-				{
-					material = newMatList.m_matList[mesh->getMatIndex()];
-				}
-				else
-				{
-					material = newMatList.m_matList[0];
-				}
-			}
+        auto& states = m_modelToMatList.at(model);
+        auto cached = states.find(getStateAndRenderModeStr(part));
+        auto& materials = cached != states.end() ? cached->second.m_matList : createModelMatList(model, part).m_matList;
+        for(auto mesh : meshList)
+        {
+            auto* material = materials.size() == 1 ? materials.front() : materials.at(mesh->getMatIndex());
 			GamePartRenderInfo info;
 			info.mesh = mesh;
 			info.material = material;
@@ -269,23 +247,9 @@ Model* GamePartRenderMgr::getModel(bool isInsatnce, VisualInfo visualInfo)
 		auto tex = TextureMgr::shared()->getByPath(visualInfo.diffusePath, true);
 		std::unordered_map<std::string, GamePartModelMatList> empty;
 		//prototype
-		if(model->getMatCount() > 1)
+		for(int slot = 0; slot < model->getMatCount(); ++slot)
 		{
-			for (auto mesh: model->getMeshList())
-			{
-				auto material = model->getMat(mesh->getMatIndex());
-
-				material->setTex("DiffuseMap", tex);
-				material->setTex("RoughnessMap", TextureMgr::shared()->getByPath(visualInfo.roughnessPath, true));
-				material->setTex("MetallicMap", TextureMgr::shared()->getByPath(visualInfo.metallicPath, true));
-				material->setTex("NormalMap", TextureMgr::shared()->getByPath(visualInfo.normalMapPath, true));
-				material->ensureUniqueMaterial()->setIsEnableInstanced(true);
-				material->reload();
-				empty["default"].m_matList.emplace_back(material);
-			}
-		}else
-		{
-			auto material = model->getMat(0);
+			auto material = model->getOrCreateMaterialInstance(slot);
 			material->setTex("DiffuseMap", tex);
 			material->setTex("RoughnessMap", TextureMgr::shared()->getByPath(visualInfo.roughnessPath, true));
 			material->setTex("MetallicMap", TextureMgr::shared()->getByPath(visualInfo.metallicPath, true));

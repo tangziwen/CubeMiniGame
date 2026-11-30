@@ -7,7 +7,7 @@
 namespace tzw
 {
 class Camera;
-class MaterialInstance;
+class MaterialBinding;
 class ShadingParams;
 class DeviceDescriptor;
 class DeviceShaderCollection;
@@ -18,10 +18,10 @@ public:
 	virtual DeviceDescriptor * getMaterialDescriptorSet() = 0;
 	virtual void updateUniform() = 0;
 	virtual void initCompute(DeviceShaderCollection * shader) = 0;
-	virtual void init(MaterialInstance* material, MaterialTechniqueType techniqueType = MaterialTechniqueType::Default) = 0;
+	virtual void init(MaterialBinding* material, MaterialTechniqueType techniqueType = MaterialTechniqueType::Default) = 0;
 	virtual void updateUniformSingle(std::string name, void * buff, size_t size) =0;
 	virtual void updateMaterialDescriptorSet() = 0;
-	MaterialInstance * getMat()
+	MaterialBinding * getMat()
 	{
 		return m_mat;
 	}
@@ -34,7 +34,7 @@ void setView(Camera* camera, vec2 size) { m_viewCamera = camera; m_viewSize = si
 protected:
 	Camera* m_viewCamera = nullptr;
 	vec2 m_viewSize = vec2(0, 0);
-	MaterialInstance * m_mat = nullptr;
+	MaterialBinding * m_mat = nullptr;
 	ShadingParams * m_shadingParams = nullptr;
 };
 

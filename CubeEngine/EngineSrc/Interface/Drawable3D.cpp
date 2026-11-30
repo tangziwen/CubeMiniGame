@@ -139,7 +139,7 @@ void Drawable3D::setDrawableFlag(const uint32_t drawableFlag)
 	m_drawableFlag = drawableFlag;
 }
 
-DrawPassTypeMask Drawable3D::getDrawPassMask(MaterialInstance* materialHint) const
+DrawPassTypeMask Drawable3D::getDrawPassMask(MaterialBinding* materialHint) const
 {
 	if(m_drawPassMask != DrawPassType::Unset)
 	{
@@ -147,7 +147,7 @@ DrawPassTypeMask Drawable3D::getDrawPassMask(MaterialInstance* materialHint) con
 	}
 	if(materialHint)
 	{
-		const DrawPassTypeMask materialDrawPass = materialHint->getDrawPassType();
+		const DrawPassTypeMask materialDrawPass = materialHint->getMaterial()->getDrawPassType();
 		if(materialDrawPass != DrawPassType::Unset)
 		{
 			return materialDrawPass;
@@ -156,7 +156,7 @@ DrawPassTypeMask Drawable3D::getDrawPassMask(MaterialInstance* materialHint) con
 	return DrawPassType::GBuffer;
 }
 
-DrawPassTypeMask Drawable3D::getDrawPassForRequest(MaterialInstance* materialHint, DrawPassTypeMask requestedDrawPassMask) const
+DrawPassTypeMask Drawable3D::getDrawPassForRequest(MaterialBinding* materialHint, DrawPassTypeMask requestedDrawPassMask) const
 {
 	if(requestedDrawPassMask == DrawPassType::Unset
 		|| requestedDrawPassMask == DrawPassType::All)
@@ -183,7 +183,7 @@ DrawPassTypeMask Drawable3D::getDrawPassForRequest(MaterialInstance* materialHin
 
 	}
 
-	DrawPassTypeMask materialDrawPass = materialHint ? materialHint->getDrawPassType()
+	DrawPassTypeMask materialDrawPass = materialHint ? materialHint->getMaterial()->getDrawPassType()
 		: DrawPassType::GBuffer;
 	if(materialDrawPass == DrawPassType::Unset)
 	{
