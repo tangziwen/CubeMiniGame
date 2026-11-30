@@ -1,207 +1,99 @@
 #include "PainterUI.h"
-#include <filesystem>
-
-
 #include "CubeGame/GameItemMgr.h"
+#include "CubeGame/GameWorld.h"
 #include "CubeGame/PartSurfaceMgr.h"
 #include "Rendering/GraphicsRenderer.h"
-namespace fs  = std::filesystem;
+
 namespace tzw
 {
-	void PainterUI::drawIMGUI(bool* isOpen)
-	{
-		auto screenSize = Engine::shared()->winSize();
-		ImGui::SetNextWindowPos(ImVec2(screenSize.x / 2.0, screenSize.y / 2.0), ImGuiCond_Appearing, ImVec2(0.5, 0.5));
-		ImGui::Begin(u8"Painter",isOpen, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse);
-        if (ImGui::BeginTabBar("Block Color", ImGuiTabItemFlags_None))
+void PainterUI::fields(GUIWindow& f)
+{
+    auto* gun = GameWorld::shared()->getPlayer()->getPaintGun();
+    auto& tabs = f.addTabs(
+        "paintTabs",
+        {{"color", u8"颜色"}, {"surface", u8"表面材质"}, {"template", u8"方块模板"}, {"terrain", u8"地形材质"}},
+        85);
+    if (tabs.selectedId() == "color")
+    {
+        f.addSlider("red", u8"红", gun->color.x, 0, 1, [gun](float v) { gun->color.x = v; });
+        f.addSlider("green", u8"绿", gun->color.y, 0, 1, [gun](float v) { gun->color.y = v; });
+        f.addSlider("blue", u8"蓝", gun->color.z, 0, 1, [gun](float v) { gun->color.z = v; });
+        f.addSlider(
+            "slot", u8"自定义色槽", float(m_customIndex + 1), 1, 8,
+            [this](float v) { m_customIndex = int(std::round(v)) - 1; }, 0);
+        f.addButton("store", u8"保存当前颜色", [this, gun] { m_custom[m_customIndex] = gun->color; });
+        f.addButton("use", u8"使用色槽", [this, gun] { gun->color = m_custom[m_customIndex]; })
+            .getLabel()
+            ->setColor(vec4(m_custom[m_customIndex], 1));
+        const vec3 colors[] = {{1, 1, 1},   {1, 0, 0},   {0, 1, 0},   {0, 0, 1},        {1, 1, 0},
+                               {1, 0, 1},   {0, 1, 1},   {1, .7f, 0}, {.7f, 1, 0},      {1, 0, .7f},
+                               {.7f, 0, 1}, {0, .7f, 1}, {0, 1, .7f}, {1, .752f, .796f}};
+        const float factors[] = {1, .9f, .8f, .6f, .5f, .3f}, whites[] = {1, .8f, .6f, .45f, .2f, 0};
+        std::vector<GUIChoice> swatches;
+        for (int i = 0; i < std::size(colors); ++i)
+            for (int j = 0; j < 6; ++j)
+            {
+                vec3 color = colors[i] * (i == 0 ? whites[j] : factors[j]);
+                auto id = std::to_string(i + 1) + "-" + std::to_string(j + 1);
+                GUIChoice sample{id, "", [gun, color] { gun->color = color; }};
+                sample.swatch = vec4(color, 1);
+                swatches.push_back(std::move(sample));
+            }
+        f.addGrid("swatches", std::move(swatches), 48);
+    }
+    else if (tabs.selectedId() == "surface")
+    {
+        f.addCheckBox("surface", u8"启用表面修改", gun->m_enableSurfaceChanged,
+                      [gun](bool active) { gun->m_enableSurfaceChanged = active; });
+        std::vector<GUIChoice> surfaces;
+        for (int i = 0; i < PartSurfaceMgr::shared()->getItemAmount(); ++i)
         {
-			if (ImGui::BeginTabItem(TRC(u8"Block Surface"), 0, ImGuiTabItemFlags_None))
-			{
-
-				if(ImGui::TreeNode("Color Setting"))
-				{
-
-					ImGui::TextUnformatted(TRC(u8"Preset Colors:"));
-					float factorList[] = {1.0, 0.9, 0.8, 0.6, 0.5, 0.3};
-					float whiteFactorList[] = {1.0, 0.8, 0.6, 0.45, 0.2, 0.0};
-					vec3 colorList[] = {vec3(1, 1, 1), vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1),
-						vec3(1, 1, 0), vec3(1, 0, 1), vec3(0, 1, 1),
-						vec3(1, 0.7, 0), vec3(0.7, 1.0, 0), vec3(1.0, 0.0, 0.7), vec3(0.7, 0.0, 1.0), vec3(0, 0.7, 1), vec3(0, 1, 0.7),
-						vec3(1, 0.752, 0.796),
-					};
-					int id = 0;
-					for(int i = 0; i < sizeof(colorList) / sizeof(vec3); i++)
-					{
-						auto color = colorList[i];
-						for(int j = 0; j < 6; j ++)
-						{
-							ImGui::PushID(id);
-							vec3 resultColor = color * factorList[j];
-							if(i == 0) //special factor list for white
-							{
-								resultColor = color * whiteFactorList[j];
-							}
-							if(ImGui::ColorButton("##", ImVec4(resultColor.x, resultColor.y, resultColor.z, 1)))
-							{
-								GameWorld::shared()->getPlayer()->getPaintGun()->color = resultColor;
-							}
-							ImGui::SameLine();
-							ImGui::PopID();
-							++id;
-						}
-						ImGui::NewLine();
-					}
-					ImGui::NewLine();
-
-					ImGui::TextUnformatted(TRC(u8"Custom Colors:"));
-					auto customFlag = ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoOptions;
-					for(int i =0 ; i < 8; i ++)
-					{
-						char tmpChar[50];
-						sprintf(tmpChar, "CustomColor%d", i);
-						if(ImGui::ColorButton(tmpChar, customColorList[i], customFlag))
-						{
-							GameWorld::shared()->getPlayer()->getPaintGun()->color = vec3(customColorList[i].x, customColorList[i].y, customColorList[i].z);
-						}
-						if(ImGui::IsItemClicked(1))
-						{
-							m_tmpColor = customColorList[i];
-							m_tmpModifedColor = (float *)&customColorList[i].x;
-							ImGui::OpenPopup("picker");
-						}
-						if(i == 4 - 1)
-						{
-							ImGui::NewLine();
-						}else
-						{
-							ImGui::SameLine();
-						}
-					}
-			        if (ImGui::BeginPopup("picker"))
-			        {
-						ImGui::ColorPicker4("##picker", m_tmpModifedColor, 0);
-			            ImGui::EndPopup();
-			        }
-					ImGui::NewLine();
-					auto col3 = GameWorld::shared()->getPlayer()->getPaintGun()->color;
-					auto imCol4 = ImVec4(col3.x, col3.y, col3.z, 1.0f);
-					ImGui::TextUnformatted(TRC(u8"当前颜色:"));
-					ImGui::ColorEdit3("Current Color", (float *)&imCol4, ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoOptions | ImGuiColorEditFlags_NoInputs);
-					GameWorld::shared()->getPlayer()->getPaintGun()->color = vec3(imCol4.x, imCol4.y, imCol4.z);
-
-					ImGui::TreePop();
-				}
-				if(ImGui::TreeNode("Surface Setting"))
-				{
-					auto p = GameWorld::shared()->getPlayer()->getPaintGun();
-					//表面材质
-					ImGui::TextUnformatted(TRC(u8"表面材质"));
-					auto size = PartSurfaceMgr::shared()->getItemAmount();
-					if(ImGui::RadioButton("Enable Surface Edit", p->m_enableSurfaceChanged))
-					{
-						p->m_enableSurfaceChanged = !p->m_enableSurfaceChanged;
-					}
-					ImGui::NewLine();
-					ImGui::NewLine();
-					ImGui::TextUnformatted(TRC(u8"Surface List:"));
-					for(int i = 0; i < size; i++)
-					{
-						auto surface = PartSurfaceMgr::shared()->getItemByIndex(i);
-	
-						if(ImGui::RadioButton(surface->getName().c_str(), surface ==p->m_surface))
-						{
-							p->m_surface = surface;
-						}
-						if(i%2 == 0)
-						{
-							ImGui::SameLine();
-						}
-					}
-					ImGui::TreePop();
-				}
-				if(ImGui::TreeNode("Make Block Template"))
-				{
-					static char newItemName[128] = "new Item";
-					static char newItemTitle[128] = "new Item";
-					ImGui::Text(TRC("you can set a template for block for further used"));
-					auto& itemList = GameItemMgr::shared()->getItemList();
-					static int currSelectedItemIndex = GameItemMgr::shared()->getItemIndex(GameItemMgr::shared()->getItem("Block"));
-			        if (ImGui::BeginCombo(TRC(u8"Block List"), itemList[currSelectedItemIndex]->m_desc.c_str(), 0)) // The second parameter is the label previewed before opening the combo.
-			        {
-			            for (int n = 0; n < itemList.size(); n++)
-			            {
-			            	if(!itemList[n]->isSpecialFunctionItem())
-			            	{
-								bool is_selected = (n == currSelectedItemIndex);
-				                if (ImGui::Selectable(itemList[n]->m_desc.c_str(), is_selected))
-				                {
-					                currSelectedItemIndex = n;
-				                	// newItemName = itemList[n]->m_name.c_str();
-				                	sprintf_s(newItemName, 128,"%s_New", itemList[n]->m_name.c_str());
-				                	sprintf_s(newItemTitle, 128,"%s_New", itemList[n]->m_desc.c_str());
-				                }
-			
-				                if (is_selected)
-				                    ImGui::SetItemDefaultFocus();   // Set the initial focus when opening the combo (scrolling + for keyboard navigation support in the upcoming navigation branch)
-			            	}
-			            }
-			            ImGui::EndCombo();
-			        }
-					
-					ImGui::InputText("New Block Unqiue Name", newItemName, 128);
-					ImGui::InputText("New Block Name Title", newItemTitle, 128);
-					if(ImGui::Button("Make"))
-					{
-						//pass
-						auto item = itemList[currSelectedItemIndex];
-						GameItem * newItem = new GameItem(*item);
-						newItem->m_name = newItemName;
-						newItem->m_desc = newItemTitle;
-						newItem->m_tintColor = GameWorld::shared()->getPlayer()->getPaintGun()->color;
-						newItem->m_surfaceName = GameWorld::shared()->getPlayer()->getPaintGun()->m_surface->getName();
-						auto part = new GamePart();
-						part->initFromItem(newItem);
-
-						newItem->m_thumbNail = new ThumbNail(part->getNode());
-						GraphicsRenderer::shared()->updateThumbNail(newItem->m_thumbNail);
-						GameItemMgr::shared()->pushItem(newItem);
-					}
-					ImGui::TreePop();
-				}
-				ImGui::EndTabItem();
-			}
-	        if (ImGui::BeginTabItem(TRC(u8"Terrain Surface"), 0, ImGuiTabItemFlags_None))
-			{
-				//表面材质
-				ImGui::TextUnformatted(TRC(u8"地形材质选择"));
-				auto size = PartSurfaceMgr::shared()->getItemAmount();
-				for(int i = 0; i < 16; i++)
-				{
-					auto p = GameWorld::shared()->getPlayer()->getPaintGun();
-					char tmp[128];
-					sprintf_s(tmp,"mat :%d",i);
-					if(ImGui::RadioButton(tmp, i ==p->m_matIndex))
-					{
-						p->m_matIndex = i;
-					}
-					if(i%2 == 0)
-					{
-						ImGui::SameLine();
-					}
-				}
-				ImGui::EndTabItem();
-			}
-	        ImGui::EndTabBar();
-		}
-		ImGui::End();
-	}
-	PainterUI::PainterUI():m_onCreate(nullptr)
-	{
-	}
-
-	void PainterUI::prepare()
-	{
-		
-	}
-
+            auto* surface = PartSurfaceMgr::shared()->getItemByIndex(i);
+            surfaces.push_back(
+                {surface->getName(), surface->getName(), [gun, surface] { gun->m_surface = surface; }});
+        }
+        f.addList("surfaces", std::move(surfaces), gun->m_surface ? gun->m_surface->getName() : std::string{});
+    }
+    else if (tabs.selectedId() == "template")
+    {
+        f.addTextInput("name", u8"唯一名称", m_name, [this](const std::string& v) { m_name = v; });
+        f.addTextInput("title", u8"显示名称", m_title, [this](const std::string& v) { m_title = v; });
+        f.addButton("make", u8"制作模板",
+                    [this, gun]
+                    {
+                        auto* source = GameItemMgr::shared()->getItem(m_templateItem);
+                        if (!source || !gun->m_surface || m_name.empty())
+                            return;
+                        auto* item = new GameItem(*source);
+                        item->m_name = m_name;
+                        item->m_desc = m_title;
+                        item->m_tintColor = gun->color;
+                        item->m_surfaceName = gun->m_surface->getName();
+                        auto* part = new GamePart();
+                        part->initFromItem(item);
+                        item->m_thumbNail = new ThumbNail(part->getNode());
+                        GraphicsRenderer::shared()->updateThumbNail(item->m_thumbNail);
+                        GameItemMgr::shared()->pushItem(item);
+                    })
+            .setEnable(gun->m_surface && !m_name.empty());
+        std::vector<GUIChoice> templates;
+        for (auto* item : GameItemMgr::shared()->getItemList())
+            if (!item->isSpecialFunctionItem())
+                templates.push_back({item->m_name, item->m_desc, [this, item]
+                                     {
+                                         m_templateItem = item->m_name;
+                                         m_name = item->m_name + "_New";
+                                         m_title = item->m_desc + "_New";
+                                     }});
+        f.addList("templates", std::move(templates), m_templateItem);
+    }
+    else
+    {
+        std::vector<GUIChoice> materials;
+        for (int i = 0; i < 16; ++i)
+            materials.push_back(
+                {std::to_string(i), u8"材质 " + std::to_string(i), [gun, i] { gun->m_matIndex = i; }});
+        f.addGrid("terrainMaterials", std::move(materials), 72, std::to_string(gun->m_matIndex));
+    }
+}
 }

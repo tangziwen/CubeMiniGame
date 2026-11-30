@@ -1,4 +1,9 @@
 #include "Button.h"
+#include "Sprite.h"
+#include "GUIWindowMgr.h"
+#include "Technique/MaterialPool.h"
+#include <cstdint>
+#include <algorithm>
 #include "../Font/FontMgr.h"
 #include "../Event/EventMgr.h"
 #include "GUIStyleMgr.h"
@@ -16,21 +21,25 @@ Button::Button():
     setIsSwallow(true);
 }
 
-Button *Button::create(std::string str)
+Button *Button::create(std::string str, Font* font)
 {
     Button * btn = new Button();
-    btn->init();
-    btn->m_type = Type::SimpleText;
-    btn->m_label = LabelNew::create(str,FontMgr::shared()->getDefaultFont());
-    btn->m_label->setAnchorPoint(vec2(0.5,0.5));
-    btn->m_frameBG = GUIFrame::create(GUIStyleMgr::shared()->defaultPalette()->buttonFrameColor);
-    btn->addChild(btn->m_label);
-    btn->addChild(btn->m_frameBG);
-    btn->m_frameBG->setLocalPriority(0);
-    btn->m_label->setLocalPriority(1);
-    btn->setStr(str);
-
+    btn->initText(str,font);
     return btn;
+}
+
+void Button::initText(const std::string& str,Font* font)
+{
+    init();
+    m_type = Type::SimpleText;
+    m_label = LabelNew::create(str,font ? font : FontMgr::shared()->getDefaultFont());
+    m_label->setAnchorPoint(vec2(0.5,0.5));
+    m_frameBG = GUIFrame::create(GUIStyleMgr::shared()->defaultPalette()->buttonFrameColor);
+    addChild(m_label);
+    addChild(m_frameBG);
+    m_frameBG->setLocalPriority(0);
+    m_label->setLocalPriority(1);
+    setStr(str);
 }
 
 Button *Button::create(vec4 color, vec2 Size)
@@ -47,6 +56,68 @@ Button *Button::create(vec4 color, vec2 Size)
     return btn;
 }
 
+Button::~Button()
+{
+    GUIWindowMgr::shared()->forgetControl(this);
+    EventMgr::shared()->removeNodeEventListener(this);
+    if (m_icon)
+    {
+        detachChild(m_icon);
+        m_icon->setParent(nullptr);
+        delete m_icon;
+    }
+}
+
+void Button::setButtonFrameVisible(bool visible)
+{
+    m_frameBG->setIsVisible(visible);
+    for(auto* border:m_borders)border->setIsVisible(visible);
+}
+void Button::setCaption(const std::string& text)
+{
+    m_label->setString(text);
+    fitCaption();
+}
+
+void Button::fitCaption()
+{
+    if (!m_fitCaption || !m_label)
+        return;
+    float left = m_icon && m_icon->getIsVisible() ? 28.f : m_captionInset;
+    auto size = getFrameSize();
+    float scale = std::clamp((size.x - left - m_captionEndInset) / std::max(1.f, m_label->getContentSize().x), .01f, 1.f);
+    m_label->setAnchorPoint({0, 0});
+    m_label->setScale(scale, scale, 1);
+    m_label->setPos2D(left, size.y / 2 - 5);
+    if (m_icon)
+        m_icon->setPos2D(12, size.y / 2);
+}
+
+void Button::setIcon(Texture* texture, vec2 uv0, vec2 uv1)
+{
+    if (!texture)
+    {
+        if (m_icon)
+            m_icon->setIsVisible(false);
+        fitCaption();
+        return;
+    }
+    if (!m_icon)
+    {
+        m_icon = new Sprite();
+        m_icon->initWithTexture(texture);
+        addChild(m_icon);
+    }
+    auto key = "GUIButtonIcon/" + std::to_string(reinterpret_cast<std::uintptr_t>(texture));
+    auto* material = MaterialPool::shared()->getMaterialInstanceFromMaterialWithUniqueName("Sprite", key);
+    material->ensureUniqueMaterial()->setDrawPassType(DrawPassType::GUI);
+    m_icon->setMaterial(material);
+    m_icon->setTexture(texture);
+    m_icon->setIsVisible(true);
+    m_icon->setRenderRect({20, 20}, uv0, uv1);
+    fitCaption();
+}
+
 void Button::setStr(std::string str)
 {
     if(m_type != Type::SimpleText)
@@ -61,13 +132,14 @@ void Button::setStr(std::string str)
 
 bool Button::onMouseRelease(int button, vec2 pos)
 {
-    if(m_isTouched)
+    if(m_enable && m_isTouched)
         {
             if(m_type == Type::SimpleText)
                 {
                     m_frameBG->setColor(GUIStyleMgr::shared()->defaultPalette()->buttonFrameColor);
                     auto cs = m_frameBG->getContentSize();
                     m_label->setPos2D(cs.x/2,cs.y/2);
+                    fitCaption();
                 }
 
             m_isTouched = false;
@@ -77,7 +149,8 @@ bool Button::onMouseRelease(int button, vec2 pos)
                     m_evtPos = pos;
                     if(m_onBtnClicked)
                         {
-                            m_onBtnClicked(this);
+                            auto clicked = m_onBtnClicked;
+                            clicked(this);
                         }
                     return true;
                 }
@@ -87,7 +160,7 @@ bool Button::onMouseRelease(int button, vec2 pos)
 
 bool Button::onMousePress(int button, vec2 pos)
 {
-    if (m_frameBG->isInTheRect(pos))
+    if (m_enable && m_frameBG->isInTheRect(pos))
         {
 
             if(m_type == Type::SimpleText)
@@ -95,6 +168,7 @@ bool Button::onMousePress(int button, vec2 pos)
                     m_frameBG->setColor(GUIStyleMgr::shared()->defaultPalette()->buttonFrameColorHightLight);
                     auto cs = m_frameBG->getContentSize();
                     m_label->setPos2D(cs.x/2 + 2,cs.y/2 -2);
+                    fitCaption();
                 }
             m_isTouched = true;
             return true;
@@ -104,7 +178,7 @@ bool Button::onMousePress(int button, vec2 pos)
 
 bool Button::onMouseMove(vec2 pos)
 {
-    if(m_isTouched)
+    if(m_enable && m_isTouched)
         {
             return true;
         }
@@ -166,14 +240,16 @@ void Button::setFrameSize(vec2 size)
     if(m_label)
         {
             m_label->setPos2D(size.x/2,size.y/2);
+            fitCaption();
         }
 }
 
 void Button::manualTrigger()
 {
-    if(m_onBtnClicked)
+    if(m_enable && m_onBtnClicked)
         {
-            m_onBtnClicked(this);
+            auto clicked = m_onBtnClicked;
+                            clicked(this);
         }
 }
 
@@ -186,7 +262,8 @@ void Button::setEnable(bool isEnable)
 {
     bool changed = isEnable != m_enable;
     m_enable = isEnable;
-    if(changed)
+    if (!isEnable) m_isTouched = false;
+    if(changed && m_label)
     {
         if(isEnable)
         {

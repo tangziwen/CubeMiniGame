@@ -1,6 +1,8 @@
 #ifndef TZW_EDITOR_STATE_H
 #define TZW_EDITOR_STATE_H
 
+#include "CubeGame/LayoutVegetation.h"
+
 namespace tzw {
 
 enum class EditorModuleId
@@ -9,6 +11,7 @@ enum class EditorModuleId
 	Terrain,
 	Rail,
 	Placement,
+	Vegetation,
 	Bulldozer,
 };
 
@@ -104,6 +107,7 @@ struct EditorState
 	EditorModuleId module = EditorModuleId::None;
 	TerrainToolAction terrainAction = TerrainToolAction::None;
 	RailEditorState rail;
+	PlantKind plantKind = PlantKind::Tree;
 
 	void clear()
 	{

@@ -1,5 +1,7 @@
 #pragma once
-#include "2D/IMGUISystem.h"
+#include "Base/Singleton.h"
+#include <string>
+#include <vector>
 #include "Base/GuidObj.h"
 #include "rapidjson/document.h"
 
@@ -30,7 +32,7 @@ namespace tzw {
 	struct GraphNodeInfo
 	{
 		int m_class;
-		int m_type;
+		int m_type = Node_TYPE_OTHERS;
 		std::string m_title;
 		std::string m_desc;
 	};

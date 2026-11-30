@@ -1,9 +1,10 @@
 #include "GamePart.h"
+#include "2D/GUITitledFrame.h"
+#include "ResNode.h"
 #include "Scene/ScenePickingSystem.h"
 #include "Island.h"
 #include "BearPart.h"
 #include "GamePartRenderNode.h"
-#include "2D/IMGUISystem.h"
 #include "GameItemMgr.h"
 #include "Texture/TextureMgr.h"
 #include "3D/Primitive/CubePrimitive.h"
@@ -508,7 +509,7 @@ namespace tzw
 		return true;
 	}
 
-	void GamePart::drawInspect()
+	void GamePart::inspectFields(GUIWindow& fields)
 	{
 		
 	}
@@ -518,22 +519,15 @@ namespace tzw
 		return false;
 	}
 
-	bool GamePart::drawInspectNameEdit()
-	{
-		char a[128] = "";
-		strcpy(a, getName().c_str());
-		ImGui::PushItemWidth(80);
-		bool isInputName = ImGui::InputText(u8"鍚嶇О",a,128);
-		ImGui::PopItemWidth();
-		if(isInputName)
-		{
-			setName(a);
-			return true;
-		}
-		return false;
-	}
+	void GamePart::inspectName(GUIWindow& fields)
+    {
+        fields.addTextInput("part-name",u8"名称",getName(),[this](const std::string& name){
+            setName(name);
+            if (auto* node=dynamic_cast<ResNode*>(m_graphNode)) node->syncName();
+        });
+    }
 
-	void GamePart::initFromItemName(std::string itemName)
+    void GamePart::initFromItemName(std::string itemName)
 	{
 		auto item = GameItemMgr::shared()->getItem(itemName);
 		initFromItem(item);

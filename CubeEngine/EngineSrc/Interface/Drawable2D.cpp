@@ -90,10 +90,21 @@ void Drawable2D::setAlpha(float alphaValue)
     m_color.w = alphaValue;
 }
 
-void Drawable2D::setIsVisible(bool isDrawable)
+void Drawable2D::setIsVisible(bool visible)
 {
-	Drawable::setIsVisible(isDrawable);
-	EventMgr::shared()->notifyListenerChange();
+    if (m_requestedVisible == visible) return;
+    m_requestedVisible = visible;
+    Drawable::setIsVisible(visible && !m_layoutClipped);
+    EventMgr::shared()->notifyListenerChange();
+    if (onLayoutChanged) onLayoutChanged();
+}
+
+void Drawable2D::setClippedByLayout(bool clipped)
+{
+    if (m_layoutClipped == clipped) return;
+    m_layoutClipped = clipped;
+    Drawable::setIsVisible(m_requestedVisible && !clipped);
+    EventMgr::shared()->notifyListenerChange();
 }
 
 HorizonalLayOutHelper::HorizonalLayOutHelper(Drawable2D* parent, vec2 base, float padding)

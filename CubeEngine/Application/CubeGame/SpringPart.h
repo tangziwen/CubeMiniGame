@@ -25,7 +25,7 @@ public:
 	void setDamping(float damping);
 	void generateName() override;
 	virtual ~SpringPart();
-	void drawInspect() override;
+	void inspectFields(GUIWindow& fields) override;
 	bool isNeedDrawInspect() override;
 	void updateConstraintState() override;
 	void AddOnVehicle(Vehicle * vehicle) override;

@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "SpringPart.h"
 #include "Interface/Drawable3D.h"
 #include "3D/Primitive/CylinderPrimitive.h"
@@ -174,26 +175,11 @@ SpringPart::~SpringPart()
 	}
 }
 
-void SpringPart::drawInspect()
+void SpringPart::inspectFields(GUIWindow& f)
 {
-	if(drawInspectNameEdit())
-	{
-		static_cast<ResNode *>(m_graphNode)->syncName();
-	}
-	float stiffness, damping;
-	stiffness = getStiffness();
-	damping = getDamping();
-	bool isInputStiffness = false, isInputDamping = false;
-	isInputStiffness = ImGui::InputFloat(TRC(u8"劲度系数"), &stiffness);
-	if(isInputStiffness)
-	{
-		setStiffness(stiffness);
-	}
-	isInputDamping = ImGui::InputFloat(TRC(u8"阻尼"), &damping);
-	if(isInputDamping)
-	{
-		setStiffness(damping);
-	}
+    inspectName(f);
+    f.addNumber("stiff",u8"劲度系数",getStiffness(),[this](float v){setStiffness(v);});
+    f.addNumber("damp",u8"阻尼",getDamping(),[this](float v){setDamping(v);});
 }
 
 bool SpringPart::isNeedDrawInspect()

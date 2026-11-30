@@ -9,6 +9,7 @@
 
 
 namespace tzw {
+class GUIWindow;
 class PartSurface;
 class GamePart;
 class BearPart;
@@ -68,9 +69,9 @@ public:
 	virtual void loadAttach(rapidjson::Value& partDocObj);
 	void addAttachment(Attachment * newAttach);
 	virtual bool isHit(Ray ray, float* distance = nullptr);
-	virtual void drawInspect();
+	virtual void inspectFields(GUIWindow& fields);
 	virtual bool isNeedDrawInspect();
-	virtual bool drawInspectNameEdit();
+	void inspectName(GUIWindow& fields);
 	void initFromItemName(std::string itemName);
 	void initFromItem(GameItem * item);
 	int getPrettyAttach(Attachment * otherAttach, int attachOffset);

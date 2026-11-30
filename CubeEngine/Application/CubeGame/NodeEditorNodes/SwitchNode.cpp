@@ -21,9 +21,7 @@ namespace tzw
 
 	}
 
-	void SwitchNode::privateDraw()
-	{
-	}
+
 
 	int SwitchNode::getNodeClass()
 	{

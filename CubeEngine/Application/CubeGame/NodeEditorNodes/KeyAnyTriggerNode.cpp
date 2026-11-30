@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "KeyAnyTriggerNode.h"
 #include "CubeGame/GameUISystem.h"
 #include "CubeGame/BehaviorNode.h"
@@ -20,22 +21,11 @@ namespace tzw
 
 	}
 
-	void KeyAnyTriggerNode::privateDraw()
-	{
-		int intValue = m_keyCode;
-		ImGui::PushItemWidth(80);
-		ImGui::Text("Key %c", char(m_keyCode));
-		ImGui::PopItemWidth();
-		ImGui::SameLine();
-		if(ImGui::Button("Change##KeyCode"))
-		{
-			KeyMapper::shared()->open([this](int keyCode){this->m_keyCode = keyCode;});
-		}
-		if(ImGui::RadioButton("Is Need On Seat", m_isNeedOnSeat))
-		{
-			m_isNeedOnSeat = !m_isNeedOnSeat;
-		}
-	}
+	void KeyAnyTriggerNode::inspectionFields(GUIWindow& f)
+{
+    f.addButton("bind/"+std::to_string(m_nodeID),u8"绑定按键   "+std::to_string(m_keyCode),[this]{KeyMapper::shared()->open([this](int key){m_keyCode=key;});});
+    f.addCheckBox("seat",u8"需要坐在座椅上",m_isNeedOnSeat,[this](bool value){m_isNeedOnSeat=value;});
+}
 
 	void KeyAnyTriggerNode::handleKeyPress(int keyCode)
 	{

@@ -1,11 +1,9 @@
 #include "TerrainEditingController.h"
 
 #include "TerrainBrushPreview.h"
-#include "2D/IMGUISystem.h"
-#include "2D/imgui_internal.h"
+#include "BuilderPicking.h"
 #include "3D/Terrain/TerrainEditSystem.h"
 #include "AudioSystem/AudioSystem.h"
-#include "Scene/ScenePickingSystem.h"
 #include "CubeGame/GameWorld.h"
 #include "CubeGame/GameState.h"
 
@@ -17,35 +15,6 @@ namespace tzw {
 namespace
 {
 constexpr float StampInterval = 0.10f;
-
-bool overInterface(vec2 cursor)
-{
-	const ImGuiIO& io = ImGui::GetIO();
-	if (io.WantCaptureMouse || cursor.x < 0 || cursor.y < 0 || cursor.x >= io.DisplaySize.x || cursor.y >= io.DisplaySize.y)
-	{
-		return true;
-	}
-	// ImGui clears HoveredWindow while a drag that started in the world is held.
-	for (const auto* window : ImGui::GetCurrentContext()->Windows)
-	{
-		if (window->WasActive && !window->Hidden && !(window->Flags & ImGuiWindowFlags_NoMouseInputs)
-			&& window->OuterRectClipped.Contains(ImVec2(cursor.x, cursor.y)))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
-bool pickSurface(TerrainEditSystem& edits, vec2 cursor, vec3& hit)
-{
-	Ray ray;
-	float distance;
-	return !Engine::shared()->getMouseButton(TZW_MOUSE_BUTTON_RIGHT)
-		&& !Engine::shared()->getMouseButton(TZW_MOUSE_BUTTON_MIDDLE) && !overInterface(cursor)
-		&& ScenePickingSystem::makeScreenRay(cursor, ray, &distance)
-		&& edits.raycast(ray.origin(), ray.direction(), distance, hit);
-}
 }
 
 void TerrainEditingController::selectAction(EditorState& state, TerrainToolAction action)
@@ -66,7 +35,7 @@ bool TerrainEditingController::handlePrimaryClick(const EditorState& state, vec2
 	auto* world = GameWorld::shared();
 	auto* edits = world->getTerrainEditSystem();
 	vec3 hit;
-	if (world->getCurrentState() == GAME_STATE_RUNNING && edits && pickSurface(*edits, cursor, hit))
+	if (world->getCurrentState() == GAME_STATE_RUNNING && edits && BuilderPicking::pickTerrain(*edits, cursor, hit))
 	{
 		m_stroke = state.terrainAction;
 		m_targetHeight = hit.y;
@@ -94,7 +63,7 @@ void TerrainEditingController::updateBrush(const EditorState& state, float delta
 	const vec2 cursor = Engine::shared()->getMousePos();
 	vec3 hit;
 	m_hasHover = state.isTerrainActive() && world->getCurrentState() == GAME_STATE_RUNNING
-		&& edits && world->getMainRoot() && pickSurface(*edits, cursor, hit);
+		&& edits && world->getMainRoot() && BuilderPicking::pickTerrain(*edits, cursor, hit);
 	if (!m_hasHover)
 	{
 		endStroke();
@@ -134,7 +103,7 @@ void TerrainEditingController::dragTo(const EditorState& state, vec2 cursor, boo
 	auto* edits = world->getTerrainEditSystem();
 	vec3 hit;
 	if (GameState::shared()->getPlayerMode() != PlayerMode::Builder || m_stroke != state.terrainAction
-		|| world->getCurrentState() != GAME_STATE_RUNNING || !edits || !pickSurface(*edits, cursor, hit))
+		|| world->getCurrentState() != GAME_STATE_RUNNING || !edits || !BuilderPicking::pickTerrain(*edits, cursor, hit))
 	{
 		endStroke();
 		return;
@@ -163,7 +132,7 @@ void TerrainEditingController::advanceStroke(TerrainEditSystem& edits, vec2 curs
 	{
 		const vec2 p = m_lastCursor + (cursor - m_lastCursor) * (static_cast<float>(i) / count);
 		vec3 intermediate;
-		if (!pickSurface(edits, p, intermediate))
+		if (!BuilderPicking::pickTerrain(edits, p, intermediate))
 		{
 			endStroke();
 			return;

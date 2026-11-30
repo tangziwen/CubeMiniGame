@@ -15,6 +15,7 @@ set(APP_SOURCES
     CubeGame/ButtonPart.cpp
     CubeGame/CannonPart.cpp
     CubeGame/ControlPart.cpp
+    CubeGame/LayoutVegetation.cpp
     CubeGame/CropSystem.cpp
     CubeGame/CubePlayer.cpp
     CubeGame/CylinderPart.cpp
@@ -23,6 +24,7 @@ set(APP_SOURCES
     CubeGame/GameItemInstance.cpp
     CubeGame/GameItemMgr.cpp
     CubeGame/GameNodeEditor.cpp
+    CubeGame/UI/NodeGraphCanvas.cpp
     CubeGame/GamePart.cpp
     CubeGame/GamePartRenderMgr.cpp
     CubeGame/GameState.cpp
@@ -38,7 +40,6 @@ set(APP_SOURCES
     CubeGame/Island.cpp
     CubeGame/LaserBullet.cpp
     CubeGame/LiftPart.cpp
-    CubeGame/LoadingUI.cpp
     CubeGame/NodeEditorNodes/AssignNode.cpp
     CubeGame/NodeEditorNodes/BearingPartNode.cpp
     CubeGame/NodeEditorNodes/ButtonPartNode.cpp
@@ -70,11 +71,13 @@ set(APP_SOURCES
     CubeGame/Projectile.cpp
     CubeGame/ProjectileBullet.cpp
     CubeGame/ResNode.cpp
+    CubeGame/Editor/BuilderPicking.cpp
     CubeGame/Editor/BulldozerTarget.cpp
     CubeGame/Editor/EditorController.cpp
     CubeGame/Editor/RailEditingController.cpp
     CubeGame/Editor/TerrainBrushPreview.cpp
     CubeGame/Editor/TerrainEditingController.cpp
+    CubeGame/Editor/VegetationEditingController.cpp
     CubeGame/Rail/RailBuildTool.cpp
     CubeGame/Rail/RailLine.cpp
     CubeGame/Rail/RailLinePreviewVisual.cpp
@@ -96,15 +99,13 @@ set(APP_SOURCES
     CubeGame/ThrusterPart.cpp
     CubeGame/TriggerNode.cpp
     CubeGame/UI/EditorPanel.cpp
-    CubeGame/UI/HudUI.cpp
     CubeGame/UI/InspectPanel.cpp
     CubeGame/UI/InventoryUI.cpp
     CubeGame/UI/KeyMapper.cpp
     CubeGame/UI/LoadWorldUI.cpp
     CubeGame/UI/NewWorldSettingUI.cpp
     CubeGame/UI/PainterUI.cpp
-    CubeGame/UI/RailEditorImGuiView.cpp
-    CubeGame/UI/TerrainEditorImGuiView.cpp
+    CubeGame/UI/RailWorkbench.cpp
     CubeGame/UIHelper.cpp
     CubeGame/Vehicle.cpp
     CubeGame/VehicleBroswer.cpp
@@ -178,6 +179,7 @@ set(APP_HEADERS
     CubeGame/CannonPart.h
     CubeGame/ControlPart.h
     CubeGame/GameState.h
+    CubeGame/LayoutVegetation.h
     CubeGame/CropSystem.h
     CubeGame/CubePlayer.h
     CubeGame/CylinderPart.h
@@ -186,6 +188,7 @@ set(APP_HEADERS
     CubeGame/GameItemInstance.h
     CubeGame/GameItemMgr.h
     CubeGame/GameNodeEditor.h
+    CubeGame/UI/NodeGraphCanvas.h
     CubeGame/GamePart.h
     CubeGame/GamePartRenderMgr.h
     CubeGame/GamePartRenderNode.h
@@ -233,12 +236,14 @@ set(APP_HEADERS
     CubeGame/Projectile.h
     CubeGame/ProjectileBullet.h
     CubeGame/ResNode.h
+    CubeGame/Editor/BuilderPicking.h
     CubeGame/Editor/BulldozerTarget.h
     CubeGame/Editor/EditorController.h
     CubeGame/Editor/EditorState.h
     CubeGame/Editor/RailEditingController.h
     CubeGame/Editor/TerrainBrushPreview.h
     CubeGame/Editor/TerrainEditingController.h
+    CubeGame/Editor/VegetationEditingController.h
     CubeGame/Rail/RailBuildTool.h
     CubeGame/Rail/RailLine.h
     CubeGame/Rail/RailLinePreviewVisual.h
@@ -261,15 +266,13 @@ set(APP_HEADERS
     CubeGame/ThrusterPart.h
     CubeGame/TriggerNode.h
     CubeGame/UI/EditorPanel.h
-    CubeGame/UI/HudUI.h
     CubeGame/UI/InspectPanel.h
     CubeGame/UI/InventoryUI.h
     CubeGame/UI/KeyMapper.h
     CubeGame/UI/LoadWorldUI.h
     CubeGame/UI/NewWorldSettingUI.h
     CubeGame/UI/PainterUI.h
-    CubeGame/UI/RailEditorImGuiView.h
-    CubeGame/UI/TerrainEditorImGuiView.h
+    CubeGame/UI/RailWorkbench.h
     CubeGame/UIHelper.h
     CubeGame/Vehicle.h
     CubeGame/VehicleBroswer.h

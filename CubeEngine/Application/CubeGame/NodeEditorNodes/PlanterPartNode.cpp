@@ -10,10 +10,7 @@ namespace tzw
 		PlanterPartNode::syncName();
 	}
 
-	void PlanterPartNode::privateDraw()
-	{
-		handleNameEdit();
-	}
+
 
 	GamePart* PlanterPartNode::getProxy()
 	{

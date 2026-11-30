@@ -1,42 +1,27 @@
 #include "NewWorldSettingUI.h"
+#include <cstdio>
 
 namespace tzw
 {
-	void NewWorldSettingUI::drawIMGUI(bool* isOpen)
-	{
-		auto screenSize = Engine::shared()->winSize();
-		ImGui::SetNextWindowPos(ImVec2(screenSize.x / 2.0, screenSize.y / 2.0), ImGuiCond_Always, ImVec2(0.5, 0.5));
-		ImGui::Begin(TRC(u8"创建世界设定"),isOpen, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse);
-		if(ImGui::InputText("World Name",m_worldInfo.m_gameName, 64))
-		{
-		}
-		ImGui::Text("Procedural Terrain Type:");
-		ImGui::SameLine();
-		if(ImGui::RadioButton(TRC("Flat World"), m_worldInfo.m_terrainProceduralType == 0))
-		{
-			m_worldInfo.m_terrainProceduralType = 0;
-		}
-		ImGui::SameLine();
-		if(ImGui::RadioButton(TRC("Wild Land World"), m_worldInfo.m_terrainProceduralType == 1))
-		{
-			m_worldInfo.m_terrainProceduralType = 1;
-		}
-
-		if(ImGui::Button("Create"))
-		{
-			if(m_onCreate)
-			{
-				m_onCreate(m_worldInfo);
-			}
-		}
-		ImGui::End();
-	}
-	NewWorldSettingUI::NewWorldSettingUI():m_onCreate(nullptr)
-	{
-	}
-	WorldInfo NewWorldSettingUI::getWorldInfo() const
-	{
-		return m_worldInfo;
-	}
-
+void NewWorldSettingUI::fields(GUIWindow& f)
+{
+    f.addTextInput("name", u8"世界名称", m_worldInfo.m_gameName,
+                   [this](const std::string& name)
+                   {
+                       if (name.size() < sizeof(m_worldInfo.m_gameName))
+                           std::snprintf(m_worldInfo.m_gameName, sizeof(m_worldInfo.m_gameName), "%s",
+                                         name.c_str());
+                   });
+    f.addRadioGroup("terrain",
+                    {{"0", u8"平坦世界", [this] { m_worldInfo.m_terrainProceduralType = 0; }},
+                     {"1", u8"自然地形", [this] { m_worldInfo.m_terrainProceduralType = 1; }}},
+                    std::to_string(m_worldInfo.m_terrainProceduralType));
+    f.addButton("create", u8"创建世界",
+                [this]
+                {
+                    if (m_onCreate)
+                        m_onCreate(m_worldInfo);
+                })
+        .setEnable(m_worldInfo.m_gameName[0] != 0);
+}
 }

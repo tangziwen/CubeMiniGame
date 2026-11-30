@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "CannonPart.h"
 #include "Scene/SceneMgr.h"
 #include "Collision/PhysicsMgr.h"
@@ -130,23 +131,15 @@ GamePartType CannonPart::getType()
 	return GamePartType::GAME_PART_CANNON;
 }
 
-void CannonPart::drawInspect()
+void CannonPart::inspectFields(GUIWindow& f)
 {
-	drawInspectNameEdit();
-	float force = getFiringVelocity();
-	if(ImGui::InputFloat(TRC(u8"投射物初速度"), &force))
-	{
-		setFiringVelocity(force);
-	}
-	float recoil = getRecoil();
-	if(ImGui::InputFloat(TRC(u8"后坐力"), &recoil))
-	{
-		setRecoil(recoil);
-	}
-	if(ImGui::RadioButton(TRC(u8"抛射物"),m_bulletMode == 0)) m_bulletMode = 0;
-	if(ImGui::RadioButton(TRC(u8"激光"),m_bulletMode == 1)) m_bulletMode = 1;
-	if(ImGui::RadioButton(TRC(u8"脉冲激光"),m_bulletMode == 2)) m_bulletMode = 2;
-	
+    inspectName(f);
+    f.addNumber("velocity",u8"投射物初速度",getFiringVelocity(),[this](float v){setFiringVelocity(v);});
+    f.addNumber("recoil",u8"后坐力",getRecoil(),[this](float v){setRecoil(v);});
+    const char* modes[]={u8"抛射物",u8"激光",u8"脉冲激光"};
+    std::vector<GUIChoice> choices;
+    for(int i=0;i<3;++i)choices.push_back({std::to_string(i),modes[i],[this,i]{m_bulletMode=i;}});
+    f.addRadioGroup("modes",std::move(choices),std::to_string(m_bulletMode));
 }
 
 void CannonPart::use()

@@ -1,6 +1,7 @@
 #ifndef TZW_DRAWABLE2D_H
 #define TZW_DRAWABLE2D_H
 #include "Drawable.h"
+#include <functional>
 #include "../Math/vec2.h"
 namespace tzw {
 
@@ -20,7 +21,10 @@ public:
 	Matrix44 getLocalTransform() override;
 
     virtual void setAlpha(float alphaValue);
-	void setIsVisible(bool isDrawable) override;
+    void setIsVisible(bool visible) override;
+    bool isVisibleInLayout() const { return m_requestedVisible; }
+    void setClippedByLayout(bool clipped);
+    std::function<void()> onLayoutChanged;
 	void setUpTransFormation(TransformationInfo &info) override;
     virtual bool isOutOfScreen();
     void recacheAABB();
@@ -32,6 +36,9 @@ protected:
     vec2 m_anchorPointInPoints;
     AABB m_localAABB;
     AABB m_worldAABBCache;
+private:
+    bool m_requestedVisible = true;
+    bool m_layoutClipped = false;
 };
 
 

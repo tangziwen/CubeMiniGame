@@ -11,10 +11,7 @@ namespace tzw
 		ControlPartNode::syncName();
 	}
 
-	void ControlPartNode::privateDraw()
-	{
-		handleNameEdit();
-	}
+
 
 	void ControlPartNode::onLinkOut(int startID, int endID, GraphNode* other)
 	{

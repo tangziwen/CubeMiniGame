@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "ConstantIntNode.h"
 #include "CubeGame/CannonPart.h"
 
@@ -11,17 +12,10 @@ namespace tzw
 		m_attr->m_localAttrValue.setInt(0);
 	}
 
-	void ConstantIntNode::privateDraw()
-	{
-		int intValue = m_attr->m_localAttrValue.getInt();
-		ImGui::PushItemWidth(80);
-		bool isInput = ImGui::InputInt("",&intValue);
-		ImGui::PopItemWidth();
-		if(isInput)
-		{ 
-			m_attr->m_localAttrValue.setInt(intValue);
-		}
-	}
+	void ConstantIntNode::inspectionFields(GUIWindow& f)
+{
+    f.addInteger("constant/"+std::to_string(m_nodeID),u8"常量",m_attr->m_localAttrValue.getInt(),[this](int v){m_attr->m_localAttrValue.setInt(v);});
+}
 
 	void ConstantIntNode::load(rapidjson::Value& partData)
 	{

@@ -7,6 +7,7 @@
 #include <functional>
 namespace tzw {
 
+class Sprite;
 class Button: public Drawable2D,public EventListener
 {
 public:
@@ -16,7 +17,11 @@ public:
         SimpleFrame,
     };
     Button();
-    static Button * create(std::string str);
+    ~Button() override;
+    void setCaption(const std::string& text);
+    void setIcon(Texture* texture, vec2 uv0={0,0}, vec2 uv1={1,1});
+    void fitCaptionToFrame() { m_fitCaption=true; fitCaption(); }
+    static Button * create(std::string str, Font* font = nullptr);
     static Button * create(vec4 color,vec2 Size);
     void setStr(std::string str);
 	bool onMouseRelease(int button,vec2 pos) override;
@@ -32,9 +37,17 @@ public:
     void manualTrigger();
 
     GUIFrame *getFrameBG() const;
-    void setEnable(bool isEnable);
+    virtual void setEnable(bool isEnable);
     bool isEnable() {return m_enable;};
+protected:
+    void setCaptionInset(float inset, float endInset=3) {m_captionInset=inset; m_captionEndInset=endInset;}
+    void setButtonFrameVisible(bool visible);
+    void initText(const std::string& text, Font* font);
 private:
+    void fitCaption();
+    Sprite* m_icon=nullptr;
+    bool m_fitCaption=false;
+    float m_captionInset=4, m_captionEndInset=3;
     void init();
     void adjustBorders();
     void initBorders();
@@ -43,7 +56,7 @@ private:
     std::function <void(Button *)> m_onBtnClicked;
     bool m_isTouched;
     GUIFrame * m_frameBG;
-    LabelNew * m_label;
+    LabelNew * m_label = nullptr;
 	int m_evtBtn;
 	vec2 m_evtPos;
     bool m_enable = true;

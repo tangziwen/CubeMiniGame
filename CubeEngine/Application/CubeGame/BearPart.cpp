@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "BearPart.h"
 #include "Interface/Drawable3D.h"
 #include "3D/Primitive/CylinderPrimitive.h"
@@ -150,63 +151,20 @@ void BearPart::generateName()
 		}
 	}
 
-	void BearPart::drawInspect()
-	{
-		if(drawInspectNameEdit())
-		{
-			static_cast<ResNode *>(m_graphNode)->syncName();
-		}
-		//control the bearing turn direction
-		ImGui::Text(TRC(u8"旋转方向"));
-		auto click_left = false, click_right = false;
-		click_left = ImGui::RadioButton(TRC(u8"左"), !m_isFlipped);ImGui::SameLine(); click_right = ImGui::RadioButton(TRC(u8"右"), m_isFlipped);
-		
-		if(click_left) 
-		{
-			m_isFlipped = false;
-		}
-		if(click_right) 
-		{
-			m_isFlipped = true;
-		}
-		if(click_left || click_right) 
-		{
-			updateFlipped();        
-		}
-		
-		auto click_steer = false, click_bear = false;
-		ImGui::Text(TRC(u8"是否为舵机"));
-		click_steer = ImGui::RadioButton(TRC(u8"舵机"), getIsSteering());ImGui::SameLine(); click_bear = ImGui::RadioButton(TRC(u8"普通轴承"), !getIsSteering());
-		
-		if(click_steer || click_bear)
-		{
-			setIsSteering(click_steer);
-		}
-		ImGui::Text(TRC(u8"是否开启角度限制"));
-		bool isCurrAngleLimit;
-		float angle_low;
-		float angle_high;
-		getAngleLimit(isCurrAngleLimit, angle_low, angle_high);
-		auto click_angle_yes = false, click_angle_no = false;
-		click_angle_yes = ImGui::RadioButton(TRC(u8"开启"), isCurrAngleLimit);ImGui::SameLine(); click_angle_no = ImGui::RadioButton(TRC(u8"关闭"), !isCurrAngleLimit);
-		if(isCurrAngleLimit)
-		{
-			bool isInput = false;
-			ImGui::PushItemWidth(80);
-			isInput |= ImGui::InputFloat(TRC(u8"最小角度"), &angle_low);
-			isInput |= ImGui::InputFloat(TRC(u8"最大角度"), &angle_high);
-			ImGui::PopItemWidth();
-			if(isInput)
-			{
-				setAngleLimit(true, angle_low, angle_high);
-			}
-		}
-		if(click_angle_yes || click_angle_no)
-		{
-			setAngleLimit(click_angle_yes, angle_low, angle_high);
-		}
-
-	}
+	void BearPart::inspectFields(GUIWindow& f)
+{
+    inspectName(f);
+    f.addButton("direction",m_isFlipped ? u8"旋转方向   右" : u8"旋转方向   左",[this]{m_isFlipped=!m_isFlipped; updateFlipped();});
+    f.addCheckBox("steer",u8"舵机",getIsSteering(),[this](bool value){setIsSteering(value);});
+    bool limit; float low,high;
+    getAngleLimit(limit,low,high);
+    f.addCheckBox("limit",u8"角度限制",limit,[this,low,high](bool value){setAngleLimit(value,low,high);});
+    if (limit)
+    {
+        f.addNumber("min",u8"最小角度",low,[this](float v){bool b; float l,h; getAngleLimit(b,l,h); setAngleLimit(b,v,h);});
+        f.addNumber("max",u8"最大角度",high,[this](float v){bool b; float l,h; getAngleLimit(b,l,h); setAngleLimit(b,l,v);});
+    }
+}
 	static Matrix44 groupMatNode(vec3 pos, vec3 normal, vec3 up, Matrix44 reservedMat)
 	{
 	Matrix44 mat;

@@ -9,7 +9,8 @@ class GUIFrame: public Drawable2D
 {
 public:
     GUIFrame();
-    void setRenderRect();
+    ~GUIFrame() override;
+    virtual void setRenderRect();
     static GUIFrame * create(vec4 color,vec2 size);
     static GUIFrame * create(vec4 color);
     static GUIFrame * create(vec2 size);
@@ -18,7 +19,7 @@ public:
     bool isInTheRect(vec2 touchPos);
 	void setColor(vec4 color) override;
 	void setColor(vec3 color) override;
-private:
+protected:
     Mesh * m_mesh;
 };
 

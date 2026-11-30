@@ -70,6 +70,11 @@ if(MSVC)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(GUILayoutTests Tests/GUILayoutTests.cpp)
+    target_compile_features(GUILayoutTests PRIVATE cxx_std_17)
+    target_link_libraries(GUILayoutTests PRIVATE CubeEngine)
+    add_test(NAME GUILayoutTests COMMAND GUILayoutTests)
+
     add_executable(BuilderInteractionTests Tests/BuilderInteractionTests.cpp)
     target_compile_features(BuilderInteractionTests PRIVATE cxx_std_17)
     target_include_directories(BuilderInteractionTests PRIVATE

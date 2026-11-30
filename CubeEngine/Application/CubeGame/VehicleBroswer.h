@@ -1,31 +1,17 @@
 #pragma once
-#include "2D/IMGUISystem.h"
-#include <functional>
-
+#include "2D/GUITitledFrame.h"
 namespace tzw
 {
+class VehicleBroswer
+{
+  public:
+    void fields(GUIWindow& fields);
+    void refreshDir(std::string dir);
+    void open();
+    std::function<void(std::string)> m_saveCallBack, m_loadCallBack;
 
-
-	struct VehicleFileInfo_broswer
-	{
-		std::string fileName;
-	};
-	class VehicleBroswer : public IMGUIObject
-	{
-	public:
-		// 通过 IMGUIObject 继承
-		void drawIMGUI(bool * isOpen) override;
-		VehicleBroswer();
-		void refreshDir(std::string dir);
-		void open();
-		std::function<void(std::string)> m_saveCallBack;
-		std::function<void(std::string)> m_loadCallBack;
-    private:
-		bool m_loadOpen;
-		bool m_saveOpen;
-		std::vector<VehicleFileInfo_broswer *> m_fileNameList;
-		std::string m_currSelected;
-		std::string m_currDir;
-	};
-
+  private:
+    std::vector<std::string> m_files;
+    std::string m_dir = "./Data/PlayerData/Vehicles/", m_selected;
+};
 }

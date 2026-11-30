@@ -14,10 +14,7 @@ namespace tzw
 		m_stateAttr = addOut(TR(u8"状态信号"));
 	}
 
-	void ButtonPartNode::privateDraw()
-	{
-		handleNameEdit();
-	}
+
 
 	GamePart* ButtonPartNode::getProxy()
 	{

@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "ThrusterPart.h"
 #include "Scene/SceneMgr.h"
 #include "Collision/PhysicsMgr.h"
@@ -208,17 +209,10 @@ ThrusterPart::~ThrusterPart()
 	BuildingSystem::shared()->removeThruster(this);
 	delete m_graphNode;
 }
-void ThrusterPart::drawInspect()
+void ThrusterPart::inspectFields(GUIWindow& f)
 {
-	if(drawInspectNameEdit())
-	{
-		static_cast<ResNode *>(m_graphNode)->syncName();
-	}
-	float force = getThrusterForce();
-	if(ImGui::InputFloat(TRC(u8"推力"), &force))
-	{
-		setThrusterForce(force);
-	}
+    inspectName(f);
+    f.addNumber("force",u8"推力",getThrusterForce(),[this](float v){setThrusterForce(v);});
 }
 
 bool ThrusterPart::isNeedDrawInspect()

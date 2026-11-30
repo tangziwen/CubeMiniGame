@@ -1,5 +1,4 @@
 #pragma once
-#include "2D/IMGUISystem.h"
 
 #include "CubeGame/ResNode.h"
 namespace tzw {
@@ -8,7 +7,7 @@ struct SpringPartNode : public ResNode
 {
 public:
 	SpringPartNode(SpringPart * part);
-	void privateDraw() override;
+
 	void onLinkOut(int startID, int endID, GraphNode * other) override;
 	virtual void load(rapidjson::Value& partData);
 	void syncName() override;

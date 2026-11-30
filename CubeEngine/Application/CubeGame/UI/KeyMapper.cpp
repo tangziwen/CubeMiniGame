@@ -1,5 +1,4 @@
 #include "KeyMapper.h"
-// #include "imgui.h"
 
 #include "Utility/log/Log.h"
 #include "Engine/Engine.h"
@@ -9,18 +8,6 @@
 #include "Event/EventMgr.h"
 namespace tzw
 {
-	void KeyMapper::drawIMGUI(bool* isOpen)
-	{
-		ImGui::SetNextWindowFocus();
-		auto screenSize = Engine::shared()->winSize();
-		ImGui::SetNextWindowPos(ImVec2(screenSize.x / 2.0, screenSize.y / 2.0), ImGuiCond_Always, ImVec2(0.5, 0.5));
-		ImGui::Begin("KeyMapper",0,ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDecoration);
-		IMGUISystem::shared()->imguiUseLargeFont();
-		ImGui::Text("Please Press Any Key To Bind");
-		ImGui::PopFont();
-		ImGui::End();
-	}
-
 	KeyMapper::KeyMapper():m_isOpen(false), m_changeCB(nullptr)
 	{
 		setIsSwallow(true);

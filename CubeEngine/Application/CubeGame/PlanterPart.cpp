@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "PlanterPart.h"
 #include "Scene/SceneMgr.h"
 #include "Collision/PhysicsMgr.h"
@@ -42,8 +43,9 @@ GamePartType PlanterPart::getType()
 	return GamePartType::GAME_PART_PLANTER;
 }
 
-void PlanterPart::drawInspect()
+void PlanterPart::inspectFields(GUIWindow& f)
 {
+
 }
 
 void PlanterPart::use()

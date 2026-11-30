@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "KeyPairTriggerNode.h"
 #include "CubeGame/GameUISystem.h"
 #include "CubeGame/BehaviorNode.h"
@@ -22,47 +23,12 @@ namespace tzw
 
 	}
 
-	void KeyPairTriggerNode::privateDraw()
-	{
-		{
-			int intValue = m_keyCodeA;
-			ImGui::PushItemWidth(80);
-			ImGui::Text("Signal -1 Key: %c", char(m_keyCodeA));
-			ImGui::SameLine();
-			if(ImGui::Button("Change##KeyCodeA"))
-			{
-				KeyMapper::shared()->open([this](int keyCode)
-				{
-					if(keyCode != this->m_keyCodeB)
-					{
-						this->m_keyCodeA = keyCode;
-					}
-				});
-			}
-			ImGui::PopItemWidth();
-		}
-		{
-			int intValue = m_keyCodeB;
-			ImGui::PushItemWidth(80);
-			ImGui::Text("Signal  1 Key: %c", char(m_keyCodeB));
-			ImGui::SameLine();
-			if(ImGui::Button("Change##KeyCodeB"))
-			{
-				KeyMapper::shared()->open([this](int keyCode)
-				{
-					if(keyCode != this->m_keyCodeA)
-					{
-						this->m_keyCodeB = keyCode;
-					}
-				});
-			}
-			ImGui::PopItemWidth();
-		}
-		if(ImGui::RadioButton("Is Need On Seat", m_isNeedOnSeat))
-		{
-			m_isNeedOnSeat = !m_isNeedOnSeat;
-		}
-	}
+	void KeyPairTriggerNode::inspectionFields(GUIWindow& f)
+{
+    f.addButton("negative",u8"负信号按键   "+std::to_string(m_keyCodeA),[this]{KeyMapper::shared()->open([this](int k){if(k!=m_keyCodeB) m_keyCodeA=k;});});
+    f.addButton("positive",u8"正信号按键   "+std::to_string(m_keyCodeB),[this]{KeyMapper::shared()->open([this](int k){if(k!=m_keyCodeA) m_keyCodeB=k;});});
+    f.addCheckBox("seat",u8"需要坐在座椅上",m_isNeedOnSeat,[this](bool value){m_isNeedOnSeat=value;});
+}
 
 	void KeyPairTriggerNode::handleKeyPress(int keyCode)
 	{

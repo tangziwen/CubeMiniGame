@@ -11,10 +11,7 @@ namespace tzw
 		SpringPartNode::syncName();
 	}
 
-	void SpringPartNode::privateDraw()
-	{
-		handleNameEdit();
-	}
+
 
 	GamePart* SpringPartNode::getProxy()
 	{

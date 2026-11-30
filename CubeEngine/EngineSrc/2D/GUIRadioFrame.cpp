@@ -1,4 +1,5 @@
 #include "GUIRadioFrame.h"
+#include "GUIRadioButton.h"
 #include <algorithm>
 
 namespace tzw {
@@ -36,7 +37,7 @@ GUIRadioFrame *GUIRadioFrame::create(std::string titleText)
 
 void GUIRadioFrame::addRadioButton(std::string buttonName,std::function<void(Button*)> btnCallback)
 {
-	Button * startBtn = Button::create(buttonName);
+	Button * startBtn = GUIRadioButton::create(buttonName);
 	startBtn->setOnBtnClicked(std::bind(&GUIRadioFrame::onButtonClicked,this,std::placeholders::_1));
 	this->addChild(startBtn);
 	m_buttonCallbackMap[startBtn] = btnCallback;
@@ -55,6 +56,7 @@ void GUIRadioFrame::setExpandType(const ExpandType &expandType)
 
 void GUIRadioFrame::flush()
 {
+	if(m_btnList.empty())return;
 	focusAndTintColor(m_btnList.front());
 	switch(m_expandType)
 	{
@@ -119,10 +121,10 @@ void GUIRadioFrame::focusAndTintColor(Button *btn)
 {
 	if(m_focusBtn)
 	{
-		m_focusBtn->getLabel()->setColor(vec3(1.0,1.0,1.0));
+		static_cast<GUIRadioButton*>(m_focusBtn)->setChecked(false);
 	}
 	m_focusBtn = btn;
-	m_focusBtn->getLabel()->setColor(vec3(1.0,0.0,0.0));
+	static_cast<GUIRadioButton*>(m_focusBtn)->setChecked(true);
 }
 
 void GUIRadioFrame::initTipsLabel()

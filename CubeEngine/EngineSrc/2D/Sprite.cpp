@@ -1,4 +1,5 @@
 #include "Sprite.h"
+#include "RetainedUISystem.h"
 #include "../Scene/SceneMgr.h"
 #include "EngineSrc/3D/Effect/EffectMgr.h"
 #include "Technique/MaterialPool.h"
@@ -29,6 +30,7 @@ Sprite *Sprite::createWithColor(vec4 color,vec2 contentSize)
 
 Sprite::~Sprite()
 {
+    if(m_mesh)RetainedUISystem::shared()->retireGeometry(m_mesh);
     if (getParent())
     {
         removeFromParent();
@@ -74,7 +76,6 @@ void Sprite::initWithTexture(Texture *texture)
 
 void Sprite::initWithColor(vec4 color,vec2 contentSize)
 {
-	m_material = new MaterialInstance();
     m_mesh = new tzw::Mesh();
     setUpTechnique();
     m_material->ensureUniqueMaterial()->setDrawPassType(DrawPassType::GUI);

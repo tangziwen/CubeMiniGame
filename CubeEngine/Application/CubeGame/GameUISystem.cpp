@@ -1,3 +1,4 @@
+#include "2D/GUIWindowMgr.h"
 #include "GameUISystem.h"
 
 #include "EngineSrc/CubeEngine.h"
@@ -9,42 +10,21 @@
 #include "Event/EventMgr.h"
 #include "Technique/MaterialPool.h"
 #include "3D/Sky.h"
-#include "Collision/PhysicsMgr.h"
 #include "Utility/math/TbaseMath.h"
 #include "BuildingSystem.h"
-#include "2D/IMGUISystem.h"
-#include "../../EngineSrc/2D/imnodes.h"
-#include "ScriptPy/ScriptPyMgr.h"
-#include "rapidjson/filewritestream.h"
-#include "rapidjson/writer.h"
-#include "rapidjson/document.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 
 #include "UIHelper.h"
 
-#include "dirent.h"
-#include "Shader/ShaderMgr.h"
-#include "2D/imgui_internal.h"
-#include "algorithm"
-#include "ThrusterPart.h"
-#include "3D/Particle/ParticleEmitter.h"
-#include "3D/Particle/ParticleUpdateColorModule.h"
-#include "3D/Particle/ParticleInitAlphaModule.h"
-#include "3D/Particle/ParticleInitLifeSpanModule.h"
-#include "3D/Particle/ParticleUpdateSizeModule.h"
-#include "3D/Particle/ParticleInitVelocityModule.h"
-#include "3D/Particle/ParticleInitSizeModule.h"
-#include "3D/Particle/ParticleInitPosModule.h"
 #include "VehicleBroswer.h"
-#include "PartSurfaceMgr.h"
 #include "Base/TranslationMgr.h"
-#include "2D/imgui_markdown.h"
 #include "Utility/file/Tfile.h"
 #include "LoadingUI.h"
 #include "GameState.h"
-#include "Action/ActionCalFunc.h"
 #include "Base/TimerMgr.h"
 #include "Engine/WorkerThreadSystem.h"
-#include "GameItemMgr.h"
 #include "UI/KeyMapper.h"
 #include "UI/LoadWorldUI.h"
 #include "UI/NewWorldSettingUI.h"
@@ -53,796 +33,528 @@
 #include "2D/NotificationSystem.h"
 #include "UI/EditorPanel.h"
 
-
-namespace tzw {
-
-
-static std::set<WindowType> m_currOpenWindowSet;
-
-static void exitNow(Button * btn)
-{
-    exit(0);
-}
-
-static void onOption(Button * btn)
+namespace tzw
 {
 
-}
-GameUISystem::GameUISystem(): m_isShowProfiler(false), m_isShowConsole(false),
-                              m_isOpenTerrain(false), m_isOpenRenderEditor(false),
-                              m_fileBrowser(nullptr), m_NewWorldSettingUI(nullptr), m_loadWorldUI(nullptr),
-                              m_painterUI(nullptr),
-                              m_crossHair(nullptr), m_isVisible(false), m_preAnyShow(false),
-                              m_crossHairTipsInfo(nullptr), m_curInspectPart(nullptr), m_currControlPart(nullptr)
+GameUISystem::GameUISystem() : m_helperData(Tfile::shared()->getData("helpMain.md", true)) {}
 
-{
-	m_helperData = Tfile::shared()->getData("helpMain.md", true);
-}
-
-	Texture * testIcon = nullptr;
-	Texture * settingIcon = nullptr;
-	Texture * bluePrintIcon = nullptr;
-	Texture * helpIcon = nullptr;
-	Texture * homeIcon = nullptr;
-	Texture * packageIcon = nullptr;
 void GameUISystem::init()
 {
-	EventMgr::shared()->addStandaloneEventListener(this);
-	IMGUISystem::shared()->addObject(this);
-	m_isShowProfiler = false;
-	m_isShowConsole = false;
-	m_fileBrowser = new VehicleBroswer();
-	m_NewWorldSettingUI = new NewWorldSettingUI();
-	
-	m_NewWorldSettingUI->m_onCreate = [this](WorldInfo info)
-	{
-		auto fuck = [info, this ]
-		{
-			closeAllOpenedWindow();
-			GameWorld::shared()->startGame(info);
-			WorkerThreadSystem::shared()->pushMainThreadOrder(WorkerJob([&](){LoadingUI::shared()->hide();}));
-		};
-		TimerMgr::shared()->addTimer(new Timer(fuck, 0.1f));
-		//runa
-		LoadingUI::shared()->show();
-		
-	};
-	m_loadWorldUI = new LoadWorldUI();
-	m_loadWorldUI->m_onCreate = [this](std::string worldName)
-	{
-		auto fuck = [worldName, this ]
-		{
-			closeAllOpenedWindow();
-			GameWorld::shared()->loadGame(worldName);
-			WorkerThreadSystem::shared()->pushMainThreadOrder(WorkerJob([&](){LoadingUI::shared()->hide();}));
-		};
-		TimerMgr::shared()->addTimer(new Timer(fuck, 0.1f));
-		//runa
-		LoadingUI::shared()->show();
-	};
-	m_painterUI = new PainterUI();
-	m_inventoryUI = new InventoryUI();
-	m_editorPanel = new EditorPanel();
-	GameState::shared()->onPlayerModeChanged = [this](PlayerMode mode)
-	{
-		refreshCursorAndCrosshair();
-	};
-	m_fileBrowser->m_saveCallBack = [&](std::string fileName)
-	{
-		BuildingSystem::shared()->dumpVehicle(fileName);
-	};
-	m_fileBrowser->m_loadCallBack = [&](std::string fileName)
-	{
-		BuildingSystem::shared()->loadVehicle(fileName);
-	};
-	testIcon = TextureMgr::shared()->getByPath("UITexture/NodeEditor/ic_restore_white_24dp.png");
-	settingIcon = TextureMgr::shared()->getByPath("UITexture/Icon/icons8-gear-96.png");
-	bluePrintIcon = TextureMgr::shared()->getByPath("UITexture/Icon/icons8-blueprint-96.png");
-	helpIcon = TextureMgr::shared()->getByPath("UITexture/Icon/icons8-help-96.png");
-	homeIcon = TextureMgr::shared()->getByPath("UITexture/Icon/icons8-home-page-96.png");
-	packageIcon = TextureMgr::shared()->getByPath("UITexture/Icon/icons8-furniture-store-96.png");
-	
-	//hide();
+    setStandaloneEventPriority(110);
+    EventMgr::shared()->addStandaloneEventListener(this);
+    m_entry = GUIWindow::create("CubeEngine", {240, 260}, GUIDock::Center, 1100);
+    m_toolbar = GUIWindow::create(u8"模型台", {315, 85}, GUIDock::Top, 1035);
+    m_dialog = dialogFor(WindowType::MainMenu);
+    m_loading = GUIWindow::create(u8"加载中", {320, 100}, GUIDock::Center, 1300);
+    m_keyPrompt = GUIWindow::create(u8"绑定按键", {260, 85}, GUIDock::Center, 1290);
+    m_avatar = GUIWindow::create(u8"漫步", {360, 75}, GUIDock::TopLeft, 1030);
+    m_fileBrowser = new VehicleBroswer();
+    m_NewWorldSettingUI = new NewWorldSettingUI();
+    m_loadWorldUI = new LoadWorldUI();
+    m_inventoryUI = new InventoryUI();
+    m_painterUI = new PainterUI();
+    m_editorPanel = new EditorPanel();
+    m_NewWorldSettingUI->m_onCreate = [this](WorldInfo info)
+    {
+        if (LoadingUI::shared()->isVisible())
+            return;
+        LoadingUI::shared()->show();
+        TimerMgr::shared()->addTimer(new Timer(
+            [this, info]
+            {
+                closeAllOpenedWindow();
+                GameWorld::shared()->startGame(info);
+                WorkerThreadSystem::shared()->pushMainThreadOrder(WorkerJob([] { LoadingUI::shared()->hide(); }));
+            },
+            0.1f));
+    };
+    m_loadWorldUI->m_onCreate = [this](std::string name)
+    {
+        if (LoadingUI::shared()->isVisible())
+            return;
+        LoadingUI::shared()->show();
+        TimerMgr::shared()->addTimer(new Timer(
+            [this, name]
+            {
+                closeAllOpenedWindow();
+                GameWorld::shared()->loadGame(name);
+                WorkerThreadSystem::shared()->pushMainThreadOrder(WorkerJob([] { LoadingUI::shared()->hide(); }));
+            },
+            0.1f));
+    };
+    GameState::shared()->onPlayerModeChanged = [this](PlayerMode)
+    {
+        refreshCursorAndCrosshair();
+    };
+    m_fileBrowser->m_saveCallBack = [](std::string name)
+    {
+        BuildingSystem::shared()->dumpVehicle(name);
+    };
+    m_fileBrowser->m_loadCallBack = [](std::string name)
+    {
+        BuildingSystem::shared()->loadVehicle(name);
+    };
+    buildEntryMenu();
+    m_toolbar->flow(86);
+    m_toolbar->addButton("visit", u8"走进场景",
+                         [this]
+                         {
+                             auto* player = GameWorld::shared()->getPlayer();
+                             if (player && !player->visitLayout())
+                                 NotificationSystem::shared()->push(u8"请将画面中心对准可以落脚的地面",
+                                                                    NotificationLevel::Warning);
+                         });
+    m_toolbar->addButton("inventory", u8"背包", [this] { setWindowShow(WindowType::INVENTORY, true); });
+    m_toolbar->addButton("menu", u8"游戏菜单", [this] { openMainMenu(); });
+    m_graphCanvas.selectionChanged = [this]
+    {
+        m_dialog->invalidate();
+    };
+    m_avatar->addNote(u8"WASD 漫步 · 鼠标环顾 · Esc 或右键返回建造");
+    m_loadingStatus = &m_loading->addLabel("status", LoadingUI::shared()->getTipsInfo());
+    m_keyPrompt->addNote(u8"按一个键绑定，Esc 取消");
+    m_loading->setModal(true);
+    m_keyPrompt->setModal(true);
+}
+
+void GameUISystem::buildEntryMenu()
+{
+    m_entry->addButton("new", TRC("New Game"), [this] { setWindowShow(WindowType::NEW_WORLD_SETTING, true); });
+    m_entry->addButton("load", TRC("Load"), [this] { setWindowShow(WindowType::LOAD_WORLD, true); });
+    m_entry->addButton("options", TRC("Option"), [this] { setWindowShow(WindowType::OPTION_MENU, true); });
+    m_entry->addButton("help", TRC("Help"), [this] { setWindowShow(WindowType::HELP_PAGE, true); });
+    m_entry->addButton("exit", TRC("Exit"),
+                       []
+                       {
+                           TranslationMgr::shared()->dump();
+                           std::exit(0);
+                       });
+}
+
+void GameUISystem::onFrameUpdate(float delta)
+{
+    auto* world = GameWorld::shared();
+    bool running = world->getCurrentState() == GAME_STATE_RUNNING;
+    bool builder = running && GameState::shared()->getPlayerMode() == PlayerMode::Builder;
+    bool loading = LoadingUI::shared()->isVisible();
+    bool binding = KeyMapper::shared()->isOpen();
+    if (binding)
+        m_dialog->invalidate();
+    bool menu = isNeedShowWindow();
+    bool unobstructed = !menu && !loading && !binding;
+    m_entry->update(world->getCurrentState() == GAME_STATE_MAIN_MENU && unobstructed);
+    m_toolbar->update(builder && unobstructed);
+    m_editorPanel->updateUI(builder && unobstructed);
+    m_avatar->update(running && !builder && unobstructed);
+    if (menu && (m_windows.back() == WindowType::WORLD_SETTING || m_windows.back() == WindowType::Console))
+    {
+        m_liveElapsed += delta;
+        if (m_liveElapsed >= 0.25f)
+        {
+            m_liveElapsed = 0;
+            m_dialog->invalidate();
+        }
+    }
+    GameNodeEditor* graph = nullptr;
+    if (menu && m_windows.back() == WindowType::NODE_EDITOR && !loading && !binding && m_currControlPart &&
+        m_currControlPart->m_parent && m_currControlPart->m_parent->getVehicle())
+        graph = m_currControlPart->m_parent->getVehicle()->getEditor();
+    GUISplitLayout panes{};
+    if (graph)
+    {
+        panes = splitForInspector(Engine::shared()->winSize(), 330, {390, 480}, 10);
+        m_dialog->setDock(panes.stacked ? GUIDock::BottomRight : GUIDock::TopRight);
+        m_dialog->setPreferredSize(panes.detail.size);
+    }
+    m_graphCanvas.update(graph, panes.main);
+    m_dialog->update(menu && !loading && !binding);
+    m_keyPrompt->update(binding && !loading);
+    if (loading)
+        m_loadingStatus->setString(LoadingUI::shared()->getTipsInfo());
+    m_loading->update(loading);
+    FPSCamera::setInputBlocked(true);
+    OrbitCamera::setInputBlocked(true);
+    EditorCamera::setInputBlocked(!builder || !unobstructed || (GUIWindowMgr::shared()->focusedText() != nullptr));
+    EditorCamera::setMouseInputBlocked(!builder || !unobstructed || GUIWindowMgr::shared()->hasPointerCapture() ||
+                                       GUIWindowMgr::shared()->coversScreenPoint(Engine::shared()->getMousePos()));
+    if (running && m_preAnyShow != isAnyShow())
+        refreshCursorAndCrosshair();
+}
+
+void GameUISystem::windowFields(WindowType type, GUIWindow& f)
+{
+    switch (type)
+    {
+    case WindowType::NEW_WORLD_SETTING:
+        m_NewWorldSettingUI->fields(f);
+        break;
+    case WindowType::LOAD_WORLD:
+        m_loadWorldUI->fields(f);
+        break;
+    case WindowType::OPTION_MENU:
+        m_option.fields(f);
+        break;
+    case WindowType::INVENTORY:
+        m_inventoryUI->fields(f);
+        break;
+    case WindowType::VEHICLE_FILE_BROWSER:
+        m_fileBrowser->fields(f);
+        break;
+    case WindowType::PAINTER:
+        m_painterUI->fields(f);
+        break;
+    case WindowType::ATTRIBUTE_WINDOW:
+        if (m_curInspectPart)
+            m_curInspectPart->inspectFields(f);
+        break;
+    case WindowType::NODE_EDITOR:
+        if (m_currControlPart && m_currControlPart->m_parent && m_currControlPart->m_parent->getVehicle())
+            m_currControlPart->m_parent->getVehicle()->getEditor()->fields(f);
+        break;
+    case WindowType::RESUME_MENU:
+        f.addButton("resume", TRC(u8"继续"), [this] { closeAllOpenedWindow(); });
+        f.addButton("save", TRC(u8"保存世界"),
+                    [this]
+                    {
+                        GameWorld::shared()->saveGame("Data/PlayerData/Save/World.json");
+                        closeAllOpenedWindow();
+                    });
+        f.addButton("inventory", u8"背包", [this] { setWindowShow(WindowType::INVENTORY, true); });
+        f.addButton("vehicles", u8"载具存取", [this] { setWindowShow(WindowType::VEHICLE_FILE_BROWSER, true); });
+        f.addButton("paint", u8"喷漆", [this] { setWindowShow(WindowType::PAINTER, true); });
+        f.addButton("world", TRC("WorldSetting"), [this] { setWindowShow(WindowType::WORLD_SETTING, true); });
+        f.addButton("options", TRC(u8"选项"), [this] { setWindowShow(WindowType::OPTION_MENU, true); });
+        f.addButton("help", TRC("Help"), [this] { setWindowShow(WindowType::HELP_PAGE, true); });
+        f.addButton("console", "Console", [this] { setWindowShow(WindowType::Console, true); });
+        f.addButton("about", TRC(u8"关于"), [this] { setWindowShow(WindowType::ABOUT, true); });
+        f.addButton("exit", TRC(u8"退出"),
+                    []
+                    {
+                        TranslationMgr::shared()->dump();
+                        std::exit(0);
+                    });
+        break;
+    case WindowType::HELP_PAGE:
+        f.addNote(m_helperData.getString());
+        break;
+    case WindowType::ABOUT:
+        f.addNote("Cube-Engine By Tzw.\ntzwtangziwen@163.com\nhttps://github.com/tangziwen/Cube-Engine");
+        break;
+    case WindowType::Console:
+    {
+        auto* console = ConsolePanel::shared();
+        auto execute = [this, console](const std::string& command)
+        {
+            if (!command.empty())
+                console->ExecCommand(command.c_str());
+            m_command.clear();
+            m_dialog->invalidate();
+            m_dialog->resetScroll();
+        };
+        auto& command = f.addTextInput("command", u8"命令", m_command,
+                                       [this](const std::string& value) { m_command = value; });
+        command.editKey = [console, execute](int key, std::string& draft)
+        {
+            if (key == TZW_KEY_ENTER || key == TZW_KEY_KP_ENTER)
+            {
+                execute(draft);
+                draft.clear();
+                return true;
+            }
+            if (key == TZW_KEY_UP || key == TZW_KEY_DOWN)
+            {
+                auto& pos = console->HistoryPos;
+                if (key == TZW_KEY_UP && console->History.Size)
+                    pos = pos < 0 ? console->History.Size - 1 : (std::max)(0, pos - 1);
+                if (key == TZW_KEY_DOWN && pos >= 0 && ++pos >= console->History.Size)
+                    pos = -1;
+                draft = pos < 0 ? "" : console->History[pos];
+                return true;
+            }
+            if (key != TZW_KEY_TAB)
+                return false;
+            auto start = draft.find_last_of(" ,;\t");
+            start = start == std::string::npos ? 0 : start + 1;
+            auto prefix = draft.substr(start);
+            std::string completion;
+            for (auto candidate : console->Commands)
+            {
+                if (ConsolePanel::Strnicmp(candidate, prefix.c_str(), int(prefix.size())) != 0)
+                    continue;
+                if (completion.empty())
+                    completion = candidate;
+                else
+                    completion.resize(std::mismatch(completion.begin(), completion.end(), candidate,
+                                                    candidate + std::strlen(candidate))
+                                          .first -
+                                      completion.begin());
+            }
+            if (completion.size() > prefix.size())
+                draft.replace(start, prefix.size(), completion);
+            return true;
+        };
+        f.flow(85);
+        f.addButton("execute", u8"执行", [this, execute] { execute(m_command); });
+        f.addButton("clear", u8"清空日志", [console] { console->ClearLog(); });
+        f.addButton("copy", u8"复制日志",
+                    [console]
+                    {
+                        std::string log;
+                        for (auto line : console->Items)
+                        {
+                            log += line;
+                            log += '\n';
+                        }
+                        Engine::shared()->setClipboardText(log);
+                    });
+        f.addButton("recent", u8"最新日志", [this] { m_dialog->resetScroll(); });
+        f.stack();
+        for (int i = console->Items.Size - 1; i >= 0; --i)
+            f.addNote(console->Items[i]);
+        break;
+    }
+    case WindowType::WORLD_SETTING:
+    {
+        auto* light = g_GetCurrScene()->getDirectionLight();
+        f.addSlider("time", u8"太阳时间", light->getTime(), 0, 24,
+                    [light](float v) { light->setTimeAndLongitude(v, light->longitude()); });
+        f.addSlider("longitude", u8"太阳经度", TbaseMath::Radius2Ang(light->longitude()), 0, 360,
+                    [light](float v) { light->setTimeAndLongitude(light->getTime(), TbaseMath::Ang2Radius(v)); });
+        f.addSlider("sun", u8"日照强度", light->intensity(), 0, 50, [light](float v) { light->setIntensity(v); });
+        const char* rates[] = {"Constant", "24X", "30X", "48X", "72X", "120X", "180X", "240X", "340X"};
+        f.addSlider(
+            "rate", std::string(u8"时间流速   ") + rates[std::clamp(light->getElapseLevel(), 0, 8)],
+            float(light->getElapseLevel()), 0, 8, [light](float v) { light->setElapseLevel(int(std::round(v))); },
+            0);
+        auto* fog = MaterialPool::shared()->getMaterialByName("GlobalFog");
+        if (fog)
+            for (const auto& item : fog->getVarList())
+            {
+                const auto& var = item.second;
+                if (var.type == TechniqueVar::Type::Float && var.data.f_max > var.data.f_min)
+                    f.addSlider("fog/" + item.first, item.first, var.data.rawData.f, var.data.f_min,
+                                var.data.f_max, [fog, name = item.first](float v) { fog->setVar(name, v); });
+            }
+        break;
+    }
+    case WindowType::QUICK_DEBUG:
+    {
+        auto* ambient = g_GetCurrScene()->getAmbient();
+        f.addSlider("ibl", "IBL", ambient->intensity(), 0, 5, [ambient](float v) { ambient->setIntensity(v); });
+        break;
+    }
+    default:
+        break;
+    }
 }
 
 void GameUISystem::show()
 {
-	setVisible(true);
+    setVisible(true);
 }
 
 void GameUISystem::hide()
 {
-	setVisible(false);
-	closeAllOpenedWindow();
-	if (GameWorld::shared()->getCurrentState() == GAME_STATE_RUNNING)
-		refreshCursorAndCrosshair();
+    setVisible(false);
+    closeAllOpenedWindow();
+    if (GameWorld::shared()->getCurrentState() == GAME_STATE_RUNNING)
+        refreshCursorAndCrosshair();
 }
 
 void GameUISystem::toggle()
 {
 
-	if (isVisible())
-	{
-		hide();
-	}
-	else
-	{
-		show();
-	}
-}
-
-void GameUISystem::drawIMGUI()
-{
-	bool isBlocked = isAnyShow();
-	FPSCamera::setInputBlocked(true);
-	OrbitCamera::setInputBlocked(true);
-	const bool builderOpen = GameWorld::shared()->getCurrentState() == GAME_STATE_RUNNING
-		&& GameState::shared()->getPlayerMode() == PlayerMode::Builder;
-	const ImGuiIO& io = ImGui::GetIO();
-	const bool menuOpen = isNeedShowWindow();
-	const bool editorKeyboardBlocked = menuOpen || io.WantTextInput || io.WantCaptureKeyboard;
-	const bool editorMouseBlocked = menuOpen || io.WantCaptureMouse;
-	EditorCamera::setInputBlocked(!builderOpen || editorKeyboardBlocked);
-	EditorCamera::setMouseInputBlocked(!builderOpen || editorMouseBlocked);
-	if(GameWorld::shared()->getCurrentState() != GAME_STATE_MAIN_MENU && m_preAnyShow != isBlocked)
-	{
-		refreshCursorAndCrosshair();
-	}
-
-	if(GameWorld::shared()->getCurrentState() == GAME_STATE_MAIN_MENU)
-	{
-		drawEntryInterFace();
-	}
-	else if (builderOpen)
-	{
-		m_editorPanel->drawIMGUI(nullptr);
-		if (KeyMapper::shared()->isOpen())
-			KeyMapper::shared()->drawIMGUI(nullptr);
-	}
-
-
-	if (isNeedShowWindow() || builderOpen)
-	{
-		bool isOpenAbout = false;
-		bool isOpenHelp = false;
-		if (builderOpen)
-		{
-			auto io = ImGui::GetIO();
-			auto style = ImGui::GetStyle();
-			ImGui::SetNextWindowPos(ImVec2(0.0f, 0));
-			ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x, 0.0f));
-			ImGui::SetNextWindowBgAlpha(0.75f);
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
-			ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoDecoration |ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings; //| ImGuiWindowFlags_MenuBar;
-			ImGui::Begin("MenuBar",nullptr, window_flags);
-			ImGui::PopStyleVar(2);
-			IMGUISystem::shared()->imguiUseSmallFont();
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
-			float IconSize = 32.0f;
-			ImVec2 homeDropDownPos;
-			ImGui::BeginHorizontal("Menu");
-			//ImGui::BeginHorizontal("IconGroup");
-			if(ImGui::ImageButton(reinterpret_cast<ImTextureID>(homeIcon->getTextureId()), ImVec2(IconSize,IconSize)))
-			//if(ImGui::SmallButton("Menu"))
-			{
-				//closeAllOpenedWindow();
-				setWindowShow(WindowType::RESUME_MENU, true);
-				//ImGui::OpenPopup("HomePopup");
-			}
-			//ImGui::SameLine();
-			homeDropDownPos = ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y);
-			//ImGui::Spacing();
-			//ImGui::SameLine();
-			
-			//if(ImGui::ImageButton(reinterpret_cast<ImTextureID>(packageIcon->getTextureId()), ImVec2(IconSize,IconSize), ImVec2(0,1), ImVec2(1,0)))
-			
-			if (ImGui::Button(u8"走进场景", ImVec2(0, IconSize)) && !isNeedShowWindow())
-			{
-				if (!GameWorld::shared()->getPlayer()->visitLayout())
-					NotificationSystem::shared()->push(u8"请将画面中心对准可以落脚的地面", NotificationLevel::Warning);
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip(u8"从画面中心的地面开始漫步，按 Esc 或右键回到这里");
-			if(ImGui::Button("Inventory",ImVec2(0, IconSize)))
-			{
-				setWindowShow(WindowType::INVENTORY, true);
-			}
-			homeDropDownPos = ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y);
-			//ImGui::SameLine();
-			if(ImGui::BeginMenu("Misc", true, ImGui::GetItemRectSize().y))
-			{
-				if (ImGui::MenuItem(TRC("WorldSetting"),NULL,getWindowIsShow(WindowType::WORLD_SETTING))) 
-				{
-					setWindowShow(WindowType::WORLD_SETTING, true);
-				}
-                if (ImGui::MenuItem("Console",0,getWindowIsShow(WindowType::Console))) 
-				{
-                	setWindowShow(WindowType::Console, true);
-                }
-				ImGui::EndMenu();
-			}
-			//now with right
-			ImGui::SetCursorPosX(io.DisplaySize.x - 100.0f);
-			if(ImGui::ImageButton(reinterpret_cast<ImTextureID>(settingIcon->getTextureId()), ImVec2(IconSize,IconSize)))
-			{
-				setWindowShow(WindowType::OPTION_MENU, true);
-			}
-			//ImGui::SameLine();
-			if(ImGui::ImageButton(reinterpret_cast<ImTextureID>(helpIcon->getTextureId()), ImVec2(IconSize,IconSize)))
-			{
-				setWindowShow(WindowType::HELP_PAGE, true);
-			}
-			ImGui::EndHorizontal();
-			ImGui::SetNextWindowPos(homeDropDownPos);
-			if(ImGui::BeginPopup("HomePopup"))
-			{
-				ImGui::PushID("LoadGame");
-				ImGui::ImageButton(reinterpret_cast<ImTextureID>(packageIcon->getTextureId()), ImVec2(IconSize,IconSize));
-				ImGui::PopID();
-				ImGui::PushID("SaveGame");
-				ImGui::ImageButton(reinterpret_cast<ImTextureID>(packageIcon->getTextureId()), ImVec2(IconSize,IconSize));
-				ImGui::PopID();
-				ImGui::PushID("Credit");
-				ImGui::ImageButton(reinterpret_cast<ImTextureID>(packageIcon->getTextureId()), ImVec2(IconSize,IconSize));
-				ImGui::PopID();
-				ImGui::PushID("Quit");
-				ImGui::ImageButton(reinterpret_cast<ImTextureID>(packageIcon->getTextureId()), ImVec2(IconSize,IconSize));
-				ImGui::PopID();
-				ImGui::EndPopup();
-			}
-
-
-
-			ImGui::PopStyleColor(1);
-			ImGui::PopFont();
-			ImGui::End();
-
-
-
-		}
-		if(getWindowIsShow(WindowType::ABOUT))
-		{
-			bool isOpen = true;
-			if (ImGui::Begin(u8"关于", &isOpen, ImGuiWindowFlags_AlwaysAutoResize))
-			{
-				ImGui::Text("Cube-Engine By Tzw.\ntzwtangziwen@163.com\nhttps://github.com/tangziwen/Cube-Engine");
-				ImGui::Separator();
-				if (ImGui::Button("OK", ImVec2(120, 0))) {isOpen = false; }
-				ImGui::End();
-			}
-			setWindowShow(WindowType::ABOUT, isOpen);
-		}
-		if(getWindowIsShow(WindowType::Console))
-		{
-			bool isOpen = true;
-			ConsolePanel::shared()->Draw("Console", &isOpen);
-			setWindowShow(WindowType::Console, isOpen);
-        }
-		if (getWindowIsShow(WindowType::HELP_PAGE))
-		{
-			ImGui::MarkdownConfig config;
-			bool isOpen = true;
-			ImGui::Begin("Mark Down Test", &isOpen);
-			ImGui::Markdown(m_helperData.getString().c_str(), m_helperData.getString().size(),config);
-			ImGui::End();
-			setWindowShow(WindowType::HELP_PAGE, isOpen);
-		}
-		if(getWindowIsShow(WindowType::NODE_EDITOR)) 
-		{
-			bool isOpen = true;
-			auto editor = m_currControlPart->m_parent->getVehicle()->getEditor();
-	        editor->drawIMGUI(&isOpen);
-			setWindowShow(WindowType::NODE_EDITOR, isOpen);
-		}
-
-		if(getWindowIsShow(WindowType::INVENTORY))
-		{
-			//bool isShow = ScriptPyMgr::shared()->callFunPyBool("tzw", "tzw_game_draw_window",int(WindowType::INVENTORY));
-			bool isOpen = true;
-			m_inventoryUI->drawIMGUI(&isOpen);
-			setWindowShow(WindowType::INVENTORY, isOpen);
-		}
-		
-		if(getWindowIsShow(WindowType::VEHICLE_FILE_BROWSER))
-		{
-			bool isOpen = true;
-			m_fileBrowser->drawIMGUI(&isOpen);
-			setWindowShow(WindowType::VEHICLE_FILE_BROWSER, isOpen);
-        }
-
-		if(getWindowIsShow(WindowType::RESUME_MENU))
-		{
-			auto screenSize = Engine::shared()->winSize();
-			ImGui::SetNextWindowPos(ImVec2(screenSize.x / 2.0, screenSize.y / 2.0), ImGuiCond_Always, ImVec2(0.5, 0.5));
-			ImGui::Begin(TRC(u8"是否继续?"),nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse);
-			if(ImGui::Button(TRC(u8"继续"), ImVec2(160, 35)))
-			{
-				setWindowShow(WindowType::RESUME_MENU, false);
-			}
-			if(ImGui::Button(TRC(u8"保存世界"), ImVec2(160, 35)))
-			{
-				GameWorld::shared()->saveGame("Data/PlayerData/Save/World.json");
-				setWindowShow(WindowType::RESUME_MENU, false);
-			}
-			//if(ImGui::Button(TRC(u8"读取世界"), ImVec2(160, 35)))
-			//{
-			//	GameWorld::shared()->loadGame("World/testWord.json");
-			//	setWindowShow(WindowType::RESUME_MENU, false);
-			//}
-			if(ImGui::Button(TRC(u8"选项"), ImVec2(160, 35)))
-			{
-				setWindowShow(WindowType::OPTION_MENU, true);
-				
-				setWindowShow(WindowType::RESUME_MENU, false);
-			}
-			if(ImGui::Button(TRC(u8"退出"), ImVec2(160, 35)))
-			{
-				TranslationMgr::shared()->dump();
-				exit(0);
-			}
-			ImGui::End();
-		}
-
-		//部件的属性面板
-		if(getWindowIsShow(WindowType::ATTRIBUTE_WINDOW))
-		{
-			auto screenSize = Engine::shared()->winSize();
-			ImGui::SetNextWindowPos(ImVec2(screenSize.x / 2.0, screenSize.y / 2.0), ImGuiCond_Always, ImVec2(0.5, 0.5));
-			bool isOpen = true;
-			ImGui::Begin(TRC(u8"属性面板"),&isOpen, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse);
-			m_curInspectPart->drawInspect();
-			ImGui::End();
-			setWindowShow(WindowType::ATTRIBUTE_WINDOW, isOpen);
-		}
-
-		if(getWindowIsShow(WindowType::NEW_WORLD_SETTING))
-		{
-
-			bool isOpen = true;
-	        m_NewWorldSettingUI->drawIMGUI(&isOpen);
-			setWindowShow(WindowType::NEW_WORLD_SETTING, isOpen);
-		}
-
-
-		if(getWindowIsShow(WindowType::LOAD_WORLD))
-		{
-			bool isOpen = true;
-	        m_loadWorldUI->drawIMGUI(&isOpen);
-			setWindowShow(WindowType::LOAD_WORLD, isOpen);
-		}
-		//painter
-		//喷漆部分
-		if(getWindowIsShow(WindowType::PAINTER))
-		{
-			bool isOpen = true;
-			m_painterUI->drawIMGUI(&isOpen);
-			setWindowShow(WindowType::PAINTER, isOpen);
-		}
-
-
-		//选项面板
-		if(getWindowIsShow(WindowType::OPTION_MENU)) 
-		{
-			auto screenSize = Engine::shared()->winSize();
-			ImGui::SetNextWindowPos(ImVec2(screenSize.x / 2.0, screenSize.y / 2.0), ImGuiCond_Always, ImVec2(0.5, 0.5));
-			bool isOpen = true;
-			m_option.drawIMGUI(&isOpen);
-			setWindowShow(WindowType::OPTION_MENU, isOpen);
-		}
-		//World Setting
-		if(getWindowIsShow(WindowType::WORLD_SETTING)) 
-		{
-			auto screenSize = Engine::shared()->winSize();
-			ImGui::SetNextWindowPos(ImVec2(screenSize.x / 2.0, screenSize.y / 2.0), ImGuiCond_Appearing, ImVec2(0.5, 0.5));
-			bool isOpen = true;
-			ImGui::Begin(u8"世界设置",&isOpen, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse);
-
-			ImGuiTabBarFlags tab_bar_flags = ImGuiTabBarFlags_None;
-            if (ImGui::BeginTabBar("MyTabBar", tab_bar_flags)) 
-			{
-        	auto flag = ImGuiTabItemFlags_None;
-
-            if (ImGui::BeginTabItem(TRC(u8"Fog"), 0, flag)) 
-			{
-				auto fogMat = MaterialPool::shared()->getMaterialByName("GlobalFog");
-				fogMat->inspect();
-            	ImGui::EndTabItem();
-            }
-            if (ImGui::BeginTabItem(TRC(u8"Sun"), 0, flag)) 
-			{
-				auto dirLight = g_GetCurrScene()->getDirectionLight();
-				float time = dirLight->getTime();
-				ImGui::SliderFloat("Sun Time", &time, 0, 24);
-
-				float longitude = TbaseMath::Radius2Ang(dirLight->longitude());
-				ImGui::SliderFloat("Sun longitude", &longitude, 0, 360);
-				dirLight->setTimeAndLongitude(time, TbaseMath::Ang2Radius(longitude));
-				static char* items[] = { "Constant", "24X", "30X", "48X", "72X", "120X", "180X","240X","340X"};
-		        if (ImGui::BeginCombo(TRC(u8"Time Elapse"), items[dirLight->getElapseLevel()], 0)) // The second parameter is the label previewed before opening the combo.
-		        {
-		            for (int n = 0; n < IM_ARRAYSIZE(items); n++)
-		            {
-		                bool is_selected = (dirLight->getElapseLevel() == n);
-		                if (ImGui::Selectable(items[n], is_selected))
-		                    dirLight->setElapseLevel(n);
-		                if (is_selected)
-		                    ImGui::SetItemDefaultFocus();   // Set the initial focus when opening the combo (scrolling + for keyboard navigation support in the upcoming navigation branch)
-		            }
-		            ImGui::EndCombo();
-		        }
-				
-				float sunIntensity = dirLight->intensity();
-				ImGui::SliderFloat("SunIntensity", &sunIntensity, 0.0, 50.0);
-				dirLight->setIntensity(sunIntensity);
-            	ImGui::EndTabItem();
-            }
-            	ImGui::EndTabBar();
-            }
-			ImGui::End();
-			setWindowShow(WindowType::WORLD_SETTING, isOpen);
-		}
-		
-		//quick Debug
-		if(getWindowIsShow(WindowType::QUICK_DEBUG)) 
-		{
-			auto screenSize = Engine::shared()->winSize();
-			ImGui::SetNextWindowPos(ImVec2(screenSize.x / 2.0, screenSize.y / 2.0), ImGuiCond_Always, ImVec2(0.5, 0.5));
-			bool isOpen = true;
-			ImGui::Begin(u8"Painter",&isOpen, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse);
-
-			auto ambient = g_GetCurrScene()->getAmbient();
-			float intensity = ambient->intensity();
-			if(ImGui::DragFloat("IBL", &intensity, 0.01, 0.0f, 5.0f)) 
-			{
-				ambient->setIntensity(intensity);
-			}
-			ImGui::End();
-			setWindowShow(WindowType::QUICK_DEBUG, isOpen);
-		}
-
-	}
-	else if (GameWorld::shared()->getCurrentState() == GAME_STATE_RUNNING)
-	{
-		ImGui::SetNextWindowPos(ImVec2(12, 12), ImGuiCond_Always);
-		ImGui::SetNextWindowBgAlpha(0.35f);
-		ImGui::Begin("AvatarVisit", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize
-			| ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoInputs);
-		ImGui::TextUnformatted(u8"WASD 漫步  ·  鼠标环顾  ·  Esc 或右键返回建造");
-		ImGui::End();
-	}
-}
-
-bool GameUISystem::onKeyPress(int keyCode)
-{
-	return false;
+    if (isVisible())
+    {
+        hide();
+    }
+    else
+    {
+        show();
+    }
 }
 
 bool GameUISystem::isVisible() const
 {
-	return m_isVisible;
+    return m_isVisible;
 }
 
 void GameUISystem::setVisible(bool val)
 {
-	m_isVisible = val;
+    m_isVisible = val;
 }
-
 
 void GameUISystem::openNodeEditor(GamePart* part)
 {
-	setWindowShow(WindowType::NODE_EDITOR, true);
-	m_currControlPart = part;
+    setWindowShow(WindowType::NODE_EDITOR, true);
+    m_currControlPart = part;
 }
 
 void GameUISystem::setIsShowNodeEditor(bool isShow)
 {
-	setWindowShow(WindowType::NODE_EDITOR, isShow);
+    setWindowShow(WindowType::NODE_EDITOR, isShow);
 }
 
 void GameUISystem::setIsShowAssetEditor(bool isShow)
 {
-	//m_isOpenAssetEditor = true;
-	//m_currOpenWindowSet.insert(WindowType::INVENTORY);
-	setWindowShow(WindowType::INVENTORY, isShow);
+    // m_isOpenAssetEditor = true;
+    // m_currOpenWindowSet.insert(WindowType::INVENTORY);
+    setWindowShow(WindowType::INVENTORY, isShow);
 }
 
 void GameUISystem::popFloatTips(std::string floatString)
 {
-	UIHelper::shared()->showFloatTips(floatString);
+    UIHelper::shared()->showFloatTips(floatString);
 }
 
 void GameUISystem::closeAllOpenedWindow()
 {
-	m_isOpenTerrain = false;
-	m_currOpenWindowSet.clear();
+    m_windows.clear();
 }
 
 bool GameUISystem::isNeedShowWindow()
 {
-	return m_currOpenWindowSet.size() > 0;
+    return !m_windows.empty();
 }
 
 bool GameUISystem::isAnyShow()
 {
-	return isVisible() || isNeedShowWindow() || GameState::shared()->getPlayerMode() == PlayerMode::Builder;
+    return isVisible() || isNeedShowWindow() || GameState::shared()->getPlayerMode() == PlayerMode::Builder;
 }
 
 void GameUISystem::setIsFileBroswerOpen(bool isOpen)
 {
-	setWindowShow(WindowType::VEHICLE_FILE_BROWSER, isOpen);
-}
-
-void GameUISystem::drawToolsMenu()
-{
-	if (m_isOpenTerrain)
-	{
-		ImGui::Begin("Terrain Inspector", &m_isOpenTerrain);
-		ImGui::Text("Terrain Inspector");
-
-		auto terrainRuntime = GameWorld::shared()->terrainRuntime();
-		if (terrainRuntime)
-		{
-			bool terrainWireframe = terrainRuntime->isDebugWireframeEnabled();
-			if (ImGui::Checkbox("Terrain Wireframe", &terrainWireframe))
-			{
-				terrainRuntime->setDebugWireframeEnabled(terrainWireframe);
-			}
-
-			bool lodVertexColor = terrainRuntime->isDebugLodVertexColorEnabled();
-			if (ImGui::Checkbox("LOD Vertex Color", &lodVertexColor))
-			{
-				terrainRuntime->setDebugLodVertexColorEnabled(lodVertexColor);
-			}
-
-			bool lodCheckerboard = terrainRuntime->isDebugLodCheckerboardEnabled();
-			if (ImGui::Checkbox("LOD Checkerboard Color", &lodCheckerboard))
-			{
-				terrainRuntime->setDebugLodCheckerboardEnabled(lodCheckerboard);
-			}
-		}
-
-		auto bloomComposisit = MaterialPool::shared()->getMaterialInstanceFromMaterial("BloomCompositePass");
-		bloomComposisit->inspect();
-		
-		auto terrainMat = MaterialPool::shared()->getMaterialInstanceFromMaterial("VoxelTerrain");
-		terrainMat->inspect();
-
-		auto ambient = g_GetCurrScene()->getAmbient();
-		auto ambientIntensity = ambient->intensity();
-
-		ImGui::SliderFloat("Ambient Intensity", &ambientIntensity, 0.0, 50.0);
-		ambient->setIntensity(ambientIntensity);
-		auto fogMat = MaterialPool::shared()->getMaterialByName("GlobalFog");
-		fogMat->inspect();
-
-		auto PostMat = MaterialPool::shared()->getMaterialByName("SSAO");
-		PostMat->inspect();
-		ImGui::End();
-	}
-}
-
-
-struct ExampleAppLog
-{
-	ImGuiTextBuffer     Buf;
-	ImGuiTextFilter     Filter;
-	ImVector<int>       LineOffsets;        // Index to lines offset
-	bool                ScrollToBottom;
-
-	void    Clear() { Buf.clear(); LineOffsets.clear(); }
-
-	void    AddLog(const char* fmt, ...) IM_FMTARGS(2)
-	{
-		int old_size = Buf.size();
-		va_list args;
-		va_start(args, fmt);
-		Buf.appendfv(fmt, args);
-		va_end(args);
-		for (int new_size = Buf.size(); old_size < new_size; old_size++)
-			if (Buf[old_size] == '\n')
-				LineOffsets.push_back(old_size);
-		ScrollToBottom = true;
-	}
-
-	void    Draw(const char* title, bool* p_open = nullptr)
-	{
-		ImGui::SetNextWindowSize(ImVec2(500, 400), ImGuiCond_FirstUseEver);
-		ImGui::Begin(title, p_open);
-		if (ImGui::Button("Clear")) Clear();
-		ImGui::SameLine();
-		bool copy = ImGui::Button("Copy");
-		ImGui::SameLine();
-		Filter.Draw("Filter", -100.0f);
-		ImGui::Separator();
-		ImGui::BeginChild("scrolling", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar);
-		if (copy) ImGui::LogToClipboard();
-
-		if (Filter.IsActive())
-		{
-			const char* buf_begin = Buf.begin();
-			const char* line = buf_begin;
-			for (int line_no = 0; line != nullptr; line_no++)
-			{
-				const char* line_end = (line_no < LineOffsets.Size) ? buf_begin + LineOffsets[line_no] : nullptr;
-				if (Filter.PassFilter(line, line_end))
-					ImGui::TextUnformatted(line, line_end);
-				line = line_end && line_end[1] ? line_end + 1 : nullptr;
-			}
-		}
-		else
-		{
-			ImGui::TextUnformatted(Buf.begin());
-		}
-
-		if (ScrollToBottom)
-			ImGui::SetScrollHere(1.0f);
-		ScrollToBottom = false;
-		ImGui::EndChild();
-		ImGui::End();
-	}
-};
-
-void GameUISystem::ShowExampleAppLog(bool* p_open)
-{
-	static ExampleAppLog log;
-	log.Draw("LogMenu", p_open);
-}
-
-void GameUISystem::ShowExampleAppConsole(bool* p_open)
-{
-	
-}
-
-void GameUISystem::drawInventory()
-{
-	
+    setWindowShow(WindowType::VEHICLE_FILE_BROWSER, isOpen);
 }
 
 bool GameUISystem::isOpenAssetEditor() const
 {
-	return getWindowIsShow(WindowType::INVENTORY);
+    return getWindowIsShow(WindowType::INVENTORY);
 }
 
 void GameUISystem::closeCurrentWindow()
 {
-	if(m_currOpenWindowSet.size() > 0)
-	{
-		m_currOpenWindowSet.erase(m_currOpenWindowSet.begin());
-	}
-	else
-	{
-		//
-		setWindowShow(WindowType::RESUME_MENU, true);	
-	}
+    if (!m_windows.empty())
+    {
+        setWindowShow(m_windows.back(), false);
+    }
+    else
+    {
+        //
+        setWindowShow(WindowType::RESUME_MENU, true);
+    }
 }
 
 void GameUISystem::refreshCursorAndCrosshair()
 {
-	if (GameWorld::shared()->getCurrentState() == GAME_STATE_MAIN_MENU)
-		return;
-	bool anyShow = isAnyShow();
-	Engine::shared()->setUnlimitedCursor(!anyShow);
-	if (m_crossHair)
-	{
-		m_crossHair->setIsVisible(false);
-	}
-	if (m_crossHairTipsInfo)
-		m_crossHairTipsInfo->setIsVisible(false);
-	m_preAnyShow = anyShow;
+    if (GameWorld::shared()->getCurrentState() == GAME_STATE_MAIN_MENU)
+        return;
+    bool anyShow = isAnyShow();
+    Engine::shared()->setUnlimitedCursor(!anyShow);
+    if (m_crossHair)
+    {
+        m_crossHair->setIsVisible(false);
+    }
+    if (m_crossHairTipsInfo)
+        m_crossHairTipsInfo->setIsVisible(false);
+    m_preAnyShow = anyShow;
+}
+
+GUIWindow* GameUISystem::dialogFor(WindowType page)
+{
+    auto& dialog = m_dialogs[page];
+    if (!dialog)
+    {
+        const char* titles[] = {u8"背包", u8"节点编辑器", u8"载具",     u8"游戏菜单", u8"帮助",     u8"部件属性",
+                                u8"喷漆", u8"主菜单",     u8"设置",     u8"调试",     u8"世界设置", u8"玩家",
+                                u8"关于", u8"控制台",     u8"创建世界", u8"读取世界"};
+        dialog = GUIWindow::create(titles[static_cast<size_t>(page)], {390, 480}, GUIDock::Center, 1200);
+        dialog->setModal(page != WindowType::NODE_EDITOR);
+        dialog->setContent([this, page](GUIWindow& window) { windowFields(page, window); });
+        dialog->setChangeAction(
+            [this, window = dialog]
+            {
+                window->invalidate();
+                m_graphCanvas.invalidate();
+            });
+        dialog->setCloseAction([this] { closeCurrentWindow(); });
+    }
+    return dialog;
 }
 
 void GameUISystem::setWindowShow(WindowType type, bool isShow)
 {
-	if(isShow)
-	{
-        if (m_currOpenWindowSet.insert(type).second && type == WindowType::OPTION_MENU)
+    auto it = std::find(m_windows.begin(), m_windows.end(), type);
+    if (it != m_windows.end())
+        m_windows.erase(it);
+    if (isShow)
+    {
+        m_windows.push_back(type);
+        if (type == WindowType::OPTION_MENU)
             m_option.open();
-	}else
-	{
-		if(m_currOpenWindowSet.find(type) != m_currOpenWindowSet.end())
-		{
-			m_currOpenWindowSet.erase(m_currOpenWindowSet.find(type));
-		}
-	}
+        if (type == WindowType::LOAD_WORLD)
+            m_loadWorldUI->prepare();
+        if (type == WindowType::VEHICLE_FILE_BROWSER)
+            m_fileBrowser->open();
+    }
+    m_dialog->update(false);
+    if (!m_windows.empty())
+    {
+        m_dialog = dialogFor(m_windows.back());
+        m_dialog->invalidate();
+    }
+    if (type == WindowType::OPTION_MENU && !isShow)
+        buildEntryMenu();
+    m_dialog->resetScroll();
 }
 
 bool GameUISystem::getWindowIsShow(WindowType type) const
 {
-	return m_currOpenWindowSet.find(type) != m_currOpenWindowSet.end();
+    return std::find(m_windows.begin(), m_windows.end(), type) != m_windows.end();
 }
 
 void GameUISystem::openInspectWindow(GamePart* part)
 {
-	setWindowShow(WindowType::ATTRIBUTE_WINDOW, true);
-	m_curInspectPart = part;
+    setWindowShow(WindowType::ATTRIBUTE_WINDOW, true);
+    m_curInspectPart = part;
 }
 
 void GameUISystem::setPainterShow(bool isShow)
 {
-	setWindowShow(WindowType::PAINTER, isShow);
-}
-
-void GameUISystem::drawEntryInterFace()
-{
-	IMGUISystem::shared()->imguiUseLargeFont();
-	auto screenSize = Engine::shared()->winSize();
-	ImGui::SetNextWindowPos(ImVec2(screenSize.x / 2.0, screenSize.y / 2.0), ImGuiCond_Always, ImVec2(0.5, 0.5));
-	if (ImGui::Begin("CubeEngine",0, ImGuiWindowFlags_NoMove| ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse))
-	{
-
-		if(ImGui::Button(TRC("New Game"), ImVec2(160, 35)))
-		{
-			setWindowShow(WindowType::NEW_WORLD_SETTING, true);
-		}
-		ImGui::Spacing();
-		if(ImGui::Button(TRC("Load"), ImVec2(160, 35)))
-		{
-			m_loadWorldUI->prepare();
-			setWindowShow(WindowType::LOAD_WORLD, true);
-		}
-		ImGui::Spacing();
-		if(ImGui::Button(TRC("Option"), ImVec2(160, 35)))
-		{
-			setWindowShow(WindowType::OPTION_MENU, true);
-		}
-		ImGui::Spacing();
-		if(ImGui::Button(TRC("Help"), ImVec2(160, 35)))
-		{
-			auto a = new Texture();
-                  a->loadAsync(
-                    "Texture/modern-tile1-ue/modern-tile1-albedo.png", 
-					  [a](Texture * tex)
-					{
-						tlog("yes we finished");
-						auto sprite = new Sprite();
-						sprite->initWithTexture(tex);
-						sprite->setContentSize(vec2(200, 200));
-						g_GetCurrScene()->addNode(sprite);
-					}
-				  );
-		}
-		ImGui::Spacing();
-		if(ImGui::Button(TRC("Exit"), ImVec2(160, 35))) 
-		{
-			TranslationMgr::shared()->dump();
-			exit(0);
-		}
-		ImGui::Spacing();
-		ImGui::End();
-		ImGui::PopFont();
-	}
+    setWindowShow(WindowType::PAINTER, isShow);
 }
 
 void GameUISystem::openMainMenu()
 {
-	setWindowShow(WindowType::RESUME_MENU, true);
+    setWindowShow(WindowType::RESUME_MENU, true);
 }
 
 void GameUISystem::setIsNeedShowCrossHair(bool isNeedShow)
 {
-	m_isNeedShowCrossHair = isNeedShow;
+    m_isNeedShowCrossHair = isNeedShow;
 }
 
 LabelNew* GameUISystem::getCrossHairTipsInfo() const
 {
-	return m_crossHairTipsInfo;
+    return m_crossHairTipsInfo;
 }
 
 void GameUISystem::initInGame()
 {
-	m_editorPanel->prepare();
+    m_editorPanel->prepare();
     m_crossHair = Sprite::create("UITexture/cross_hair.png");
-	 
+
     auto size = m_crossHair->getContentSize();
-	
-    m_crossHair->setPos2D(Engine::shared()->windowWidth()/2 - size.x/2,Engine::shared()->windowHeight()/2 - size.y/2);
-	m_crossHair->setColor(vec4(1, 0.8, 0, 1));
+
+    m_crossHair->setPos2D(Engine::shared()->windowWidth() / 2 - size.x / 2,
+                          Engine::shared()->windowHeight() / 2 - size.y / 2);
+    m_crossHair->setColor(vec4(1, 0.8, 0, 1));
     GameWorld::shared()->getMainRoot()->addChild(m_crossHair);
-	m_crossHairTipsInfo = LabelNew::create(TRC("No Tips"));
-	GameWorld::shared()->getMainRoot()->addChild(m_crossHairTipsInfo);
-	m_crossHairTipsInfo->setIsVisible(false);
-	m_crossHairTipsInfo->setPos2D(Engine::shared()->windowWidth()/2 - size.x/2,Engine::shared()->windowHeight()/2 - size.y/2 -35);
-	// m_crossHair->addChild(m_crossHairTipsInfo);
+    m_crossHairTipsInfo = LabelNew::create(TRC("No Tips"));
+    GameWorld::shared()->getMainRoot()->addChild(m_crossHairTipsInfo);
+    m_crossHairTipsInfo->setIsVisible(false);
+    m_crossHairTipsInfo->setPos2D(Engine::shared()->windowWidth() / 2 - size.x / 2,
+                                  Engine::shared()->windowHeight() / 2 - size.y / 2 - 35);
+    // m_crossHair->addChild(m_crossHairTipsInfo);
 }
 } // namespace tzw

@@ -8,7 +8,7 @@ struct KeyAnyTriggerNode: public TriggerNode
 public:
 	KeyAnyTriggerNode();
 	virtual void trigger();
-	void privateDraw() override;
+	void inspectionFields(GUIWindow& fields) override;
 	void handleKeyPress(int keyCode);
 	void handleKeyRelease(int keyCode);
 	int getNodeClass() override;

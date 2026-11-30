@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "ButtonPart.h"
 #include "Scene/SceneMgr.h"
 #include "Collision/PhysicsMgr.h"
@@ -43,8 +44,9 @@ GamePartType ButtonPart::getType()
 	return GamePartType::GAME_PART_BUTTON;
 }
 
-void ButtonPart::drawInspect()
+void ButtonPart::inspectFields(GUIWindow& f)
 {
+
 }
 
 void ButtonPart::use()

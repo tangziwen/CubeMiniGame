@@ -302,7 +302,7 @@ void Engine::update(float delta)
 	PhysicsMgr::shared()->stepSimulation(delta);
 	TimerMgr::shared()->handle(delta);
 	WorkerThreadSystem::shared()->mainThreadUpdate();
-	IMGUISystem::shared()->NewFrame();
+	if (delegate()->usesGameImGui()) IMGUISystem::shared()->NewFrame();
 	EventMgr::shared()->beginFrame();
 	EventMgr::shared()->dispatchQueuedKeyEvents();
 	EventMgr::shared()->updateFrameListeners(delta);
@@ -328,7 +328,8 @@ void Engine::onStart()
     Engine::shared()->initSingletons();
     Engine::shared()->delegate()->onStart();
 	ScriptPyMgr::shared()->doScriptInit();
-	IMGUISystem::shared()->initGUI();
+    const bool gameImGui = delegate()->usesGameImGui();
+    if (gameImGui || gameViewport()) IMGUISystem::shared()->initGUI(gameImGui);
 	AudioSystem::shared()->init();
 	uuid4_init();
 	//WorkerThreadSystem::shared()->init();

@@ -30,6 +30,11 @@ RailEditingController& EditorController::rail()
 	return m_railController;
 }
 
+VegetationEditingController& EditorController::vegetation()
+{
+	return m_vegetation;
+}
+
 void EditorController::switchToTab(int tabIndex, EditorModuleId moduleId)
 {
 	if (m_activeTab == tabIndex)
@@ -46,7 +51,9 @@ void EditorController::switchToTab(int tabIndex, EditorModuleId moduleId)
 
 void EditorController::onFrameUpdate(float delta)
 {
-	if (GameState::shared()->getPlayerMode() == PlayerMode::Builder && !GameUISystem::shared()->isNeedShowWindow())
+	const bool editing = GameState::shared()->getPlayerMode() == PlayerMode::Builder && !GameUISystem::shared()->isNeedShowWindow();
+	m_vegetation.updatePreview(editing ? m_state : EditorState());
+	if (editing)
 	{
 		m_terrainController.updateBrush(m_state, delta);
 		m_railController.syncWorldVisuals(m_state);
@@ -77,6 +84,8 @@ bool EditorController::onMousePress(int button, vec2 cursor, InspectPanel& inspe
 				NotificationSystem::shared()->push(u8"这里没有可拆除的物件", NotificationLevel::Warning);
 			return true;
 		}
+		if (m_vegetation.handlePrimaryClick(m_state, cursor))
+			return true;
 		if (m_terrainController.handlePrimaryClick(m_state, cursor))
 		{
 			return true;

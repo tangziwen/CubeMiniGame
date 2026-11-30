@@ -969,6 +969,8 @@ namespace tzw
 
 	void BuildingSystem::loadStatic(rapidjson::Value &doc)
 	{
+		if (!doc.HasMember("StaticIslandList") || !doc["StaticIslandList"].IsArray())
+			return;
 		auto& items = doc["StaticIslandList"];
 		if(items.Size() > 0)
 		{

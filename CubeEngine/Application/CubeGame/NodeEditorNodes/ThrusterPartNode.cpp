@@ -9,10 +9,7 @@ namespace tzw
 		ThrusterPartNode::syncName();
 	}
 
-	void ThrusterPartNode::privateDraw()
-	{
-		handleNameEdit();
-	}
+
 
 	GamePart* ThrusterPartNode::getProxy()
 	{

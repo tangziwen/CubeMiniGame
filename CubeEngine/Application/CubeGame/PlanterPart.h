@@ -12,7 +12,7 @@ namespace tzw
 		void generateName() override;
 		GamePartType getType() override;
 		BearPart * m_bearPart[6];
-		void drawInspect() override;
+		void inspectFields(GUIWindow& fields) override;
 		void use() override;
 		bool isNeedDrawInspect() override;
 		void onPressed();

@@ -11,21 +11,21 @@ namespace tzw {
 
 namespace
 {
-constexpr char PreviewName[] = "TerrainBrushPreview";
 constexpr int CircleSegments = 48;
 }
 
-TerrainBrushPreview* TerrainBrushPreview::find(Node* root)
+TerrainBrushPreview* TerrainBrushPreview::find(Node* root, const char* name)
 {
-	return root ? static_cast<TerrainBrushPreview*>(root->getChildByName(PreviewName)) : nullptr;
+	return root ? static_cast<TerrainBrushPreview*>(root->getChildByName(name)) : nullptr;
 }
 
-TerrainBrushPreview* TerrainBrushPreview::ensure(Node* root)
+TerrainBrushPreview* TerrainBrushPreview::ensure(Node* root, const char* name)
 {
-	auto* preview = find(root);
+	auto* preview = find(root, name);
 	if (!preview)
 	{
 		preview = new TerrainBrushPreview();
+		preview->setName(name);
 		root->addChild(preview, false);
 	}
 	return preview;
@@ -33,7 +33,6 @@ TerrainBrushPreview* TerrainBrushPreview::ensure(Node* root)
 
 TerrainBrushPreview::TerrainBrushPreview()
 {
-	setName(PreviewName);
 	m_outline = new LinePrimitive();
 	m_volume = new SpherePrimitive(1.f, 24);
 	m_volume->setMaterial(MaterialPool::shared()->getMaterialInstanceFromMaterial("TerrainBrush"));
@@ -45,6 +44,11 @@ TerrainBrushPreview::TerrainBrushPreview()
 		shape->setIsAccpectOcTtree(false);
 		addChild(shape, false);
 	}
+}
+
+void TerrainBrushPreview::updateSurfaceRing(const vec3& hit, float radius, const TerrainEditSystem& edits)
+{
+	updateBrush(TerrainToolAction::None, hit, radius, vec3(0.f), 0.f, edits);
 }
 
 void TerrainBrushPreview::updateBrush(TerrainToolAction action, const vec3& hit, float radius,
@@ -106,6 +110,7 @@ void TerrainBrushPreview::updateBrush(TerrainToolAction action, const vec3& hit,
 			else if (!sphere)
 			{
 				valid = edits.surfaceHeightNear(point, radius, point.y);
+				if (action == TerrainToolAction::None) point.y += 0.035f;
 			}
 			if (valid && previousValid)
 			{

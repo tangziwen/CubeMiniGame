@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CubeGame/Rail/RailInspectTarget.h"
+#include "CubeGame/LayoutVegetation.h"
 #include "Math/vec2.h"
 
 #include <string>
@@ -15,6 +16,7 @@ struct BulldozerTarget
 	std::string label() const;
 	bool demolish() const;
 
+	PlantTarget plant;
 	GamePart* part = nullptr;
 	RailInspectTarget railObject;
 	RailSegmentId track = InvalidRailSegmentId;

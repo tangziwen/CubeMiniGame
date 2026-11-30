@@ -13,6 +13,8 @@ class GLFW_BackEnd : public WindowBackEnd
 public:
     void prepare(int width, int height, WindowMode mode) override;
     void run() override;
+    std::string clipboardText() const override;
+    void setClipboardText(const std::string& text) override;
     GLFW_BackEnd();
 	void setUnlimitedCursor(bool enable) override;
 	void getMousePos(double* posX, double* posY) override;

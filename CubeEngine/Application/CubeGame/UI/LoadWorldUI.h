@@ -1,22 +1,15 @@
 #pragma once
-#include "CubeGame/GameWorld.h"
-#include "2D/IMGUISystem.h"
-#include <functional>
-
+#include "2D/GUITitledFrame.h"
 namespace tzw
 {
-	class LoadWorldUI : public IMGUIObject
-	{
-	public:
-		// 通过 IMGUIObject 继承
-		void drawIMGUI(bool * isOpen) override;
-		LoadWorldUI();
-		std::function<void (std::string)> m_onCreate;
-		void prepare();
-    private:
-		char m_worldName[64];
-		std::vector<std::filesystem::path> m_entryList;
-	};
+class LoadWorldUI
+{
+  public:
+    void prepare();
+    void fields(GUIWindow& fields);
+    std::function<void(std::string)> m_onCreate;
 
-
+  private:
+    std::vector<std::string> m_worlds;
+};
 }

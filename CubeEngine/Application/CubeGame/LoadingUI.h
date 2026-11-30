@@ -1,32 +1,19 @@
 #pragma once
+#include "Base/Singleton.h"
+#include <string>
 
-#include "2D/IMGUISystem.h"
-#include "Game/DebugInfoPanel.h"
-#include "Event/Event.h"
-#include "Engine/EngineDef.h"
-#include "GameNodeEditor.h"
-#include "2D/Sprite.h"
-#include "2D/GUIFileBrowser.h"
-#include "2D/LabelNew.h"
-#include "Utility/file/Data.h"
-#include "OptionPanel.h"
-#include "2D/GUIFrame.h"
-
-namespace tzw {
-class VehicleBroswer;
-class LoadingUI : public IMGUIObject, public EventListener, public Singleton<LoadingUI>
+namespace tzw
+{
+class LoadingUI : public Singleton<LoadingUI>
 {
 public:
-    LoadingUI();
-	void show();
-	void hide();
-	void drawIMGUI() override;
+    void show() { m_visible = true; }
+    void hide() { m_visible = false; }
+    bool isVisible() const { return m_visible; }
+    std::string getTipsInfo() const { return m_tips; }
+    void setTipsInfo(const std::string& tips) { m_tips = tips; }
 private:
-	bool m_isVisible;
-	std::string m_tipsInfo;
-public:
-	std::string getTipsInfo() const;
-	void setTipsInfo(const std::string& tipsInfo);
+    bool m_visible = false;
+    std::string m_tips = "Loading...";
 };
-
-} // namespace tzw
+}

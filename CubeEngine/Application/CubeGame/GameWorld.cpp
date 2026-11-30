@@ -27,6 +27,7 @@
 #include "EngineSrc/3D/Terrain/TerrainOctreeTypes.h"
 #include "EngineSrc/3D/Terrain/TerrainEditSystem.h"
 #include "Rail/RailSystem.h"
+#include "LayoutVegetation.h"
 
 #include "Utility/file/JsonUtility.h"
 
@@ -118,6 +119,8 @@ void GameWorld::createWorld(Scene *scene, int widthVoxels, int depthVoxels, int 
 	m_terrainRuntime = std::make_unique<TerrainRuntime>();
 	m_terrainRuntime->init(config);
 	m_terrainRuntime->setDebugWireframeEnabled(false);
+	m_vegetation = std::make_unique<LayoutVegetation>();
+	m_vegetation->initVisuals();
 	m_railSystem = std::make_unique<RailSystem>();
 	m_railSystem->init();
 }
@@ -153,6 +156,8 @@ void GameWorld::createWorldFromFile(Scene* scene, int widthVoxels, int depthVoxe
 		TERRAIN_MESH_CELL_COUNT, GameMap::shared()->blockSize(), mapOffset);
 	m_terrainRuntime = std::make_unique<TerrainRuntime>();
 	m_terrainRuntime->init(config);
+	m_vegetation = std::make_unique<LayoutVegetation>();
+	m_vegetation->initVisuals();
 	m_railSystem = std::make_unique<RailSystem>();
 	m_railSystem->init();
 	const std::filesystem::path railPath = worldLocation / "Rail.json";
@@ -268,6 +273,10 @@ void GameWorld::loadGame(std::string worldName)
 		auto doc = Tfile::shared()->getJsonObject(staticObjPath.string());
 		//load Static IslandList
 		BuildingSystem::shared()->loadStatic(doc);
+		if (doc.HasMember("Vegetation") && !m_vegetation->unserialize(doc["Vegetation"]))
+		{
+			tlog("[error] invalid vegetation in %s", staticObjPath.string().c_str());
+		}
 	}));
 	WorkerThreadSystem::shared()->pushMainThreadOrder(WorkerJob([&]()
 	{
@@ -307,6 +316,12 @@ void GameWorld::saveGame(std::string filePath)
 		rapidjson::Document doc;
 		doc.SetObject();
 		BuildingSystem::shared()->dumpStatic(doc, doc.GetAllocator());
+		if (m_vegetation)
+		{
+			rapidjson::Value vegetation;
+			m_vegetation->serialize(vegetation, doc.GetAllocator());
+			doc.AddMember("Vegetation", vegetation, doc.GetAllocator());
+		}
 		if (!writeJsonFile(staticObjPath, doc))
 		{
 			return;
@@ -475,6 +490,7 @@ GameUISystem *GameWorld::getMainMenu() const
 void GameWorld::unloadGame()
 {
 	GameState::shared()->returnToBuilder();
+	m_vegetation.reset();
 	if (m_terrainRuntime)
 	{
 		m_terrainRuntime->clear();
@@ -521,6 +537,11 @@ TerrainRuntime* GameWorld::terrainRuntime() const
 TerrainEditSystem* GameWorld::getTerrainEditSystem() const
 {
 	return m_terrainRuntime ? m_terrainRuntime->editSystem() : nullptr;
+}
+
+LayoutVegetation* GameWorld::vegetation() const
+{
+	return m_vegetation.get();
 }
 
 RailSystem* GameWorld::railSystem() const

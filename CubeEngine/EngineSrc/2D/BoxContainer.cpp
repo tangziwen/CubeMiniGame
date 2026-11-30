@@ -1,4 +1,5 @@
 #include "BoxContainer.h"
+#include "GUILayout.h"
 #include "GUIStyleMgr.h"
 namespace tzw {
 
@@ -25,18 +26,9 @@ void BoxContainer::insert(Node *theElement)
 void BoxContainer::format()
 {
     auto cs = m_frameBG->getContentSize();
-    int pX = 0;
-    int pY = cs.y - m_boxSize.y;
-    for(auto element : m_elementList)
-    {
-        element->setPos2D(pX,pY);
-        pX += m_boxSize.x + 5;
-        if(cs.x - pX < m_boxSize.x)
-        {
-            pX = 0;
-            pY -= m_boxSize.y + 5;
-        }
-    }
+    int columns=guiColumns(cs.x,m_boxSize.x,5);
+    for (size_t i=0;i<m_elementList.size();++i)
+        m_elementList[i]->setPos2D((i%columns)*(m_boxSize.x+5),cs.y-m_boxSize.y-(i/columns)*(m_boxSize.y+5));
 }
 
 vec2 BoxContainer::boxSize() const

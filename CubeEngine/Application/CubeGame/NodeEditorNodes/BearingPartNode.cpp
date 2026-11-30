@@ -10,11 +10,7 @@ namespace tzw
 		BearingPartNode::syncName();
 	}
 
-	void BearingPartNode::privateDraw()
-	{
-		handleNameEdit();
 
-	}
 
 	GamePart* BearingPartNode::getProxy()
 	{

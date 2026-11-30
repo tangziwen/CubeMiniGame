@@ -241,9 +241,14 @@ namespace tzw
         {
             context.drawSceneQueue();
         }).dependsOn(composite);
-        if (!m_imguiMat) initImguiStuff();
-        IMGUISystem::shared()->renderIMGUI();
-        auto finalNode = buildImguiGraph(target, guiNode, attachments, IMGUISystem::shared()->getDrawData(), false);
+        const bool gameImGui = Engine::shared()->delegate()->usesGameImGui();
+        if ((viewport || gameImGui) && !m_imguiMat) initImguiStuff();
+        auto finalNode = guiNode;
+        if (gameImGui)
+        {
+            IMGUISystem::shared()->renderIMGUI();
+            finalNode = buildImguiGraph(target, guiNode, attachments, IMGUISystem::shared()->getDrawData(), false);
+        }
         if (viewport)
         {
             auto gameFrame = color->get<DeviceTexture>();

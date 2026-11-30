@@ -3,7 +3,7 @@
 
 #include "Game/FPSCamera.h"
 #include "EngineSrc/3D/Model/Model.h"
-#include "2D/IMGUISystem.h"
+#include "Event/Event.h"
 #include "Game/OrbitCamera.h"
 #include "Island.h"
 #include "PaintGun.h"
@@ -22,7 +22,7 @@ namespace tzw
 	class AudioEvent;
 	class FPGun;
 	enum class PlayerMode;
-	class CubePlayer : public EventListener, public IMGUIObject
+	class CubePlayer : public EventListener
 	{
 	public:
 		enum class Mode

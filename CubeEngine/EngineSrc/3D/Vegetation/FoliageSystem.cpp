@@ -353,11 +353,11 @@ void VegetationInfo::commitRenderCmd(DrawPassTypeMask drawPassMask, RenderQueue 
 	}
 }
 
-void VegetationInfo::insert(InstanceData& inst)
+void VegetationInfo::insert(InstanceData& inst, bool persistent)
 {
 	auto cam = g_GetCurrScene()->defaultCamera();
 	auto dist = cam->getWorldPos().distance(inst.transform.getTranslation());
-	if(dist > 200.0f) return;//just ignore
+	if (!persistent && dist > 200.0f) return;
 
 	if(dist < 35.f)
 	{
@@ -505,6 +505,7 @@ VegetationInfo* FoliageSystem::getVegetationInfoByName(std::string name)
 			return info;
 		}
 	}
+	return nullptr;
 }
 
 unsigned int FoliageSystem::getTypeId()
@@ -525,7 +526,7 @@ void FoliageSystem::pushCommand(DrawPassTypeMask requestedDrawPassMask, RenderQu
 		{
 			for(auto &inst :group->m_instance)
 			{
-				info->insert(inst);
+				info->insert(inst, group->m_isPersistent);
 			}
 			// info->m_totalCount += group->m_instance.size();
 		}

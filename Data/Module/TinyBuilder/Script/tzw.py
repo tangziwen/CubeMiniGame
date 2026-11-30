@@ -26,11 +26,6 @@ def tzw_on_gm_command(commandStr):
 		Reloader.reloadScript()
 		pass
 
-#specified window draw
-def tzw_game_draw_window(arg):
-
-	return Main.onDrawWindow(arg)
-
 def tzw_engine_reload():
 	pass
 

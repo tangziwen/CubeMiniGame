@@ -61,7 +61,6 @@ namespace tzw
 		m_paintGun->color = vec3(1, 1, 1);
 		m_paintGun->m_surface = PartSurfaceMgr::shared()->getItem("foam grip");
 		m_currMode = Mode::MODE_DEFORM_SPHERE;
-		IMGUISystem::shared()->addObject(this);
 		EventMgr::shared()->addStandaloneEventListener(this);
 		FPSCamera* camera = FPSCamera::create(g_GetCurrScene()->defaultCamera(), true);
 		camera->setCamPos(vec3(5, 20.0, -5));

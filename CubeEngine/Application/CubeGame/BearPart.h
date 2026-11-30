@@ -33,7 +33,7 @@ public:
 	void generateName() override;
 	GamePartType getType() override;
 	void enableAngularMotor(bool enableMotor, float targetVelocity, float maxMotorImpulse);
-	void drawInspect() override;
+	void inspectFields(GUIWindow& fields) override;
 	bool isNeedDrawInspect() override;
 	void updateConstraintState() override;
 	void toggle(int openSignal) override;

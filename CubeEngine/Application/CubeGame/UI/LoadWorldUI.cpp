@@ -1,39 +1,30 @@
 #include "LoadWorldUI.h"
+#include <algorithm>
 #include <filesystem>
-namespace fs  = std::filesystem;
+
 namespace tzw
 {
-	void LoadWorldUI::drawIMGUI(bool* isOpen)
-	{
-		auto screenSize = Engine::shared()->winSize();
-		ImGui::SetNextWindowPos(ImVec2(screenSize.x / 2.0, screenSize.y / 2.0), ImGuiCond_Always, ImVec2(0.5, 0.5));
-		ImGui::Begin(TRC(u8"读取世界"),isOpen, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse);
-		ImGui::Text("WorldList:");
-		for(const auto & entry : m_entryList)
-		{
-			auto worldName = entry.filename().string();
-			if(ImGui::Button(worldName.c_str()))
-			{
-				if(m_onCreate)
-				{
-					m_onCreate(worldName);
-				}
-			}
-		}
-		ImGui::End();
-	}
-	LoadWorldUI::LoadWorldUI():m_onCreate(nullptr)
-	{
-	}
-
-	void LoadWorldUI::prepare()
-	{
-		m_entryList.clear();
-	    std::string path = "./Data/PlayerData/Save/";
-		for (const auto& entry : fs::directory_iterator(path))
-		{
-			m_entryList.push_back(entry);
-		}
-	}
-
+void LoadWorldUI::prepare()
+{
+    m_worlds.clear();
+    std::error_code error;
+    for (std::filesystem::directory_iterator it("Data/PlayerData/Save", error), end; !error && it != end;
+         it.increment(error))
+        if (it->is_directory(error) && std::filesystem::is_regular_file(it->path() / "meta.json", error))
+            m_worlds.push_back(it->path().filename().u8string());
+    std::sort(m_worlds.begin(), m_worlds.end());
+}
+void LoadWorldUI::fields(GUIWindow& f)
+{
+    if (m_worlds.empty())
+        f.addNote(u8"没有已保存的世界");
+    std::vector<GUIChoice> worlds;
+    for (const auto& world : m_worlds)
+        worlds.push_back({world, world, [this, world]
+                          {
+                              if (m_onCreate)
+                                  m_onCreate(world);
+                          }});
+    f.addList("worlds", std::move(worlds));
+}
 }

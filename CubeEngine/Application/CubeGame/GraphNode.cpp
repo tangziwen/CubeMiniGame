@@ -1,5 +1,5 @@
+#include "Utility/log/Log.h"
 #include "GraphNode.h"
-#include "2D/imnodes.h"
 #include "GameUISystem.h"
 
 namespace tzw
@@ -258,10 +258,6 @@ namespace tzw
 		return m_outAttr;
 	}
 
-	void GraphNode::privateDraw()
-	{
-
-	}
 
 	NodeAttr* GraphNode::checkInNodeAttr(int gid)
 	{

@@ -10,10 +10,7 @@ namespace tzw
 		CannonPartNode::syncName();
 	}
 
-	void CannonPartNode::privateDraw()
-	{
-		handleNameEdit();
-	}
+
 
 	GamePart* CannonPartNode::getProxy()
 	{

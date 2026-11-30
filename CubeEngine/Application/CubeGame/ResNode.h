@@ -11,7 +11,7 @@ public:
 	ResNode();
 	virtual void syncName();
 	virtual GamePart * getProxy();
-	virtual void handleNameEdit();
+	void inspectionFields(GUIWindow& fields) override;
 	vec3 getNodeColor() override;
 	int getType() override;
 	virtual std::string getResType();

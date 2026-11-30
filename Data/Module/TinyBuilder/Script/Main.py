@@ -1,42 +1,8 @@
 import CubeEngine
 import Game
 import KeyConfig
-import ImGui
 import math
 from enum import Enum
-ImGuiCond_Always        = 1 << 0   # Set the variable
-ImGuiCond_Once          = 1 << 1   # Set the variable once per runtime session (only the first call with succeed)
-ImGuiCond_FirstUseEver  = 1 << 2   # Set the variable if the object/window has no persistently saved data (no entry in .ini file)
-ImGuiCond_Appearing     = 1 << 3    # Set the variable if the object/window is appearing after being hidden/inactive (or the first time)
-
-
-
-ImGuiWindowFlags_None                   = 0
-ImGuiWindowFlags_NoTitleBar             = 1 << 0   # Disable title-bar
-ImGuiWindowFlags_NoResize               = 1 << 1   # Disable user resizing with the lower-right grip
-ImGuiWindowFlags_NoMove                 = 1 << 2   # Disable user moving the window
-ImGuiWindowFlags_NoScrollbar            = 1 << 3   # Disable scrollbars (window can still scroll with mouse or programatically)
-ImGuiWindowFlags_NoScrollWithMouse      = 1 << 4   # Disable user vertically scrolling with mouse wheel. On child window, mouse wheel will be forwarded to the parent unless NoScrollbar is also set.
-ImGuiWindowFlags_NoCollapse             = 1 << 5   # Disable user collapsing window by double-clicking on it
-ImGuiWindowFlags_AlwaysAutoResize       = 1 << 6   # Resize every window to its content every frame
-ImGuiWindowFlags_NoBackground           = 1 << 7  # Disable drawing background color (WindowBg, etc.) and outside border. Similar as using SetNextWindowBgAlpha(0.0f).
-ImGuiWindowFlags_NoSavedSettings        = 1 << 8   # Never load/save settings in .ini file
-ImGuiWindowFlags_NoMouseInputs          = 1 << 9   # Disable catching mouse, hovering test with pass through.
-ImGuiWindowFlags_MenuBar                = 1 << 10  # Has a menu-bar
-ImGuiWindowFlags_HorizontalScrollbar    = 1 << 11  # Allow horizontal scrollbar to appear (off by default). You may use SetNextWindowContentSize(ImVec2(width,0.0f)); prior to calling Begin() to specify width. Read code in imgui_demo in the "Horizontal Scrolling" section.
-ImGuiWindowFlags_NoFocusOnAppearing     = 1 << 12  # Disable taking focus when transitioning from hidden to visible state
-ImGuiWindowFlags_NoBringToFrontOnFocus  = 1 << 13  # Disable bringing window to front when taking focus (e.g. clicking on it or programatically giving it focus)
-ImGuiWindowFlags_AlwaysVerticalScrollbar= 1 << 14  # Always show vertical scrollbar (even if ContentSize.y < Size.y)
-ImGuiWindowFlags_AlwaysHorizontalScrollbar=1<< 15  # Always show horizontal scrollbar (even if ContentSize.x < Size.x)
-ImGuiWindowFlags_AlwaysUseWindowPadding = 1 << 16  # Ensure child windows without border uses style.WindowPadding (ignored by default for non-bordered child windows, because more convenient)
-ImGuiWindowFlags_NoNavInputs            = 1 << 18  # No gamepad/keyboard navigation within the window
-ImGuiWindowFlags_NoNavFocus             = 1 << 19  # No focusing toward this window with gamepad/keyboard navigation (e.g. skipped by CTRL+TAB)
-ImGuiWindowFlags_NoNav                  = ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus
-ImGuiWindowFlags_NoDecoration           = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse
-ImGuiWindowFlags_NoInputs               = ImGuiWindowFlags_NoMouseInputs | ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus
-
-
-
 EVENT_TYPE_K_RELEASE = 0
 EVENT_TYPE_K_PRESS = 1
 EVENT_TYPE_M_RELEASE = 2
@@ -162,186 +128,6 @@ def on_game_start():
 
 
 
-def formatV3(v):
-	return "%.2f*%.2f*%.2f"%(v.x, v.y, v.z)
-
-def onDrawWindow(windowType):
-	return
-	isOpen = ImGui.Begin(CubeEngine.TR("资产浏览器"), 0)
-	i = 0
-	itemSize = 80
-	realItemSize = itemSize
-	GameState.m_isDragingInventory = False
-
-	window_visible_x2 = ImGui.GetWindowPos().x + ImGui.GetWindowContentRegionMax().x
-	last_button_x2 = 0
-
-	inventoryAmount = Game.GameItemMgr.shared().getItemAmount()
-	s = ImGui.GetStyle();
-	spaceX = s.ItemSpacing.x;
-	padding = s.FramePadding.x;
-	rightPanelWidth = 150
-	size = ImGui.GetWindowWidth() - s.IndentSpacing - rightPanelWidth
-	ImGui.BeginChild("InventoryViewer",int(size), 0, 0);
-	
-	ImGui.Columns(math.floor(size / (itemSize + (2 * padding))),"InventoryCol",False)
-	# for k, v in pairs(GameState.m_inventory) :
-	for i in range(0, inventoryAmount):
-		# coloum = math.floor(size / (itemSize + spaceX * 2 + padding * 2)) + 1
-		# if ((i % coloum) != 0) :
-		# 	ImGui.SameLine(0, -1);
-		# 
-		ImGui.PushID_str("inventory" + str(i))
-		ImGui.BeginGroup()
-		iconTexture = GameState.testIcon.handle()
-		item = Game.GameItemMgr.shared().getItemByIndex(i)
-		if item.getThumbNailTextureId() != None :
-			iconTexture = item.getThumbNailTextureId()
-		
-
-		# # print(item)
-
-		if(ImGui.ImageButton(iconTexture, ImGui.ImVec2(itemSize, itemSize))) :
-			GameState.currentSelectedItem  = item
-		
-
-		# print("aaaaaaaaaaaa"..GameState.currentSelectedItem.m_desc)
-		last_button_x2 = ImGui.GetItemRectMax().x - ImGui.GetItemRectMin().x
-		next_button_x2 = last_button_x2 + s.ItemSpacing.x + itemSize; # Expected position if next button was on same line
-
-		# Our buttons are both drag sources and drag targets here!
-		if (ImGui.BeginDragDropSource()) :
-			ImGui.SetDragDropPayload("DND_DEMO_CELL", i);    # Set payload to carry the index of our item (could be anything)
-			ImGui.Text(CubeEngine.TR("拖拽") + CubeEngine.TR(item.m_desc));   # Display preview (could be anything, e.g. when dragging an image we could decide to display the filename and a small preview of the image, etc.)
-			ImGui.EndDragDropSource()
-			GameState.m_isDragingInventory = True
-		
-		if GameState.currentSelectedItem and GameState.currentSelectedItem.m_name == item.m_name :
-			sizeMin = ImGui.GetItemRectMin()
-			sizeMax = ImGui.GetItemRectMax()
-			ImGui.DrawFrame(sizeMin, sizeMax, 2, ImGui.ImVec4(0, 0, 0, 1))
-		
-		ImGui.Text(CubeEngine.TR(item.m_desc))
-
-		ImGui.EndGroup()
-		ImGui.PopID()
-
-		ImGui.NextColumn()
-	
-	ImGui.Columns(1,"InventoryCol",False)
-	ImGui.EndChild()
-	ImGui.SameLine(0, -1)
-	ImGui.BeginChild("DetailInfo",0, 0, 0)
-	if GameState.currentSelectedItem  != None :
-		ImGui.Text(CubeEngine.TR(GameState.currentSelectedItem .m_desc));
-		ImGui.TextWrapped(CubeEngine.TR(GameState.currentSelectedItem.m_description));
-		ImGui.TextWrapped(CubeEngine.TR("Mass: ")+ str(GameState.currentSelectedItem.m_physicsInfo.mass));
-		size = GameState.currentSelectedItem.m_physicsInfo.size;
-		ImGui.TextWrapped(CubeEngine.TR("Size: ") + str(formatV3(size)));
-	
-	ImGui.EndChild()
-	ImGui.End()
-	# os.exit()
-	return isOpen
-
-
-def drawHud():
-	screenSize = CubeEngine.Engine.shared().winSize()
-	yOffset = 15.0;
-	window_pos = ImGui.ImVec2(screenSize.x / 2.0, screenSize.y - yOffset);
-	window_pos_pivot = ImGui.ImVec2(0.5, 1.0);
-
-	window_pos_pivot_bottom_right = ImGui.ImVec2(1.0, 1.0);
-	ImGui.SetNextWindowPos(ImGui.ImVec2(screenSize.x - 50.0, screenSize.y - yOffset), ImGuiCond_Always, window_pos_pivot_bottom_right);
-	ImGui.Begin("Rotate Tips", ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus);
-	if Game.BuildingSystem.shared().isIsInXRayMode() :
-		ImGui.Text(CubeEngine.TR("X光模式"));
-	else:
-		ImGui.Text(CubeEngine.TR("当前旋转角度")+ str(GameState.g_blockRotate));
-	
-	ImGui.End()
-
-
-	ImGui.SetNextWindowPos(window_pos, ImGuiCond_Always, window_pos_pivot);
-	itemSize = 80.0
-	ImGui.Begin("Hud", ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
-	selectColor = ImGui.ImVec4(1.0, 0.5, 0.1, 1)
-	for k, v in GameState.m_itemSlots.items():
-		# ImGui.RadioButton(v.desc, GameState.m_currIndex == k)
-		ImGui.BeginGroup();
-		needPop = False
-		if v.target == None :
-			indexText = str(k + 1)
-			posX = ImGui.GetCursorPosX()
-			CubeEngine.IMGUISystem.shared().imguiUseLargeFont()
-			textSize = ImGui.CalcTextSize(indexText, None, True, 0);
-			ImGui.SetCursorPosX(posX + itemSize / 2.0 - textSize.x / 2.0)
-			ImGui.Text(indexText);
-			ImGui.PopFont()
-			ImGui.Image(GameState.testIcon.handle(), ImGui.ImVec2(itemSize, itemSize));
-			if GameState.m_currIndex == k :
-				ImGui.PushStyleColor(0, selectColor);
-				sizeMin = ImGui.GetItemRectMin()
-				sizeMax = ImGui.GetItemRectMax()
-				
-				ImGui.DrawFrame(sizeMin, sizeMax, 3.0, selectColor)
-				needPop = True
-			posX = ImGui.GetCursorPosX()
-			textSize = ImGui.CalcTextSize("Empty", None, True, 0);
-			ImGui.SetCursorPosX(posX + itemSize / 2.0 - textSize.x / 2.0)
-			ImGui.Text("Empty")
-		else:
-			
-			iconTexture = GameState.testIcon.handle()
-			item = getItemFromSpecifiedSlotIndex(k)
-			indexText = str(k + 1)
-			posX = ImGui.GetCursorPosX()
-			CubeEngine.IMGUISystem.shared().imguiUseLargeFont()
-			textSize = ImGui.CalcTextSize(indexText, None, True, 0);
-			ImGui.SetCursorPosX(posX + itemSize / 2.0 - textSize.x / 2.0)
-			ImGui.Text(indexText)
-			ImGui.PopFont()
-			if item.getThumbNailTextureId() != 0 :
-				iconTexture = item.getThumbNailTextureId()
-			ImGui.Image(iconTexture, ImGui.ImVec2(itemSize, itemSize));
-			
-			if GameState.m_currIndex == k :
-				ImGui.PushStyleColor(0, selectColor);
-				needPop = True
-				sizeMin = ImGui.GetItemRectMin()
-				sizeMax = ImGui.GetItemRectMax()
-				ImGui.DrawFrame(sizeMin, sizeMax, 3.0, selectColor)
-			posX = ImGui.GetCursorPosX()
-			textSize = ImGui.CalcTextSize(item.m_desc, None, True, 0);
-			ImGui.SetCursorPosX(posX + itemSize / 2.0 - textSize.x / 2.0)
-			ImGui.Text(item.m_desc)
-		if needPop :
-			ImGui.PopStyleColor()
-		
-		ImGui.EndGroup()
-		if ImGui.BeginDragDropTargetAnyWindow() :
-			payLoad = ImGui.AcceptDragDropPayload("DND_DEMO_CELL", 0)
-			# print("payLoad", payLoad)
-			if payLoad != None :
-				payLoadIdx = ImGui.GetPayLoadData2Int(payLoad)
-				payLoadItem = Game.GameItemMgr.shared().getItemByIndex(payLoadIdx)
-				print ("Play load Here   "+ (payLoadItem.m_name))
-				GameState.m_itemSlots[k].target = payLoadItem.m_name
-				player = Game.GameWorld.shared().getPlayer()
-				if k == GameState.m_currIndex :
-					if GameState.m_itemSlots[GameState.m_currIndex].target:
-						player.setCurrSelected(GameState.m_itemSlots[GameState.m_currIndex].target)
-					else:
-						player.setCurrSelected(None)
-				
-			
-			ImGui.EndDragDropTarget()
-		
-		ImGui.SameLine(0, -1.0)
-	
-	ImGui.End()
-
-
 def findItemNameByIdx(id):
 	return Game.GameItemMgr.shared().getItemByIndex(id)
 
@@ -375,7 +161,7 @@ def onKeyPress(input_event):
 def onKeyRelease(input_event):
 	player = Game.GameWorld.shared().getPlayer()
 	isKeyPress = False
-	if CubeEngine.IMGUISystem.shared().isUiCapturingInput() :
+	if Game.GameUISystem.shared().hasTextFocus() :
 		return
 	if input_event.keycode == KeyConfig.TZW_KEY_1 :
 		GameState.m_currIndex = 0

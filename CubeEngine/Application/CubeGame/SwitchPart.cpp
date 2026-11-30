@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "SwitchPart.h"
 #include "Scene/SceneMgr.h"
 #include "Collision/PhysicsMgr.h"
@@ -42,8 +43,9 @@ GamePartType SwitchPart::getType()
 	return GamePartType::GAME_PART_SWITCH;
 }
 
-void SwitchPart::drawInspect()
+void SwitchPart::inspectFields(GUIWindow& f)
 {
+
 }
 
 void SwitchPart::use()

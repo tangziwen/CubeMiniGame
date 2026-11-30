@@ -1,19 +1,24 @@
 #include "LabelNew.h"
+#include "RetainedUISystem.h"
 #include "../Scene/SceneMgr.h"
 #include "../Font/FontMgr.h"
 #include "Utility/misc/Tmisc.h"
 #include <algorithm>
 namespace tzw {
 
-LabelNew::LabelNew():
-    m_atlas(nullptr)
+LabelNew::LabelNew() : m_atlas(nullptr)
 {
     m_mesh = new Mesh();
-	m_material = new MaterialInstance();
-    m_material = MaterialInstance::createFromMaterial("Text");
-    m_material->setVar("color",getColor());
-    m_material->ensureUniqueMaterial()->setDrawPassType(DrawPassType::GUI);
+    m_textMaterial = RetainedUISystem::shared()->acquireTextMaterial();
+    m_material = m_textMaterial;
+    m_material->setVar("color", getColor());
+    m_material->setVar("TU_color", getColor());
     setCamera(g_GetCurrScene()->defaultGUICamera());
+}
+
+LabelNew::~LabelNew()
+{
+    RetainedUISystem::shared()->retireGeometry(m_mesh, m_textMaterial);
 }
 
 LabelNew *LabelNew::create(std::string theString)
@@ -47,7 +52,9 @@ void LabelNew::setString(const std::string &string)
 {
     if(m_string  == string) return;
     m_string = string;
+    wrapLines();
     genMesh();
+    if(onLayoutChanged)onLayoutChanged();
 }
 
 Font *LabelNew::getFont() const
@@ -58,62 +65,123 @@ Font *LabelNew::getFont() const
 void LabelNew::setFont(Font *font)
 {
     m_font = font;
+    wrapLines();
     genMesh();
+    if(onLayoutChanged)onLayoutChanged();
 }
 
+void LabelNew::setWrapWidth(float width, float lineHeight)
+{
+    if (width == m_wrapWidth && lineHeight == m_lineHeight)
+        return;
+    m_wrapWidth = width;
+    m_lineHeight = lineHeight;
+    wrapLines();
+    genMesh();
+}
+void LabelNew::showLines(int first, int count)
+{
+    if (m_firstLine == first && m_shownLines == count)
+        return;
+    m_firstLine = first;
+    m_shownLines = count;
+    genMesh();
+}
+void LabelNew::wrapLines()
+{
+    if (m_wrapWidth <= 0)
+        return;
+    const auto text = Tmisc::StringToWString(m_string);
+    m_lines.clear();
+    size_t start = 0;
+    while (start < text.size())
+    {
+        size_t pos = start, lastSpace = std::wstring::npos;
+        float width = 0;
+        for (; pos < text.size() && text[pos] != L'\n'; ++pos)
+        {
+            float advance = m_font->advance(text[pos]);
+            if (pos > start && width + advance > m_wrapWidth)
+                break;
+            width += advance;
+            if (text[pos] == L' ' || text[pos] == L'\t')
+                lastSpace = pos;
+        }
+        if (pos < text.size() && text[pos] != L'\n' && lastSpace != std::wstring::npos && lastSpace > start)
+            pos = lastSpace;
+        m_lines.emplace_back(text.substr(start, pos - start));
+        start = pos;
+        if (start < text.size() && text[start] == L'\n')
+            ++start;
+        else
+            while (start < text.size() && (text[start] == L' ' || text[start] == L'\t'))
+                ++start;
+    }
+    if (m_lines.empty())
+        m_lines.emplace_back();
+}
 void LabelNew::genMesh()
 {
     initAtlas();
     m_mesh->clear();
-	unsigned short indices[] = {
-         0,1,2,  0,2,3,
+    unsigned short indices[] = {
+        0, 1, 2, 0, 2, 3,
     };
-    int penX = 0,penY =0;
+    int penX = 0, penY = 0;
     int preMaxWidth = 0;
-    auto wideCharStr = Tmisc::StringToWString(m_string);
-    for(auto c:wideCharStr)
+    std::wstring wideCharStr;
+    if (m_wrapWidth > 0)
     {
-        auto charMesh = new Mesh();
-        auto gNode = m_atlas->getNode(c);
-//        if (!gNode) continue;
-        float w = gNode->m_data.width;
-        float h = gNode->m_data.rows;
-        VertexData vertices[] = {
-            // front
-            VertexData(vec3(0, 0,  -1.0f), gNode->UV(0.0f, 1.0f)),  // v0
-            VertexData(vec3( w,  0,  -1.0f), gNode->UV(1.0f, 1.0f)), // v1
-            VertexData(vec3( w,  h,  -1.0f), gNode->UV(1.0f, 0.0f)),  // v2
-            VertexData(vec3( 0, h,  -1.0f), gNode->UV(0.0f, 0.0f)), // v3
-        };
-        int diff = - int(gNode->m_data.rows) + int(gNode->m_data.top);
-    	if(!m_font->isUnvisibleChar(c))
-    	{
-	        charMesh->addVertices(vertices,sizeof(vertices)/sizeof(VertexData));
-	        charMesh->addIndices(indices,sizeof(indices)/sizeof(unsigned short));
-	        charMesh->finish(false);//we don't pass it to the GPU
-		    Matrix44 mat;
-		    mat.setToIdentity();
-		    mat.setTranslate(vec3(penX + gNode->m_data.left,penY + diff,0));
-		    m_mesh->merge(charMesh,mat);
-    		delete charMesh;
-    	}
-    	
-    	penX+= gNode->m_data.advance;
-        if(c =='\n')
+        int end = std::min(lineCount(), m_firstLine + m_shownLines);
+        for (int i = m_firstLine; i < end; ++i)
         {
-            preMaxWidth = std::max(penX,preMaxWidth);
-            penY  -= m_font->getFontSize() + 10;
-            penX = 0;
+            if (i > m_firstLine)
+                wideCharStr += L'\n';
+            wideCharStr += m_lines[i];
         }
     }
-    int result_width = std::max(penX,preMaxWidth);
-    setContentSize(vec2(result_width,abs(penY) + m_font->getFontSize()));
+    else
+        wideCharStr = Tmisc::StringToWString(m_string);
+    for (auto c : wideCharStr)
+    {
+        if (c == L'\n')
+        {
+            preMaxWidth = std::max(penX, preMaxWidth);
+            penY -= m_wrapWidth > 0 ? int(m_lineHeight) : int(m_font->getFontSize()) + 10;
+            penX = 0;
+            continue;
+        }
+        auto gNode = m_atlas->getNode(c);
+        if (!gNode)
+            continue;
+        if (gNode->m_data.width && gNode->m_data.rows && !m_font->isUnvisibleChar(c))
+        {
+            const float left = float(penX + gNode->m_data.left);
+            const float top = float(penY + gNode->m_data.top);
+            const float right = left + gNode->m_data.width;
+            const float bottom = top - gNode->m_data.rows;
+            VertexData vertices[] = {
+                VertexData({left, bottom, -1}, gNode->UV(0, 1)),
+                VertexData({right, bottom, -1}, gNode->UV(1, 1)),
+                VertexData({right, top, -1}, gNode->UV(1, 0)),
+                VertexData({left, top, -1}, gNode->UV(0, 0)),
+            };
+            auto base = static_cast<unsigned>(m_mesh->getVerticesSize());
+            m_mesh->addVertices(vertices, 4);
+            for (auto index : indices)
+                m_mesh->addIndex(base + index);
+        }
+
+        penX += gNode->m_data.advance;
+    }
+    int result_width = std::max(penX, preMaxWidth);
+    setContentSize(vec2(result_width, abs(penY) + m_font->getFontSize()));
     m_mesh->finish();
 }
 
 void LabelNew::submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg)
 {
-	if(getIsVisible())
+	if(getIsVisible() && m_atlas && !m_mesh->isEmpty())
 	{
 	    //m_material->setVar("color", getUniformColor());
 	    m_material->setTex("SpriteTexture",m_atlas->texture());
@@ -126,17 +194,7 @@ void LabelNew::submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue
 
 void LabelNew::initAtlas()
 {
-    if(!m_atlas)
-        m_atlas = new GlyphAtlas();
-    m_atlas->cleanUp();
-    auto wideCharStr = tzw::Tmisc::StringToWString(m_string);
-    for(auto c:wideCharStr)
-    {
-        m_atlas->addGlyphData(m_font->getGlyphDataFromChar(c));
-    }
-    m_atlas->generate();
-    m_atlas->generateGLTexture();
-	m_atlas->texture()->setFilter(Texture::FilterType::Linear, 0);
+    m_atlas = m_font->atlasFor(Tmisc::StringToWString(m_string));
     m_material->setTex("SpriteTexture",m_atlas->texture());
 }
 

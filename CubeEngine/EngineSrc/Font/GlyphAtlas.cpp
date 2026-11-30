@@ -124,7 +124,8 @@ Texture *GlyphAtlas::texture() const
 
 GlyphAtlasNode *GlyphAtlas::getNode(unsigned long c)
 {
-    return m_glyphMap[c];
+    auto node = m_glyphMap.find(c);
+    return node == m_glyphMap.end() ? nullptr : node->second;
 }
 
 void GlyphAtlas::cleanUp()

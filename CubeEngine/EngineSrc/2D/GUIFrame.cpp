@@ -1,4 +1,5 @@
 #include "GUIFrame.h"
+#include "RetainedUISystem.h"
 #include "../Scene/SceneMgr.h"
 #include "GUIStyleMgr.h"
 #include "../Technique/MaterialPool.h"
@@ -11,6 +12,11 @@ GUIFrame::GUIFrame()
 	m_material = MaterialPool::shared()->getMaterialInstanceFromMaterial("GUIColor");
 	m_color = GUIStyleMgr::shared()->defaultPalette()->backGroundColor;
     setCamera(g_GetCurrScene()->defaultGUICamera());
+}
+
+GUIFrame::~GUIFrame()
+{
+    RetainedUISystem::shared()->retireGeometry(m_mesh);
 }
 
 void GUIFrame::setRenderRect()
@@ -58,6 +64,7 @@ GUIFrame *GUIFrame::create(vec2 size)
 
 void GUIFrame::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
 {
+    if (m_mesh->isEmpty()) return;
     RenderCommand command(m_mesh, m_material, this, DrawPassType::GUI);
     setUpTransFormation(command.m_transInfo);
     command.setZorder(getCustomRenderPriority());

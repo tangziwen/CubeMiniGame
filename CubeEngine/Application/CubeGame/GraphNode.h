@@ -1,5 +1,9 @@
 #pragma once
-#include "2D/IMGUISystem.h"
+#include "Math/vec2.h"
+#include "Math/vec3.h"
+#include <map>
+#include "Base/TranslationMgr.h"
+#include <vector>
 #include "Base/GuidObj.h"
 #include "rapidjson/document.h"
 
@@ -12,6 +16,7 @@
 #include "GraphNodeInfo.h"
 namespace tzw {
 struct GraphNode;
+class GUIWindow;
 
 struct NodeAttrValuePrimitive
 {
@@ -105,7 +110,7 @@ public:
 	GraphNode();
 	std::vector<NodeAttr*>& getInAttrs();
 	std::vector<NodeAttr*>& getOuAttrs();
-	virtual void privateDraw();
+	virtual void inspectionFields(GUIWindow&) {}
 	NodeAttr* checkInNodeAttr(int gid);
 	NodeAttr* checkOutNodeAttr(int gid);
 	virtual void onLinkOut(int startID, int endID, GraphNode* other);

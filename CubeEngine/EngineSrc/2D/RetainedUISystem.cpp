@@ -1,6 +1,11 @@
 #include "RetainedUISystem.h"
+#include "GUIWindowMgr.h"
 
 #include "Base/Node.h"
+#include "BackEnd/RenderBackEndBase.h"
+#include "Engine/Engine.h"
+#include "Mesh/Mesh.h"
+#include "Technique/MaterialInstance.h"
 #include "Event/EventMgr.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneMgr.h"
@@ -30,7 +35,7 @@ Node* findOrCreateChildLayer(Node* root, const std::string& name, int localPrior
 	Node* layerNode = root->getChildByName(name);
 	if (layerNode)
 	{
-		layerNode->setLocalPriority(localPriority);
+		if (layerNode->getLocalPriority() != localPriority) layerNode->setLocalPriority(localPriority);
 		return layerNode;
 	}
 
@@ -130,9 +135,42 @@ Scene* RetainedUISystem::guiScene() const
 	return m_guiScene;
 }
 
+void RetainedUISystem::retireGeometry(Mesh* mesh, MaterialInstance* textMaterial)
+{
+    if (mesh)
+        m_retiredMeshes.push_back(mesh);
+    if (textMaterial)
+        m_retiredTextMaterials.push_back(textMaterial);
+}
+
+MaterialInstance* RetainedUISystem::acquireTextMaterial()
+{
+    if (m_freeTextMaterials.empty())
+    {
+        auto* material = MaterialInstance::createFromMaterial("Text");
+        material->ensureUniqueMaterial()->setDrawPassType(DrawPassType::GUI);
+        return material;
+    }
+    auto* material = m_freeTextMaterials.back();
+    m_freeTextMaterials.pop_back();
+    return material;
+}
+
 void RetainedUISystem::onFrameUpdate(float)
 {
-	guiRoot();
+    if (!m_retiredMeshes.empty())
+    {
+        // A removed widget's geometry may still be in the previous GPU submission.
+        Engine::shared()->getRenderBackEnd()->waitForRenderIdle();
+        for (auto* mesh : m_retiredMeshes)
+            delete mesh;
+        m_retiredMeshes.clear();
+        m_freeTextMaterials.insert(m_freeTextMaterials.end(), m_retiredTextMaterials.begin(),
+                                   m_retiredTextMaterials.end());
+        m_retiredTextMaterials.clear();
+    }
+    guiRoot();
+    GUIWindowMgr::shared()->updatePopup();
 }
 
 Node* RetainedUISystem::findOrCreateGuiRoot(Scene* scene)

@@ -1,5 +1,7 @@
 #include "CubeGame/AvatarCamera.h"
 #include "CubeGame/GameState.h"
+#include "CubeGame/LayoutVegetation.h"
+#include "CubeGame/Editor/VegetationEditingController.h"
 #include "CubeGame/Rail/RailSystem.h"
 #include "3D/Terrain/GameMap.h"
 #include "3D/Terrain/TerrainEditSystem.h"
@@ -67,6 +69,48 @@ void testCameraGestures()
     require(stopped.distance(focus()) < 0.001f, "capturing input left a movement key stuck");
 }
 
+void testVegetationBrush(const TerrainEditSystem& terrain, const vec3& center)
+{
+    auto paint = [&](float radius, float density, bool drag) {
+        LayoutVegetation plants;
+        VegetationEditingController brush;
+        brush.radius = radius;
+        brush.grassDensity = density;
+        brush.beginStroke(PlantKind::Grass, center, terrain, plants);
+        brush.extendStroke(center, terrain, plants);
+        rapidjson::Document stamped;
+        plants.serialize(stamped, stamped.GetAllocator());
+        if (drag)
+        {
+            const vec3 end = center + vec3(1.5f, 0, 0);
+            brush.extendStroke(end, terrain, plants);
+            rapidjson::Document swept;
+            plants.serialize(swept, swept.GetAllocator());
+            require(swept["SimpleGrass"].Size() > stamped["SimpleGrass"].Size(), "drag failed to plant fresh ground");
+            brush.extendStroke(center, terrain, plants);
+            plants.serialize(stamped, stamped.GetAllocator());
+            require(swept == stamped, "retracing one stroke stacked plants");
+            brush.endStroke();
+            brush.extendStroke(end + vec3(2, 0, 0), terrain, plants);
+            plants.serialize(stamped, stamped.GetAllocator());
+            require(swept == stamped, "brush continued planting after release");
+        }
+        for (const auto& pos : stamped["SimpleGrass"].GetArray())
+        {
+            const float x = pos[0].GetFloat() - center.x;
+            const float z = pos[2].GetFloat() - center.z;
+            const float dx = x - std::clamp(x, 0.f, drag ? 1.5f : 0.f);
+            require(dx * dx + z * z <= radius * radius + 0.001f, "plant escaped the brush footprint");
+            require(std::abs(pos[1].GetFloat() - center.y) < 0.02f, "plant did not meet the edited surface");
+        }
+        return stamped["SimpleGrass"].Size();
+    };
+    const auto dense = paint(1.4f, 2.f, false);
+    require(dense > paint(1.4f, 0.3f, false), "density failed to change a stamp");
+    require(paint(2.4f, 2.f, false) > dense, "radius failed to change the affected area");
+    paint(1.4f, 2.f, true);
+}
+
 void testAvatarVisit()
 {
     GameMap map;
@@ -85,6 +129,7 @@ void testAvatarVisit()
                 map.writeVoxelDensity(x, y, z, y < 12 ? 0 : 255);
     TerrainEditSystem terrain;
     terrain.bind(&map, nullptr, nullptr);
+    testVegetationBrush(terrain, map.getMapOffset() + vec3(33, 11.5f, 33));
 
     std::unique_ptr<Camera> builder(Camera::CreatePerspective(60, 1024, 768, 0.01f, 350));
     const vec3 overview = map.getMapOffset() + vec3(33, 20, 35);
@@ -125,6 +170,30 @@ void testAvatarVisit()
     require(!avatar.beginVisit(*builder, terrain), "sky is not a valid entry point");
 }
 
+void testPlantedVegetation()
+{
+    LayoutVegetation vegetation;
+    vegetation.plant(PlantKind::Tree, vec3(1, 2, 3));
+    vegetation.plant(PlantKind::Grass, vec3(4, -5, 6));
+    vegetation.plant(PlantKind::Tree, vec3(7, 8, 9));
+    require(vegetation.remove({PlantKind::Tree, 0}), "tree removal failed");
+    require(!vegetation.remove({PlantKind::Grass, 1}), "removed a nonexistent grass clump");
+
+    rapidjson::Document snapshot;
+    vegetation.serialize(snapshot, snapshot.GetAllocator());
+    LayoutVegetation restored;
+    require(restored.unserialize(snapshot), "vegetation load failed");
+    require(restored.unserialize(snapshot), "reloading the same vegetation failed");
+    rapidjson::Document invalid;
+    invalid.Parse(R"({"SimpleTree":[],"SimpleGrass":[[1,2]]})");
+    require(!restored.unserialize(invalid), "accepted an incomplete plant position");
+    rapidjson::Document saved;
+    restored.serialize(saved, saved.GetAllocator());
+    require(snapshot == saved && saved["SimpleTree"].Size() == 1 && saved["SimpleGrass"].Size() == 1
+        && saved["SimpleTree"][0][0].GetFloat() == 7 && saved["SimpleGrass"][0][1].GetFloat() == -5,
+        "save/load changed the remaining plant kinds or positions");
+}
+
 void testBulldozerRailTargets()
 {
     RailSystem rail;
@@ -163,6 +232,7 @@ int main()
         testCameraGestures();
         testAvatarVisit();
         testBulldozerRailTargets();
+        testPlantedVegetation();
     }
     catch (const std::exception& e)
     {

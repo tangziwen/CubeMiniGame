@@ -28,7 +28,7 @@ namespace tzw
         void discardFrame();
 		IMGUISystem();
 		void renderData();
-		void initGUI();
+		void initGUI(bool captureGameInput = true);
 		bool onKeyPress(int keyCode) override;
 		bool onKeyRelease(int keyCode) override;
 		bool ImGui_ImplGlfwGL2_CreateDeviceObjects();

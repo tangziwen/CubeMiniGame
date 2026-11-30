@@ -13,6 +13,7 @@ namespace tzw {
 
 class TerrainEditSystem;
 class RailSystem;
+class LayoutVegetation;
 
 #define GAME_STATE_MAIN_MENU 0
 #define GAME_STATE_RUNNING 1
@@ -54,6 +55,7 @@ public:
 	TerrainRuntime* terrainRuntime() const;
 	TerrainEditSystem* getTerrainEditSystem() const;
 	RailSystem* railSystem() const;
+	LayoutVegetation* vegetation() const;
 	void init();
     virtual ~GameWorld();
 	bool savePlayerInfo();
@@ -73,6 +75,7 @@ private:
 
 	std::unique_ptr<TerrainRuntime> m_terrainRuntime;
 	std::unique_ptr<RailSystem> m_railSystem;
+	std::unique_ptr<LayoutVegetation> m_vegetation;
 };
 
 } // namespace tzw

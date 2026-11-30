@@ -44,7 +44,7 @@ namespace tzw {
 		void init(const VegetationBatInfo * lod0, const VegetationBatInfo * lod1, const VegetationBatInfo * lod2);
 		void clear();
 		void commitRenderCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg);
-		void insert(InstanceData& inst);
+		void insert(InstanceData& inst, bool persistent = false);
 		// VegetationType m_type;
 		VegetationBatch * m_lodBatch[3];
 		bool anyHas();

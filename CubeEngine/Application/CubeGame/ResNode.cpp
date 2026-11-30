@@ -1,4 +1,5 @@
 #include "ResNode.h"
+#include "2D/GUITitledFrame.h"
 
 
 namespace tzw
@@ -20,25 +21,16 @@ namespace tzw
 	}
 
 	
-	void ResNode::handleNameEdit()
-	{
-		if(getProxy())
-		{
-			char a[128] = "";
-			strcpy(a, getProxy()->getName().c_str());
-			ImGui::PushItemWidth(80);
-			bool isInputName = ImGui::InputText(TRC(u8"名称"),a,128);
-			ImGui::PopItemWidth();
-			if(isInputName)
-			{
-				getProxy()->setName(a);
-				syncName();
-			}
-		}
+	void ResNode::inspectionFields(GUIWindow& fields)
+    {
+        if (auto* part=getProxy())
+            fields.addTextInput("name/"+std::to_string(m_nodeID),u8"名称",part->getName(),[this,part](const std::string& value){
+                part->setName(value);
+                syncName();
+            });
+    }
 
-	}
-
-	vec3 ResNode::getNodeColor()
+    vec3 ResNode::getNodeColor()
 	{
 		return vec3(95.0f/ 255.0f, 127.0f/255.0f, 90.0f / 255.0f);
 	}

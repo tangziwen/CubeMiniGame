@@ -47,7 +47,7 @@ public:
 protected:
     bool m_isUseTexture;
     Texture * m_texture;
-    Mesh * m_mesh;
+    Mesh * m_mesh = nullptr;
     bool m_isRenderRectDirty = false;
     vec2 m_lb = {0, 0};
     vec2 m_rt = {1, 1};

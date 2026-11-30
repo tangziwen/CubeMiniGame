@@ -1,3 +1,4 @@
+#include "2D/GUITitledFrame.h"
 #include "VarNode.h"
 #include "CubeGame/CannonPart.h"
 
@@ -12,24 +13,11 @@ namespace tzw
 		m_varName = "emptyFuckVar";
 	}
 
-	void VarNode::privateDraw()
-	{
-		int intValue = m_attr->m_localAttrValue.getInt();
-		ImGui::PushItemWidth(80);
-		char a[128] = "";
-		strcpy(a, m_varName.c_str());
-		bool isInputName = ImGui::InputText(TRC(u8"变量名"),a,128);
-		bool isInput = ImGui::InputInt("",&intValue);
-		ImGui::PopItemWidth();
-		if(isInput)
-		{ 
-			m_attr->m_localAttrValue.setInt(intValue);
-		}
-		if(isInputName)
-		{
-			m_varName = a;
-		}
-	}
+	void VarNode::inspectionFields(GUIWindow& f)
+{
+    f.addTextInput("var/"+std::to_string(m_nodeID),u8"变量名",m_varName,[this](const std::string& v){m_varName=v;});
+    f.addInteger("value/"+std::to_string(m_nodeID),u8"数值",getInt(),[this](int v){setInt(v);});
+}
 
 	void VarNode::load(rapidjson::Value& partData)
 	{

@@ -19,6 +19,16 @@
 const bool g_isuesVulkan = true;
 namespace tzw {
 
+std::string GLFW_BackEnd::clipboardText() const
+{
+    const char* value = glfwGetClipboardString(m_window);
+    return value ? value : "";
+}
+void GLFW_BackEnd::setClipboardText(const std::string& text)
+{
+    glfwSetClipboardString(m_window,text.c_str());
+}
+
 static void
 error_callback(int error, const char* description)
 {

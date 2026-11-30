@@ -15,6 +15,7 @@ class GameEntry :public tzw::AppEntry
 public:
 	explicit GameEntry(bool enableEditor = false);
     ~GameEntry() override;
+    bool usesGameImGui() const override { return false; }
 	void onStart() override;
 	void onExit() override;
 	void onUpdate(float delta) override;
@@ -28,6 +29,7 @@ class TestVulkanEntry :public tzw::AppEntry
 {
 public:
 	TestVulkanEntry();
+    bool usesGameImGui() const override { return false; }
 	void onStart() override;
 	void onExit() override;
 	void onUpdate(float delta) override;

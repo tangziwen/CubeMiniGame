@@ -318,6 +318,7 @@ namespace tzw
 
 	bool IMGUISystem::isUiCapturingInput()
 	{
+        if (!m_isInit) return false;
 		auto& io = ImGui::GetIO();
 		return io.WantTextInput;
 	}
@@ -351,9 +352,9 @@ namespace tzw
 		return ImGui::GetDrawData();
 	}
 	
-	void IMGUISystem::initGUI()
+	void IMGUISystem::initGUI(bool captureGameInput)
 	{
-		EventMgr::shared()->setCaptureListener(this);
+		if (captureGameInput) EventMgr::shared()->setCaptureListener(this);
 		if(Engine::shared()->getRenderDeviceType() == RenderDeviceType::OpenGl_Device)
 		{
 			g_imguiShader = ShaderMgr::shared()->getByPath(0, "Shaders/IMGUI_v.glsl", "Shaders/IMGUI_f.glsl");
@@ -424,7 +425,7 @@ namespace tzw
 		IM_ASSERT(m_fontSmall != NULL);
 		IM_ASSERT(m_fontNormal != NULL);
 		IM_ASSERT(m_fontLarge != NULL);
-		m_isInit = true;
+		m_isInit = captureGameInput;
 	}
 
 	bool IMGUISystem::onKeyPress(int keyCode)

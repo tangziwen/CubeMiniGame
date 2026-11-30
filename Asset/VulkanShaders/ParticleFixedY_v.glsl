@@ -22,8 +22,7 @@ layout(location = 3) in vec3 inNormal;
 layout(location = 4) in vec3 inTangent;
 
 #ifdef FLAG_EnableInstanced
-layout(location = 7) in mat4 a_instance_offset;
-layout(location = 11) in vec4 a_instance_offset2;
+layout(location = 8) in mat4 a_instance_offset;
 #endif
 
 layout(location = 0) out vec4 fragColor;
@@ -34,10 +33,15 @@ void main() {
 	
 	
 #ifdef FLAG_EnableInstanced
-	mat4 modelMatrix = a_instance_offset;
-	gl_Position = t_ObjectUniform.mvp * modelMatrix * vec4(inPosition,1.0);
-	v_normal = (t_ObjectUniform.TU_mMatrix * modelMatrix* vec4(inNormal,0.0)).xyz;
-	v_tangent = (t_ObjectUniform.TU_mMatrix * modelMatrix * vec4(inTangent,0.0)).xyz;
+    vec3 cameraRight = vec3(t_ObjectUniform.view[0][0], 0.0, t_ObjectUniform.view[2][0]);
+    cameraRight = normalize(cameraRight);
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 center = a_instance_offset[3].xyz;
+    vec3 world = center + cameraRight * inPosition.x * length(a_instance_offset[0].xyz)
+        + up * inPosition.y * length(a_instance_offset[1].xyz);
+    gl_Position = t_ObjectUniform.projection * t_ObjectUniform.view * vec4(world, 1.0);
+    v_tangent = cameraRight;
+    v_normal = cross(cameraRight, up);
 #else
     gl_Position = t_ObjectUniform.mvp * vec4(inPosition, 1.0);
 	v_normal = (t_ObjectUniform.TU_mMatrix * vec4(inNormal,0.0)).xyz;

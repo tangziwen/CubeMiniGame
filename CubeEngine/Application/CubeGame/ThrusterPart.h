@@ -24,7 +24,7 @@ namespace tzw
 		void toggle(int openSignal) override;
 		void updateForce(float dt);
 		virtual ~ThrusterPart();
-		void drawInspect() override;
+		void inspectFields(GUIWindow& fields) override;
 		bool isNeedDrawInspect() override;
 		float getThrusterForce();
 		void setThrusterForce(float thruster);

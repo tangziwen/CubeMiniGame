@@ -9,7 +9,7 @@ struct SwitchNode: public ResNode
 public:
 	SwitchNode(SwitchPart * part);
 	virtual void trigger();
-	void privateDraw() override;
+
 	void handleKeyPress(int keyCode);
 	void handleKeyRelease(int keyCode);
 	int getNodeClass() override;

@@ -12,8 +12,9 @@ class TerrainEditSystem;
 class TerrainBrushPreview : public Node
 {
 public:
-	static TerrainBrushPreview* find(Node* root);
-	static TerrainBrushPreview* ensure(Node* root);
+	static TerrainBrushPreview* find(Node* root, const char* name = "TerrainBrushPreview");
+	static TerrainBrushPreview* ensure(Node* root, const char* name = "TerrainBrushPreview");
+	void updateSurfaceRing(const vec3& hit, float radius, const TerrainEditSystem& edits);
 	void updateBrush(TerrainToolAction action, const vec3& hit, float radius, const vec3& halfBox,
 		float targetHeight, const TerrainEditSystem& edits);
 

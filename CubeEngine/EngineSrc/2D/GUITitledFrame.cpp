@@ -4,6 +4,8 @@
 #include "../Event/EventMgr.h"
 #include "../Engine/EngineDef.h"
 #include "GUIWindowMgr.h"
+#include "Engine/Engine.h"
+#include <algorithm>
 #define BORDER_LEFT 0
 #define BORDER_RIGHT 1
 #define BORDER_BOTTOM 2
@@ -31,11 +33,9 @@ GUIWindow *GUIWindow::create(std::string titleText, vec2 size)
 
 GUIWindow::GUIWindow()
 {
-    m_label = nullptr;
-    m_isDraging = false;
+    GUIWindowMgr::shared()->track(this);
     EventMgr::shared()->addNodeEventPriorityListener(this,this);
     setIsSwallow(true);
-    m_isDragable = true;
 }
 
 std::string GUIWindow::title() const
@@ -46,59 +46,76 @@ std::string GUIWindow::title() const
 void GUIWindow::setTitle(const std::string &title)
 {
     m_title = title;
+    m_layoutDirty = true;
     m_label->setString(title);
-    m_labelFrame->setContentSize( vec2(m_contentSize.x,28));
+
     m_label->setPos2D(vec2(15,7));
 }
 
 void GUIWindow::setContentSize(const vec2 &contentSize)
 {
+    m_layoutDirty = true;
     GUIFrame::setContentSize(contentSize);
+    m_labelFrame->setContentSize({m_contentSize.x,TitleHeight});
     m_labelFrame->setPos2D(vec2(0,m_contentSize.y));
-    adjustBorders();
-    adjustCloseBtn();
+    if(m_borders[0])adjustBorders();
+    if(m_closeBtn)adjustCloseBtn();
 }
 
 vec2 GUIWindow::getOuterContentSize()
 {
-    return getContentSize() + m_labelFrame->getContentSize()/2.0f;
+    return getContentSize() + vec2(0,TitleHeight);
 }
 
-bool GUIWindow::onMouseRelease(int button, vec2 pos)
+GUIWindow::~GUIWindow()
 {
-    if (!m_isDragable) return false;
+    GUIWindowMgr::shared()->remove(this);
+    EventMgr::shared()->removeNodeEventListener(this);
+}
+
+void GUIWindow::setIsVisible(bool visible)
+{
+    if (getIsVisible() == visible)
+        return;
+    if (!visible)
+        GUIWindowMgr::shared()->releaseInput(this);
+    Drawable2D::setIsVisible(visible);
+    m_layoutDirty = true;
+    if (m_docked)
+        GUIWindowMgr::shared()->arrangeWindows();
+}
+
+bool GUIWindow::onMouseRelease(int, vec2)
+{
     m_isDraging = false;
     return false;
 }
 
 bool GUIWindow::onMousePress(int button, vec2 pos)
 {
-    if(m_labelFrame->isInTheRect(pos) && m_isDragable)
-    {
-        m_preMousePos = pos;
-        m_isDraging = true;
-        GUIWindowMgr::shared()->focus(this);
-        return true;
-    }
-    else if(this->isInTheRect(pos))
-    {
-        GUIWindowMgr::shared()->focus(this);
-        return true;
-    }
-    return false;
+    if (!contains(pos))
+        return false;
+    GUIWindowMgr::shared()->focus(this);
+    m_isDraging = button == TZW_MOUSE_BUTTON_LEFT && m_isDragable && m_labelFrame->isInTheRect(pos);
+    m_preMousePos = pos;
+    return true;
 }
 
 bool GUIWindow::onMouseMove(vec2 pos)
 {
-    if (!m_isDragable) return false;
-    if(m_isDraging == true)
+    if (!m_isDraging)
+        return false;
+    vec2 next = getPos2D() + (pos - m_preMousePos);
+    m_preMousePos = pos;
+    if (m_docked)
     {
-        auto mouseForce = pos - m_preMousePos;
-        setPos2D(getPos2D() + mouseForce);
-        m_preMousePos = pos;
-        return true;
+        m_moved = true;
+        const auto screen = Engine::shared()->winSize(), size = getOuterContentSize();
+        next.x = std::clamp(next.x, 0.f, std::max(0.f, screen.x - size.x));
+        next.y = std::clamp(next.y, 0.f, std::max(0.f, screen.y - size.y));
     }
-    return false;
+    setPos2D(next);
+    return true;
 }
 
 void GUIWindow::initLabel()
@@ -149,12 +166,13 @@ void GUIWindow::adjustCloseBtn()
 
 bool GUIWindow::getIsShowCloseBtn() const
 {
-    return m_isShowCloseBtn;
+    return m_closeBtn && m_isShowCloseBtn;
 }
 
 void GUIWindow::setIsShowCloseBtn(bool isShowCloseBtn)
 {
     m_isShowCloseBtn = isShowCloseBtn;
+    if(!m_closeBtn)return;
     if(!m_isShowCloseBtn)
     {
         m_closeBtn->setIsVisible(false);

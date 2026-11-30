@@ -22,6 +22,16 @@ set(ENGINE_SOURCES
     2D/NotificationSystem.cpp
     2D/NodeEditor.cpp
     2D/QuadTree2D.cpp
+    2D/GUIWindowLayout.cpp
+    2D/GUITextInput.cpp
+    2D/GUISlider.cpp
+    2D/GUIShape.cpp
+    2D/GUICheckBox.cpp
+    2D/GUIRadioButton.cpp
+    2D/GUIChoiceGroup.cpp
+    2D/GUIDropDown.cpp
+    2D/GUINumericInput.cpp
+    2D/GUILayout.cpp
     2D/RetainedUISystem.cpp
     2D/Sprite.cpp
     2D/SpriteInstanceMgr.cpp
@@ -273,6 +283,15 @@ set(ENGINE_HEADERS
     2D/NotificationSystem.h
     2D/NodeEditor.h
     2D/QuadTree2D.h
+    2D/GUITextInput.h
+    2D/GUISlider.h
+    2D/GUIShape.h
+    2D/GUICheckBox.h
+    2D/GUIRadioButton.h
+    2D/GUIChoiceGroup.h
+    2D/GUIDropDown.h
+    2D/GUINumericInput.h
+    2D/GUILayout.h
     2D/RetainedUISystem.h
     2D/Sprite.h
     2D/SpriteInstanceMgr.h
