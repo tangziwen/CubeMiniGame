@@ -7,6 +7,7 @@ namespace tzw
 {
 struct TinaASTNode;
 
+// MOV exposes SP as a stack-region REF to the next free slot. PC is internal to the VM.
 inline constexpr size_t TINA_SP_REGISTER = static_cast<size_t>(-1);
 
 enum class ILLocationKind { GLOBAL, LOCAL, ELEMENT, INDIRECT, NONE }; // LOCAL uses SP - B
@@ -18,9 +19,9 @@ enum class ILCommandType
     MOV,              // A = register[B]. A and B also accept TINA_SP_REGISTER
     LOAD,             // A = value at location (kind, B, C)
     STORE,            // Location (kind, B, C) = register[A]
-    CHECK_LOCATION,   // Check that a direct location (kind, B, C) exists
+    CHECK_LOCATION,   // Validate location (kind, B, C) before evaluating an assignment RHS
     ADDRESS_OF,       // A = reference to location (kind, B, C)
-    DEREF,            // Validate the reference in register A before accessing its target
+    CLEAR_REGS,       // Release B expression temporaries starting at register A
     MAKE_ARRAY,       // A = array of C values starting at register B
     NEG,              // A = -register[B]
     NOT,              // A = !register[B]
@@ -30,10 +31,9 @@ enum class ILCommandType
     JMP_IF_FALSE,     // Jump to absolute address B if register A is false
     JMP_IF_TRUE,      // Jump to absolute address B if register A is true
     ADD_SP,           // Reserve A data stack slots
-    RESTORE_SP,       // Set SP to the current frame's stack base
-    CALL,             // Pass D arguments from register C to the reserved slots, call B, return to A
+    CALL,             // Push the return PC and D arguments from C, enter B, return to register A
     PRINT,            // Output register A
-    RET,              // Return register A
+    RET,              // Pop the current frame and return register A
     RET_NIL           // Return nil
 };
 
@@ -61,7 +61,7 @@ struct TinaFunctionInfo
 struct TinaProgram
 {
     std::vector<TinaVal> m_constVal;
-    std::vector<std::string> m_strLiteral;
+    std::vector<std::string> m_globalNames;
     std::vector<ILCmd> m_cmdList;
     std::vector<TinaFunctionInfo> m_functions;
     std::unordered_map<std::string, size_t> m_entries;
@@ -93,7 +93,9 @@ private:
 
     void beginFunction(TinaFunctionInfo& function);
     bool isTopLevel() const;
-    size_t compileStatement(const TinaASTNode& node);
+    size_t compileStatement(const TinaASTNode& node, bool keepResult = false);
+    size_t compileCondition(const TinaASTNode& node, TinaSourceLocation location);
+    void clearTemporaries(size_t first, TinaSourceLocation location);
     size_t compileExpression(const TinaASTNode& node);
     size_t compileBinary(const TinaASTNode& node);
     size_t compileValues(const TinaASTNode& node, size_t first);
@@ -103,7 +105,7 @@ private:
     void store(LValue target, size_t value, TinaSourceLocation location);
     void emitAccess(ILCommandType command, LValue target, size_t valueRegister, TinaSourceLocation location);
     size_t constant(TinaVal value, TinaSourceLocation location);
-    size_t globalAddress(const std::string& name);
+    size_t globalSlot(const std::string& name);
     size_t newRegister();
     void emitReturn(size_t value, TinaSourceLocation location);
     size_t emit(ILCmd command);

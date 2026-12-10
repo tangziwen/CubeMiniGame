@@ -2,8 +2,8 @@
 #pragma once
 #include "TinaTokenizer.h"
 #include <cstdint>
+#include <map>
 #include <memory>
-#include <variant>
 
 namespace tzw
 {
@@ -19,7 +19,11 @@ enum class TinaValType
     REF
 };
 
+// In a REF, the high byte selects a region. The low 56 bits are a data ID or a CODE instruction index.
+enum class TinaAddressRegion : uint8_t { GLOBAL = 1, STACK, ARRAY_ELEMENT, CODE };
+
 struct TinaArray;
+struct TinaAddressTable;
 
 struct TinaVal
 {
@@ -33,7 +37,9 @@ struct TinaVal
     explicit TinaVal(const std::shared_ptr<TinaArray>& array);
 
     static TinaVal makeFunction(size_t index);
-    static TinaVal makeReference(const std::weak_ptr<TinaVal>& target);
+    static TinaVal makeReference(TinaAddressRegion region, uint64_t index);
+    TinaAddressRegion addressRegion() const;
+    uint64_t addressIndex() const;
     std::string toStr() const;
     bool operator==(const TinaVal& other) const;
 
@@ -43,32 +49,56 @@ struct TinaVal
         double m_valF;
         bool m_valB;
         size_t m_funcIndex;
+        uint64_t m_address;
     } m_data = {};
     TinaValType m_type = TinaValType::NIL;
     std::string m_string;
     std::shared_ptr<TinaArray> m_array;
-    std::weak_ptr<TinaVal> m_reference;
 };
 
-class TinaSlot
+// Only address-taken slots need an identity. The values themselves remain contiguous.
+class TinaStorage : public std::enable_shared_from_this<TinaStorage>
 {
 public:
-    TinaSlot() = default;
-    explicit TinaSlot(const TinaVal& value) : m_storage(value) {}
-    TinaSlot(TinaSlot&&) noexcept = default;
-    TinaSlot& operator=(TinaSlot&&) noexcept = default;
+    explicit TinaStorage(TinaAddressRegion region, std::vector<TinaVal> values = {});
+    ~TinaStorage();
+    TinaStorage(const TinaStorage&) = delete;
+    TinaStorage& operator=(const TinaStorage&) = delete;
 
-    TinaVal& value();
-    const TinaVal& value() const;
-    TinaVal takeAddress();
+    size_t size() const { return m_values.size(); }
+    size_t maxSize() const { return m_values.max_size(); }
+    TinaVal& operator[](size_t index) { return m_values.at(index); }
+    const TinaVal& operator[](size_t index) const { return m_values.at(index); }
+    void resize(size_t size);
+
+    TinaVal addressOf(size_t index);
+    static bool isLive(const TinaVal& reference);
 
 private:
-    std::variant<TinaVal, std::shared_ptr<TinaVal>> m_storage;
+    friend class TinaRunTime;
+    struct Location
+    {
+        std::shared_ptr<TinaStorage> storage;
+        size_t index;
+        TinaVal& value() const { return (*storage)[index]; }
+    };
+
+    static Location resolve(const TinaVal& reference, TinaSourceLocation location);
+    TinaVal stackPointer();
+    size_t stackPosition(const TinaVal& cursor, TinaSourceLocation location) const;
+    TinaVal registerAddress(size_t index, bool cursor);
+    void discardAddresses(size_t first, bool keepBoundary);
+
+    TinaAddressRegion m_region;
+    std::vector<TinaVal> m_values;
+    std::map<std::pair<size_t, bool>, uint64_t> m_addresses;
+    std::shared_ptr<TinaAddressTable> m_addressTable;
 };
 
-struct TinaArray
+struct TinaArray : TinaStorage
 {
-    std::vector<TinaSlot> m_elements;
+    explicit TinaArray(std::vector<TinaVal> elements = {})
+        : TinaStorage(TinaAddressRegion::ARRAY_ELEMENT, std::move(elements)) {}
 };
 
 TinaVal valReadNumber(const std::string& text, TinaSourceLocation location);

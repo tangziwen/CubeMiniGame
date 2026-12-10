@@ -27,7 +27,7 @@ public:
                     const TinaBindings& inputs = {}, TinaExecutionState* state = nullptr) const;
 
 private:
-    using Globals = std::unordered_map<std::string, TinaSlot>;
+    struct Globals;
     TinaVal run(const TinaProgram& program, size_t functionIndex, Globals& globals,
                 TinaExecutionState* state) const;
 

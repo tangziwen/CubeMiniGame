@@ -1,5 +1,6 @@
 #include "Tina/TinaRunTime.h"
 
+#include <algorithm>
 #include <iostream>
 
 namespace
@@ -11,6 +12,113 @@ void require(bool condition, const char* message)
     if (!condition)
         throw std::runtime_error(message);
 }
+
+void testAddressLifetime(TinaCompiler& compiler, TinaRunTime& runtime)
+{
+    const auto sample = compiler.compile("var a = 5; var b = &a; (*b) = 100; [a, *b, b == &a]");
+    require(sample.m_globalNames == std::vector<std::string>{"a", "b"} &&
+                runtime.execute(&sample).toStr() == "[100, 100, true]", "numeric global slots and indirect write");
+
+    const auto pack = compiler.compile("var x = 5, values = [6]; [&x, values, &values[0], &values[0]]");
+    auto result = runtime.execute(&pack);
+    const auto globalRef = (*result.m_array)[0];
+    const auto elementRef = (*result.m_array)[2];
+    require(globalRef.m_type == TinaValType::REF && globalRef.addressRegion() == TinaAddressRegion::GLOBAL &&
+                globalRef.toStr() == "<expired reference>", "global address expires when execute returns");
+    require(elementRef.m_type == TinaValType::REF && elementRef.addressRegion() == TinaAddressRegion::ARRAY_ELEMENT &&
+                elementRef == (*result.m_array)[3], "array element has one stable address");
+    require(!((*runtime.execute(&pack).m_array)[0] == globalRef), "reused global slot gets a fresh address");
+
+    const auto update = compiler.compile("*p = 9; [items[0], p == &items[0]]");
+    require(TinaRunTime().execute(&update, {}, {{"p", elementRef}, {"items", (*result.m_array)[1]}}).toStr() ==
+                "[9, true]", "live element address survives execution and runtime boundaries");
+    result = TinaVal{};
+    require(elementRef.toStr() == "<expired reference>", "numeric addresses do not keep an array alive");
+
+    const auto indirect = compiler.compile("var a = 1, b = &a, c = &b; **c = 7; [a, *b, **c]");
+    require(runtime.execute(&indirect).toStr() == "[7, 7, 7]", "each indirect operand follows exactly one address");
+    const auto sharedGlobals = compiler.compile("var x = 4, p = &x; function main() { *p += 1; return x }");
+    require(runtime.execute(&sharedGlobals, "main") == TinaVal{5}, "top-level and named entry share global addresses");
+
+    const std::string setup = "var a = 0\nfunction setup() { a = [7]; return &a[0] }\nvar p = setup()\n";
+    for (const auto* discarded : {"", "a\n", "if (a == a) { a }\n",
+                                  "var i = 0; while (i < 1 and a == a) { i += 1; continue }\n"})
+    {
+        const auto program = compiler.compile(setup + discarded + "a = 0; *p");
+        try
+        {
+            runtime.execute(&program);
+            throw std::runtime_error("discarded expression kept the old array alive");
+        }
+        catch (const TinaError& error)
+        {
+            require(std::string(error.what()) == "cannot dereference an expired reference", "temporary lifetime");
+        }
+    }
+    const auto alias = compiler.compile(setup + "var keep = a; a = 0; *p");
+    require(runtime.execute(&alias) == TinaVal{7}, "a named owner keeps the array alive");
+
+    std::string output;
+    TinaRunTime observing([&](const std::string& line) { output += line; });
+    const auto invalidLeft = compiler.compile("function rhs() { print 12; return 3 }\n*42 = rhs()");
+    try
+    {
+        observing.execute(&invalidLeft);
+        throw std::runtime_error("expected invalid assignment target");
+    }
+    catch (const TinaError& error)
+    {
+        require(output.empty() && error.m_location.m_line == 2 &&
+                    std::string(error.what()) == "dereference requires a reference", "check the target before the RHS");
+    }
+}
+
+void testDynamicStack(TinaCompiler& compiler, TinaRunTime& runtime)
+{
+    auto popped = compiler.compile("3", true);
+    popped.m_functions[0].m_registerCount = 2;
+    ILCmd address{ILCommandType::ADDRESS_OF, {}, 1, 1};
+    address.m_targetKind = ILLocationKind::LOCAL;
+    ILCmd read{ILCommandType::LOAD, {}, 0, 1};
+    read.m_targetKind = ILLocationKind::INDIRECT;
+    popped.m_cmdList = {
+        {ILCommandType::MOV, {}, 0, TINA_SP_REGISTER},
+        {ILCommandType::ADD_SP, {}, 1}, address,
+        {ILCommandType::MOV, {}, TINA_SP_REGISTER, 0},
+        {ILCommandType::ADD_SP, {}, 1}, read,
+        {ILCommandType::RET, {}, 0}
+    };
+    try
+    {
+        runtime.execute(&popped);
+        throw std::runtime_error("popped stack address should be expired");
+    }
+    catch (const TinaError& error)
+    {
+        require(std::string(error.what()) == "cannot dereference an expired reference",
+                "regrowing the same physical stack does not revive a popped address");
+    }
+
+    auto nested = compiler.compile("function outer(x) { return inner(x) }\nfunction inner(x) { return x }\nouter(8)");
+    const auto inner = nested.m_entries.at("inner");
+    const auto outerEntry = nested.m_functions[nested.m_entries.at("outer")].m_entryAddr;
+    const auto outerCall = std::find_if(nested.m_cmdList.begin() + outerEntry, nested.m_cmdList.end(),
+        [](const ILCmd& cmd) { return cmd.m_type == ILCommandType::CALL; });
+    nested.m_cmdList.insert(outerCall, {ILCommandType::ADD_SP, {}, 3});
+    ++nested.m_functions[inner].m_entryAddr;
+    require(runtime.execute(&nested) == TinaVal{8}, "RET drops outstanding temporary slots in one unwind");
+
+    const auto recursion = compiler.compile(R"Tina(
+function walk(n, previous)
+{
+    if (n == 0) { *previous = 20; return &n != previous }
+    var different = walk(n - 1, &n)
+    return different and n == 20
+}
+walk(1, 0)
+)Tina");
+    require(runtime.execute(&recursion) == TinaVal{true}, "recursive activations have distinct live parameter addresses");
+}
 }
 
 int main()
@@ -19,6 +127,8 @@ int main()
     {
         TinaCompiler compiler;
         TinaRunTime runtime;
+        testAddressLifetime(compiler, runtime);
+        testDynamicStack(compiler, runtime);
         const auto execute = [&](const TinaProgram& program) { return runtime.execute(&program); };
         const auto evaluate = [&](const std::string& source)
         {
@@ -159,8 +269,7 @@ modify()
 )Tina");
         std::vector<ILLocationKind> addressKinds;
         std::vector<ILCommandType> indirectAccess;
-        std::vector<size_t> checkedRegisters;
-        std::vector<size_t> accessedRegisters;
+        std::vector<size_t> indirectOperands;
         for (const auto& command : referenceCode.m_cmdList)
         {
             if (command.m_type == ILCommandType::ADDRESS_OF)
@@ -169,21 +278,19 @@ modify()
                 if (command.m_targetKind == ILLocationKind::LOCAL)
                     require(command.m_B == 4, "local offsets account for locals declared after the access");
             }
-            if (command.m_type == ILCommandType::DEREF || command.m_targetKind == ILLocationKind::INDIRECT)
-                indirectAccess.push_back(command.m_type);
-            if (command.m_type == ILCommandType::DEREF)
-                checkedRegisters.push_back(command.m_A);
             if (command.m_targetKind == ILLocationKind::INDIRECT)
-                accessedRegisters.push_back(command.m_B);
+            {
+                indirectAccess.push_back(command.m_type);
+                indirectOperands.push_back(command.m_B);
+            }
         }
         require(addressKinds == std::vector<ILLocationKind>{ILLocationKind::GLOBAL, ILLocationKind::LOCAL,
-                                                           ILLocationKind::ELEMENT, ILLocationKind::INDIRECT},
-                "all location kinds share the address instruction");
-        require(indirectAccess == std::vector<ILCommandType>{ILCommandType::DEREF, ILCommandType::STORE,
-                                                            ILCommandType::DEREF, ILCommandType::ADDRESS_OF,
-                                                            ILCommandType::DEREF, ILCommandType::LOAD},
-                "store, address-of, and load validate their references");
-        require(checkedRegisters == accessedRegisters, "indirect access reuses the validated value register");
+                                                           ILLocationKind::ELEMENT},
+                "direct locations produce an address value");
+        require(indirectAccess == std::vector<ILCommandType>{ILCommandType::CHECK_LOCATION, ILCommandType::STORE,
+                                                            ILCommandType::CHECK_LOCATION, ILCommandType::LOAD},
+                "writes check before the RHS, &* checks its address, and reads resolve once");
+        require(indirectOperands[0] == indirectOperands[1], "write through the originally checked address");
 
         for (const auto& test : {
                  std::pair{"&(1 + 2)", "expected a variable, array element or dereference after '&'"},
@@ -257,18 +364,19 @@ caller(7)
         std::vector<size_t> observedStackPointers;
         TinaRunTime observing([&](const std::string&) { observedStackPointers.push_back(state.getStackPointer()); });
         require(observing.execute(&stackCase, {}, {}, &state) == TinaVal{int64_t{7}} &&
-                    observedStackPointers == std::vector<size_t>{4, 2} && state.getStackPointer() == 0,
-                "SP includes both frames' arguments and locals and returns to the caller's base");
+                    observedStackPointers == std::vector<size_t>{6, 3} && state.getStackPointer() == 0,
+                "SP includes one return PC per nested call and returns to zero");
 
         auto stackRegister = compiler.compile("3", true);
         stackRegister.m_cmdList = {
-            {ILCommandType::LOAD_CONST, {}, 0, 0},
-            {ILCommandType::MOV, {}, TINA_SP_REGISTER, 0},
             {ILCommandType::MOV, {}, 0, TINA_SP_REGISTER},
-            {ILCommandType::RESTORE_SP, {}},
+            {ILCommandType::ADD_SP, {}, 3},
+            {ILCommandType::MOV, {}, TINA_SP_REGISTER, 0},
             {ILCommandType::RET, {}, 0}
         };
-        require(execute(stackRegister) == TinaVal{int64_t{3}}, "SP is addressable as a special MOV register");
+        const auto savedSP = execute(stackRegister);
+        require(savedSP.m_type == TinaValType::REF && savedSP.addressRegion() == TinaAddressRegion::STACK &&
+                    savedSP.toStr() == "<expired reference>", "SP is a stack-region reference scoped to its execution");
 
         auto stackRelative = compiler.compile("3", true);
         ILCmd storeAtTop{ILCommandType::STORE, {}, 0, 1};
@@ -281,7 +389,6 @@ caller(7)
             storeAtTop,
             {ILCommandType::ADD_SP, {}, 1},
             loadBelowTop,
-            {ILCommandType::RESTORE_SP, {}},
             {ILCommandType::RET, {}, 0}
         };
         require(execute(stackRelative) == TinaVal{int64_t{3}}, "local operands use the current SP");

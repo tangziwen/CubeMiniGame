@@ -7,6 +7,7 @@ add_library(Tina STATIC
     TinaRunTime.h
     TinaTokenizer.cpp
     TinaTokenizer.h
+    TinaStorage.cpp
     TinaValue.cpp
     TinaValue.h
 )

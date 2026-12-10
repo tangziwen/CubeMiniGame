@@ -31,7 +31,7 @@ void dumpLocation(const TinaProgram& program, const ILCmd& cmd)
     switch (cmd.m_targetKind)
     {
     case ILLocationKind::GLOBAL:
-        std::cout << "global[" << program.m_strLiteral[cmd.m_B] << ']';
+        std::cout << "global[" << cmd.m_B << "] /* " << program.m_globalNames.at(cmd.m_B) << " */";
         break;
     case ILLocationKind::LOCAL:
         std::cout << "local[SP - " << cmd.m_B << ']';
@@ -40,7 +40,7 @@ void dumpLocation(const TinaProgram& program, const ILCmd& cmd)
         std::cout << "element[r" << cmd.m_B << ", r" << cmd.m_C << ']';
         break;
     case ILLocationKind::INDIRECT:
-        std::cout << "ref[r" << cmd.m_B << ']';
+        std::cout << "[r" << cmd.m_B << ']';
         break;
     case ILLocationKind::NONE:
         std::cout << "<missing location>";
@@ -51,8 +51,8 @@ void dumpLocation(const TinaProgram& program, const ILCmd& cmd)
 void dumpProgram(const TinaProgram& program)
 {
     constexpr const char* names[] = {
-        "constant", "move", "load", "store", "check_location", "address_of", "deref", "make_array",
-        "negate", "not", "boolean", "binary", "jump", "jump_if_false", "jump_if_true", "add_sp", "restore_sp",
+        "constant", "move", "load", "store", "check_location", "address_of", "clear_regs", "make_array",
+        "negate", "not", "boolean", "binary", "jump", "jump_if_false", "jump_if_true", "add_sp",
         "call", "print", "return", "return_nil"
     };
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<size_t>(ILCommandType::RET_NIL) + 1);
@@ -78,16 +78,18 @@ void dumpProgram(const TinaProgram& program)
                 if (cmd.m_type == ILCommandType::STORE)
                     std::cout << ", r" << cmd.m_A;
             }
-            else if (cmd.m_type == ILCommandType::DEREF)
+            else if (cmd.m_type == ILCommandType::CLEAR_REGS)
+                std::cout << " r" << cmd.m_A << ", " << cmd.m_B;
+            else if (cmd.m_type == ILCommandType::RET || cmd.m_type == ILCommandType::PRINT)
                 std::cout << " r" << cmd.m_A;
+            else if (cmd.m_type == ILCommandType::LOAD_CONST)
+                std::cout << " r" << cmd.m_A << ", const[" << cmd.m_B << ']';
             else if (cmd.m_type == ILCommandType::ADD_SP)
                 std::cout << ' ' << cmd.m_A;
-            else if (cmd.m_type == ILCommandType::MOV &&
-                     (cmd.m_A == TINA_SP_REGISTER || cmd.m_B == TINA_SP_REGISTER))
-                std::cout << ' ' << (cmd.m_A == TINA_SP_REGISTER ? "SP" : std::to_string(cmd.m_A))
-                          << ' ' << (cmd.m_B == TINA_SP_REGISTER ? "SP" : std::to_string(cmd.m_B))
-                          << ' ' << cmd.m_C << ' ' << cmd.m_D;
-            else if (cmd.m_type != ILCommandType::RESTORE_SP)
+            else if (cmd.m_type == ILCommandType::MOV)
+                std::cout << ' ' << (cmd.m_A == TINA_SP_REGISTER ? "SP" : "r" + std::to_string(cmd.m_A))
+                          << ", " << (cmd.m_B == TINA_SP_REGISTER ? "SP" : "r" + std::to_string(cmd.m_B));
+            else if (cmd.m_type != ILCommandType::RET_NIL)
                 std::cout << ' ' << cmd.m_A << ' ' << cmd.m_B << ' ' << cmd.m_C << ' ' << cmd.m_D;
             if (cmd.m_type == ILCommandType::BINARY)
                 std::cout << ' ' << operatorName(cmd.m_binaryOp);

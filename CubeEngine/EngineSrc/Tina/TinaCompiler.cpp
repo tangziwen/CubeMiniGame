@@ -1,6 +1,8 @@
 #include "TinaCompiler.h"
 #include "TinaParser.h"
 
+#include <algorithm>
+
 namespace tzw
 {
 namespace
@@ -45,16 +47,19 @@ TinaProgram TinaCompiler::gen(const TinaASTNode* astRoot)
             throw TinaError(node->m_op.m_location, "duplicate function '" + name + "'");
         m_program.m_functions.emplace_back();
         m_program.m_functions.back().m_name = name;
+        globalSlot(name);
 	}
 
     beginFunction(m_program.m_functions.front());
     size_t result = INVALID_REGISTER;
+    const auto lastStatement = std::find_if(root.m_children.rbegin(), root.m_children.rend(),
+        [](const auto* node) { return node->m_type != TinaASTNodeType::FUNC_DEF; });
     for (const auto& node : root.m_children)
     {
         if (node->m_type != TinaASTNodeType::FUNC_DEF)
         {
             m_program.m_hasTopLevelStatements = true;
-            result = compileStatement(*node);
+            result = compileStatement(*node, node == *lastStatement);
         }
 	}
     emitReturn(result, root.m_op.m_location);
@@ -72,12 +77,10 @@ TinaProgram TinaCompiler::gen(const TinaASTNode* astRoot)
                 throw TinaError(parameter->m_op.m_location, "duplicate parameter '" + parameter->m_op.m_tokenValue + "'");
             ++m_function->m_varCount;
         }
-        const auto reserveLocals = emit({ILCommandType::ADD_SP, node->m_op.m_location});
         compileStatement(*node->m_children[1]);
         const auto frameSize = m_function->m_varCount;
-        m_program.m_cmdList[reserveLocals].m_A = frameSize - m_function->m_argCount;
         // Lower frame slot indices after all parameters and locals have been assigned slots.
-        for (size_t address = reserveLocals + 1; address < m_program.m_cmdList.size(); ++address)
+        for (size_t address = m_function->m_entryAddr; address < m_program.m_cmdList.size(); ++address)
         {
             auto& command = m_program.m_cmdList[address];
             if (command.m_targetKind == ILLocationKind::LOCAL)
@@ -102,16 +105,17 @@ bool TinaCompiler::isTopLevel() const
     return m_function == &m_program.m_functions.front();
 }
 
-size_t TinaCompiler::compileStatement(const TinaASTNode& node)
+size_t TinaCompiler::compileStatement(const TinaASTNode& node, bool keepResult)
 {
     const auto location = node.m_op.m_location;
+    const auto first = m_function->m_registerCount;
     switch (node.m_type)
 	{
     case TinaASTNodeType::SEQUENCE:
     {
         size_t result = INVALID_REGISTER;
         for (const auto& child : node.m_children)
-            result = compileStatement(*child);
+            result = compileStatement(*child, keepResult && child == node.m_children.back());
         return result;
 	}
     case TinaASTNodeType::VAR_DECLARE:
@@ -119,23 +123,27 @@ size_t TinaCompiler::compileStatement(const TinaASTNode& node)
         {
             const auto& name = binding->m_op.m_tokenValue;
             const auto bindingLocation = binding->m_op.m_location;
+            const auto start = m_function->m_registerCount;
             if (isTopLevel())
             {
-                const auto address = globalAddress(name);
+                const auto address = globalSlot(name);
                 if (!binding->m_children.empty())
                     store({LValue::Kind::GLOBAL, address}, compileExpression(*binding->m_children[0]), bindingLocation);
-                continue;
             }
-            const auto value = binding->m_children.empty() ? constant({}, bindingLocation)
-                                                          : compileExpression(*binding->m_children[0]);
-            const auto slot = m_function->m_varCount++;
-            m_locals[name] = slot;
-            store({LValue::Kind::LOCAL, slot}, value, bindingLocation);
+            else
+            {
+                const auto value = binding->m_children.empty() ? constant({}, bindingLocation)
+                                                               : compileExpression(*binding->m_children[0]);
+                const auto slot = m_function->m_varCount++;
+                m_locals[name] = slot;
+                store({LValue::Kind::LOCAL, slot}, value, bindingLocation);
+            }
+            clearTemporaries(start, bindingLocation);
         }
         break;
     case TinaASTNodeType::IF:
 	{
-        const auto condition = compileExpression(*node.m_children[0]);
+        const auto condition = compileCondition(*node.m_children[0], location);
         const auto branch = emit({ILCommandType::JMP_IF_FALSE, location, condition});
         compileStatement(*node.m_children[1]);
         if (node.m_children.size() == 3)
@@ -152,7 +160,7 @@ size_t TinaCompiler::compileStatement(const TinaASTNode& node)
     case TinaASTNodeType::WHILE:
     {
         const auto start = m_program.m_cmdList.size();
-        const auto condition = compileExpression(*node.m_children[0]);
+        const auto condition = compileCondition(*node.m_children[0], location);
         const auto branch = emit({ILCommandType::JMP_IF_FALSE, location, condition});
         m_loops.push_back({start, {}});
         compileStatement(*node.m_children[1]);
@@ -179,11 +187,35 @@ size_t TinaCompiler::compileStatement(const TinaASTNode& node)
         break;
     case TinaASTNodeType::PRINT:
         emit({ILCommandType::PRINT, location, compileExpression(*node.m_children[0])});
+        clearTemporaries(first, location);
         break;
     default:
-        return compileExpression(node);
+    {
+        const auto result = compileExpression(node);
+        if (keepResult)
+            return result;
+        clearTemporaries(first, location);
+        break;
+    }
     }
     return INVALID_REGISTER;
+}
+
+void TinaCompiler::clearTemporaries(size_t first, TinaSourceLocation location)
+{
+    const auto count = m_function->m_registerCount - first;
+    if (count)
+        emit({ILCommandType::CLEAR_REGS, location, first, count});
+}
+
+size_t TinaCompiler::compileCondition(const TinaASTNode& node, TinaSourceLocation location)
+{
+    const auto result = newRegister();
+    const auto first = m_function->m_registerCount;
+    const auto value = compileExpression(node);
+    emit({ILCommandType::BOOL, location, result, value});
+    clearTemporaries(first, node.m_op.m_location);
+    return result;
 }
 
 size_t TinaCompiler::compileExpression(const TinaASTNode& node)
@@ -204,7 +236,10 @@ size_t TinaCompiler::compileExpression(const TinaASTNode& node)
     {
         const auto& child = *node.m_children[0];
         if (node.m_op.m_tokenType == TokenType::TOKEN_TYPE_OP_ADDRESS_OF)
-            return addressOf(lvalue(child), location);
+        {
+            const auto target = lvalue(child);
+            return addressOf(target, target.m_kind == LValue::Kind::INDIRECT ? child.m_op.m_location : location);
+        }
         if (node.m_op.m_tokenType == TokenType::TOKEN_TYPE_OP_MULTIPLY)
             return load(lvalue(node), location);
         if (node.m_op.m_tokenType == TokenType::TOKEN_TYPE_OP_MINUS && child.m_type == TinaASTNodeType::LEAF &&
@@ -233,9 +268,6 @@ size_t TinaCompiler::compileExpression(const TinaASTNode& node)
         const auto arguments = compileValues(node, 1);
         const auto result = newRegister();
         const auto argCount = node.m_children.size() - 1;
-        // Reserve the argument slots after evaluating arguments so their SP-relative accesses use the caller's frame top.
-        if (argCount != 0)
-            emit({ILCommandType::ADD_SP, location, argCount});
         emit({ILCommandType::CALL, location, result, callee, arguments, argCount});
         return result;
     }
@@ -256,13 +288,13 @@ size_t TinaCompiler::compileBinary(const TinaASTNode& node)
         {
             if (target.m_kind == LValue::Kind::ELEMENT)
                 emitAccess(ILCommandType::CHECK_LOCATION, target, 0, location);
-            else if (target.m_kind == LValue::Kind::GLOBAL && !isTopLevel())
+            else if (target.m_kind == LValue::Kind::INDIRECT || (target.m_kind == LValue::Kind::GLOBAL && !isTopLevel()))
                 emitAccess(ILCommandType::CHECK_LOCATION, target, 0, node.m_children[0]->m_op.m_location);
             const auto right = compileExpression(*node.m_children[1]);
             store(target, right, location);
             return right;
         }
-        const auto oldValue = load(target, location);
+        const auto oldValue = load(target, target.m_kind == LValue::Kind::INDIRECT ? node.m_children[0]->m_op.m_location : location);
         const auto right = compileExpression(*node.m_children[1]);
         const auto result = newRegister();
         emit({ILCommandType::BINARY, location, result, oldValue, right, 0, compound});
@@ -308,7 +340,6 @@ TinaCompiler::LValue TinaCompiler::lvalue(const TinaASTNode& node)
     if (node.m_type == TinaASTNodeType::UNARY)
     {
         const auto reference = compileExpression(*node.m_children[0]);
-        emit({ILCommandType::DEREF, node.m_op.m_location, reference});
         return {LValue::Kind::INDIRECT, reference};
     }
     if (node.m_type == TinaASTNodeType::INDEX)
@@ -320,11 +351,16 @@ TinaCompiler::LValue TinaCompiler::lvalue(const TinaASTNode& node)
     const auto local = m_locals.find(node.m_op.m_tokenValue);
     if (local != m_locals.end())
         return {LValue::Kind::LOCAL, local->second};
-    return {LValue::Kind::GLOBAL, globalAddress(node.m_op.m_tokenValue)};
+    return {LValue::Kind::GLOBAL, globalSlot(node.m_op.m_tokenValue)};
 }
 
 size_t TinaCompiler::addressOf(LValue target, TinaSourceLocation location)
 {
+    if (target.m_kind == LValue::Kind::INDIRECT)
+    {
+        emitAccess(ILCommandType::CHECK_LOCATION, target, 0, location);
+        return target.m_operand;
+    }
     const auto result = newRegister();
     emitAccess(ILCommandType::ADDRESS_OF, target, result, location);
     return result;
@@ -357,11 +393,11 @@ size_t TinaCompiler::constant(TinaVal value, TinaSourceLocation location)
     return result;
 }
 
-size_t TinaCompiler::globalAddress(const std::string& name)
+size_t TinaCompiler::globalSlot(const std::string& name)
 {
-    const auto inserted = m_globals.emplace(name, m_program.m_strLiteral.size());
+    const auto inserted = m_globals.emplace(name, m_program.m_globalNames.size());
     if (inserted.second)
-        m_program.m_strLiteral.push_back(name);
+        m_program.m_globalNames.push_back(name);
     return inserted.first->second;
 }
 
@@ -372,7 +408,6 @@ size_t TinaCompiler::newRegister()
 
 void TinaCompiler::emitReturn(size_t value, TinaSourceLocation location)
 {
-    emit({ILCommandType::RESTORE_SP, location});
     if (value == INVALID_REGISTER)
         emit({ILCommandType::RET_NIL, location});
     else

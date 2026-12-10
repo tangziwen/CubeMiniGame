@@ -47,12 +47,24 @@ TinaVal TinaVal::makeFunction(size_t index)
     return value;
 }
 
-TinaVal TinaVal::makeReference(const std::weak_ptr<TinaVal>& target)
+TinaVal TinaVal::makeReference(TinaAddressRegion region, uint64_t index)
 {
+    if (index >= (uint64_t{1} << 56))
+        throw TinaError({}, "Tina address space is exhausted");
     TinaVal value;
     value.m_type = TinaValType::REF;
-    value.m_reference = target;
+    value.m_data.m_address = (static_cast<uint64_t>(region) << 56) | index;
     return value;
+}
+
+TinaAddressRegion TinaVal::addressRegion() const
+{
+    return static_cast<TinaAddressRegion>(m_data.m_address >> 56);
+}
+
+uint64_t TinaVal::addressIndex() const
+{
+    return m_data.m_address & ((uint64_t{1} << 56) - 1);
 }
 
 bool TinaVal::operator==(const TinaVal& other) const
@@ -69,32 +81,10 @@ bool TinaVal::operator==(const TinaVal& other) const
     case TinaValType::ARRAY: return m_array == other.m_array;
     case TinaValType::FUNC_PTR: return m_data.m_funcIndex == other.m_data.m_funcIndex;
     case TinaValType::REF:
-        return !m_reference.owner_before(other.m_reference) && !other.m_reference.owner_before(m_reference);
+        return m_data.m_address == other.m_data.m_address;
     case TinaValType::NIL: return true;
     }
     return false;
-}
-
-TinaVal& TinaSlot::value()
-{
-    if (auto* value = std::get_if<TinaVal>(&m_storage))
-        return *value;
-    return *std::get<std::shared_ptr<TinaVal>>(m_storage);
-}
-
-const TinaVal& TinaSlot::value() const
-{
-    if (const auto* value = std::get_if<TinaVal>(&m_storage))
-        return *value;
-    return *std::get<std::shared_ptr<TinaVal>>(m_storage);
-}
-
-TinaVal TinaSlot::takeAddress()
-{
-    if (auto* value = std::get_if<TinaVal>(&m_storage))
-        m_storage = std::make_shared<TinaVal>(std::move(*value));
-
-    return TinaVal::makeReference(std::get<std::shared_ptr<TinaVal>>(m_storage));
 }
 
 namespace
@@ -142,11 +132,11 @@ std::string formatValue(const TinaVal& value, std::unordered_set<const TinaArray
             return "[...]";
 
         std::string text = "[";
-        for (size_t index = 0; index < array->m_elements.size(); ++index)
+        for (size_t index = 0; index < array->size(); ++index)
 		{
             if (index != 0)
                 text += ", ";
-            text += formatValue(array->m_elements[index].value(), ancestors);
+            text += formatValue((*array)[index], ancestors);
 		}
         ancestors.erase(array);
         return text + ']';
@@ -154,7 +144,7 @@ std::string formatValue(const TinaVal& value, std::unordered_set<const TinaArray
     case TinaValType::FUNC_PTR:
         return "<function>";
     case TinaValType::REF:
-        return value.m_reference.expired() ? "<expired reference>" : "<reference>";
+        return TinaStorage::isLive(value) ? "<reference>" : "<expired reference>";
     case TinaValType::NIL:
         return "nil";
 	}
