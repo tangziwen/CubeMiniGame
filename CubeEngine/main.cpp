@@ -7,9 +7,6 @@
 #include <windows.h>
 #include <DbgHelp.h>
 #include "Math/vec3.h"
-#include "Tina/TinaParser.h"
-#include "Tina/TinaRunTime.h"
-#include "Utility/file/Tfile.h"
 #include "Base/BlackBoard.h"
 
 #pragma comment(lib, "dbghelp.lib")
@@ -39,7 +36,6 @@ extern "C"
 #pragma comment(linker, "/subsystem:console")
 
 #define macro_test(A,B,C) printf("hehehe" #A #B #C );
-#define TEST_SCRIPT 0
 
 
 
@@ -49,26 +45,6 @@ int main(int argc, char *argv[])
     Engine::preSetting();
 	std::vector<void * > test_list = {};
 	printf("%d",  test_list.size());
-#if TEST_SCRIPT
-	auto data = Tfile::shared()->getData("TinaTest/test.tina", true);
-	TinaTokenizer *tokenizer = new TinaTokenizer();
-	tokenizer->loadStr(data.getString());
-	std::vector<TokenInfo> result =  tokenizer->getTokenList();
-	for(TokenInfo& token : result)
-	{
-		token.print();
-	}
-	TinaParser parser;
-	parser.parse(result);
-
-	TinaCompiler * compiler = new TinaCompiler();
-	TinaProgram program = compiler->gen(parser.getRoot());
-
-	TinaRunTime * runtime = new TinaRunTime();
-	runtime->execute(&program, "main");
-
-	return 0;
-#endif
 
     bool enableEditor = false;
     for (int i = 1; i < argc; ++i)

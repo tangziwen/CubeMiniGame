@@ -246,11 +246,6 @@ set(ENGINE_SOURCES
     Texture/TextureAtlas.cpp
     Texture/TextureFrame.cpp
     Texture/TextureMgr.cpp
-    Tina/TinaCompiler.cpp
-    Tina/TinaParser.cpp
-    Tina/TinaRunTime.cpp
-    Tina/TinaTokenizer.cpp
-    Tina/TinaValue.cpp
     Utility/file/Data.cpp
     Utility/file/JsonUtility.cpp
     Utility/file/Tfile.cpp
@@ -521,11 +516,6 @@ set(ENGINE_HEADERS
     Texture/TextureAtlas.h
     Texture/TextureFrame.h
     Texture/TextureMgr.h
-    Tina/TinaCompiler.h
-    Tina/TinaParser.h
-    Tina/TinaRunTime.h
-    Tina/TinaTokenizer.h
-    Tina/TinaValue.h
     Utility/file/Data.h
     Utility/file/JsonUtility.h
     Utility/file/Tfile.h
@@ -567,6 +557,7 @@ target_compile_definitions(CubeEngine
 
 target_link_libraries(CubeEngine
     PUBLIC
+        Tina
         CubeEngineImGui
         thirdparty_header_only
         thirdparty_freetype

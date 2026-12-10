@@ -2,475 +2,352 @@
 
 namespace tzw
 {
-TinaASTNode::TinaASTNode(TokenInfo op,TinaASTNodeType type):m_op(op),m_parent(nullptr),m_type(type)
+namespace
 {
+int precedence(TokenType type)
+{
+    switch (type)
+    {
+    case TokenType::TOKEN_TYPE_OP_ASSIGN:
+    case TokenType::TOKEN_TYPE_OP_PLUS_ASSIGN:
+    case TokenType::TOKEN_TYPE_OP_MINUS_ASSIGN:
+    case TokenType::TOKEN_TYPE_OP_MULTIPLY_ASSIGN:
+    case TokenType::TOKEN_TYPE_OP_DIVIDE_ASSIGN:
+        return 1;
+    case TokenType::TOKEN_TYPE_OP_OR:
+        return 2;
+    case TokenType::TOKEN_TYPE_OP_AND:
+        return 3;
+    case TokenType::TOKEN_TYPE_OP_EQUAL:
+    case TokenType::TOKEN_TYPE_OP_NOT_EQUAL:
+        return 4;
+    case TokenType::TOKEN_TYPE_OP_LESS:
+    case TokenType::TOKEN_TYPE_OP_LESS_OR_EQUAL:
+    case TokenType::TOKEN_TYPE_OP_GREATER:
+    case TokenType::TOKEN_TYPE_OP_GREATER_OR_EQUAL:
+        return 5;
+    case TokenType::TOKEN_TYPE_OP_PLUS:
+    case TokenType::TOKEN_TYPE_OP_MINUS:
+        return 6;
+    case TokenType::TOKEN_TYPE_OP_MULTIPLY:
+    case TokenType::TOKEN_TYPE_OP_DIVIDE:
+        return 7;
+    default:
+        return 0;
+    }
+}
 }
 
-TinaASTNode::TinaASTNode(TinaASTNodeType type):m_parent(nullptr),m_type(type)
+void TinaParser::parse(std::vector<TokenInfo> tokens, bool expressionOnly)
 {
-}
-
-void TinaASTNode::addChild(TinaASTNode* node)
-{
-	m_children.push_back(node);
-	node->m_parent = this;
-}
-
-void TinaParser::parse(std::vector<TokenInfo> tokenList)
-{
-	m_tokenList = tokenList;
+    m_root = nullptr;
+    m_nodes.clear();
+    m_tokenList = std::move(tokens);
 	m_tokenPos = 0;
-	m_root = new TinaASTNode(TinaASTNodeType::SEQUENCE);
-	while(currToken().m_tokenType != TokenType::TOKEN_TYPE_FINISHED)
-	{
-		switch(currToken().m_tokenType)
-		{
-		case TokenType::TOKEN_TYPE_FUNCDEF:
-		{
-			auto funcDefNode = parseFunctionDef();
-			m_root->addChild(funcDefNode);
-		}
-		break;
-		case TokenType::TOKEN_TYPE_LEFT_BRACE:
-		{
-			auto exprNode = parseStatement();
-			m_root->addChild(exprNode);
-		}
-		break;
-		
-		}
+    m_groupDepth = 0;
+    skipSeparators();
+    auto root = createNode(TinaASTNodeType::SEQUENCE, current());
+    if (expressionOnly)
+    {
+        root->m_children.push_back(parseExpression());
+        finishStatement();
+        expect(TokenType::TOKEN_TYPE_FINISHED, "expected a single expression");
+        m_root = root;
+        return;
+    }
+    while (current().m_tokenType != TokenType::TOKEN_TYPE_FINISHED)
+    {
+        if (current().m_tokenType == TokenType::TOKEN_TYPE_FUNCDEF)
+            root->m_children.push_back(parseFunction());
+        else
+            root->m_children.push_back(parseStatement());
+        skipSeparators();
 	}
+    m_root = root;
 }
 
-TinaASTNode* TinaParser::getRoot()
+TinaASTNode* TinaParser::getRoot() const
 {
 	return m_root;
 }
 
-TinaASTNode* TinaParser::parseFunctionDef()
+TinaParser::Node TinaParser::createNode(TinaASTNodeType type, TokenInfo op)
 {
-	auto funcNode = new TinaASTNode(TinaASTNodeType::FUNC_DEF);
-	nextToken();
-	funcNode->m_op = currToken();//functionName
-	//follow a parameter list
-	auto paramNode = new TinaASTNode(TinaASTNodeType::FUNC_PARAMETER_LIST);
-	funcNode->addChild(paramNode);
-	nextToken();//eat the left (
-	while(currToken().m_tokenType != TokenType::TOKEN_TYPE_RIGHT_PARENTHESES)
-	{
-		//ignore comma
-		if(currToken().m_tokenType == TokenType::TOKEN_TYPE_IDENTIFIER)
-		{
-			paramNode->addChild(new TinaASTNode(currToken(), TinaASTNodeType::LEAF));
-		}
-		nextToken();
-	}
-	nextToken();//eat the right )
-	funcNode->addChild(parseStatement());//add the function body
-	return funcNode;
+    m_nodes.push_back(std::make_unique<TinaASTNode>(type, std::move(op)));
+    return m_nodes.back().get();
 }
 
-TinaASTNode* TinaParser::parseStatement()
+TinaParser::Node TinaParser::parseStatement()
 {
-	TinaASTNode * node;
+    skipNewlines();
+    switch (current().m_tokenType)
 	{
-		node = parseFlowControlStatement();
+    case TokenType::TOKEN_TYPE_LEFT_BRACE:
+        return parseBlock();
+    case TokenType::TOKEN_TYPE_IF:
+    case TokenType::TOKEN_TYPE_WHILE:
+    {
+        auto keyword = take();
+        const auto type = keyword.m_tokenType == TokenType::TOKEN_TYPE_IF ? TinaASTNodeType::IF : TinaASTNodeType::WHILE;
+        auto node = createNode(type, std::move(keyword));
+        skipNewlines();
+        ++m_groupDepth;
+        expect(TokenType::TOKEN_TYPE_LEFT_PARENTHESES, "expected '(' before condition");
+        node->m_children.push_back(parseExpression());
+        --m_groupDepth;
+        expect(TokenType::TOKEN_TYPE_RIGHT_PARENTHESES, "expected ')' after condition");
+        node->m_children.push_back(parseStatement());
+        skipNewlines();
+        if (node->m_type == TinaASTNodeType::IF && match(TokenType::TOKEN_TYPE_ELSE))
+            node->m_children.push_back(parseStatement());
+        return node;
 	}
-	return node;
-}
-
-TinaASTNode * TinaParser::parseFlowControlStatement()
-{
-	auto blockNode = new TinaASTNode(TinaASTNodeType::SEQUENCE);
-	TinaASTNode * statementNode = nullptr;
-	if(currToken().m_tokenType == TokenType::TOKEN_TYPE_IF || currToken().m_tokenType == TokenType::TOKEN_TYPE_WHILE)
+    case TokenType::TOKEN_TYPE_VAR:
+        return parseDeclaration();
+    case TokenType::TOKEN_TYPE_PRINT:
+    case TokenType::TOKEN_TYPE_RETURN:
+    {
+        auto keyword = take();
+        const auto type = keyword.m_tokenType == TokenType::TOKEN_TYPE_PRINT ? TinaASTNodeType::PRINT : TinaASTNodeType::RETURN;
+        auto node = createNode(type, std::move(keyword));
+        if (type == TinaASTNodeType::PRINT || !atStatementEnd())
+            node->m_children.push_back(parseExpression());
+        finishStatement();
+        return node;
+    }
+    case TokenType::TOKEN_TYPE_BREAK:
+    case TokenType::TOKEN_TYPE_CONTINUE:
 	{
-		if(currToken().m_tokenType == TokenType::TOKEN_TYPE_IF)//start with If
-		{
-			statementNode = new TinaASTNode(TinaASTNodeType::IF);
-			nextToken();//eat the if
-
-			nextToken();//eat the left (
-			statementNode->addChild(parseExpr());
-			nextToken();//eat the right )
-			statementNode->addChild(parseFlowControlStatement());//parse if Block
-
-			if(currToken().m_tokenType == TokenType::TOKEN_TYPE_ELSE)
-			{
-				nextToken();//eat the else
-				statementNode->addChild(parseFlowControlStatement());//parse else Block
-			}
-
-		}
-		else if(currToken().m_tokenType == TokenType::TOKEN_TYPE_WHILE)//start with while
-		{
-			statementNode = new TinaASTNode(TinaASTNodeType::WHILE);
-			nextToken();//eat the while
-
-			nextToken();//eat the left (
-			statementNode->addChild(parseExpr());
-			nextToken();//eat the right )
-			statementNode->addChild(parseBlockStatement());//parse loop body Block
-		}
-		blockNode->addChild(statementNode);
-	}
-	else
-	{
-		auto node = parseBlockStatement();
-		blockNode->addChild(node);
-	}
-	return blockNode;
-}
-
-TinaASTNode* TinaParser::parseBlockStatement()
-{
-	auto blockNode = new TinaASTNode(TinaASTNodeType::SEQUENCE);
-
-	if(currToken().m_tokenType == TokenType::TOKEN_TYPE_LEFT_BRACE)
-	{
-		nextToken();//eat the left brace
-		while(currToken().m_tokenType != TokenType::TOKEN_TYPE_RIGHT_BRACE)
-		{
-			TinaASTNode * statementNode = parseStatement();
-			blockNode->addChild(statementNode);
-		}
-		nextToken();//eat the right brace
-	}
-	else
-	{
-		if(currToken().isCmdToken())
-		{
-			TinaASTNode * node = parsePrintStatement();
-			blockNode->addChild(node);
-		}
-		else if(currToken().m_tokenType == TokenType::LOCAL )
-		{
-			TinaASTNode * node = parseLocalDeclare();
-			blockNode->addChild(node);
-		}
-		else
-		{
-			TinaASTNode * statementNode = parseSingleStatement();
-			blockNode->addChild(statementNode);
-		}
-
-	}
-	return blockNode;
-}
-
-TinaASTNode* TinaParser::parsePrintStatement()
-{
-	TinaASTNode * statementNode = nullptr;
-	if(currToken().m_tokenType == TokenType::TOKEN_TYPE_PRINT)//start with print
-	{
-		statementNode = new TinaASTNode(TinaASTNodeType::PRINT);
-		nextToken();//eat the print
-		statementNode->addChild(parseSingleStatement());
-	}
-	else if(currToken().m_tokenType == TokenType::TOKEN_TYPE_RETURN)//start with return
-	{
-		statementNode = new TinaASTNode(TinaASTNodeType::RETURN);
-		nextToken();//eat the return
-		statementNode->addChild(parseSingleStatement());
-	}
-	else
-	{
-		statementNode = parseSingleStatement();
-	}
-	return statementNode;
-}
-
-
-TinaASTNode* TinaParser::parseSingleStatement()
-{
-	TinaASTNode * statementNode = nullptr;
-	if(currToken().m_tokenType == TokenType::TOKEN_TYPE_SEMICOLON)//empty statement
-	{
-		statementNode = new TinaASTNode(TinaASTNodeType::SEQUENCE);
-		nextToken();
-	}
-	else if(currToken().m_tokenType == TokenType::TOKEN_TYPE_BREAK)//break statement
-	{
-		statementNode = new TinaASTNode(TinaASTNodeType::BREAK);
-		nextToken();//eat the break;
-		nextToken();//eat the semicolon;
-	}
-	else if(currToken().m_tokenType == TokenType::TOKEN_TYPE_CONTINUE)//continue statement
-	{
-		statementNode = new TinaASTNode(TinaASTNodeType::CONTINUE);
-		nextToken();//eat the continue;
-		nextToken();//eat the semicolon;
-	}
-	else if(currToken().m_tokenType == TokenType::TOKEN_TYPE_SEMICOLON)//empty statement
-	{
-		statementNode = new TinaASTNode(TinaASTNodeType::SEQUENCE);
-		nextToken();
-	}
-	else
-	{
-		statementNode = parseExpr();
-		nextToken();//eat the semicolon
-	}
-	return statementNode;
-}
-
-
-TinaASTNode* TinaParser::parseLocalDeclare()
-{
-	TinaASTNode * localDeclare = nullptr;
-	if(currToken().m_tokenType == TokenType::LOCAL)//local a {, b, c, d} ;
-	{
-		localDeclare = new TinaASTNode(TinaASTNodeType::LOCAL_DECLARE);
-		nextToken();
-		auto child = new TinaASTNode(currToken(), TinaASTNodeType::LEAF);
-		localDeclare->addChild(child);
-		nextToken();
-		if(currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_COMMA)
-		{
-			while(currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_COMMA)
-			{
-				nextToken();//eat comma
-				child = new TinaASTNode(currToken(), TinaASTNodeType::LEAF);
-				localDeclare->addChild(child);
-			}
-			nextToken();//eat ;
-		}
-		else if(currToken().m_tokenType == TokenType::TOKEN_TYPE_SEMICOLON)
-		{
-			nextToken();//eat ;
-		}
-	}
-	else
-	{
-		localDeclare = parseSingleStatement();
-	}
-	return localDeclare;
-}
-
-TinaASTNode* TinaParser::parseExpr()
-{
-	TinaASTNode * leftNode = parseAssign();
-	if(currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_COMMA)
-	{
-		TinaASTNode * opNode = nullptr;
-		while(currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_COMMA)
-		{
-			opNode = new TinaASTNode(currToken(), TinaASTNodeType::OPERATOR);
-			nextToken();
-			auto rightNode = parseAssign();
-			opNode->addChild(leftNode);
-			opNode->addChild(rightNode);
-
-			leftNode = opNode;
-		}
-		return opNode;
-	}
-	return leftNode;
-}
-
-TinaASTNode* TinaParser::parseAssign()
-{
-	TinaASTNode * leftNode;
-
-	leftNode = parseCompExpr();
-
-	if(currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_ASSIGN)
-	{
-		//lvaule check
-		if(leftNode->m_type != TinaASTNodeType::LEAF || 
-			((leftNode->m_type == TinaASTNodeType::OPERATOR) && currToken().m_tokenType != TokenType::TOKEN_TYPE_LEFT_SQUARE_BRACKET))
-		{
-			abort();//can't not produce lvaule
-		}
-		leftNode->m_isLvalue = true;
-
-		
-		TinaASTNode * opNode = nullptr;
-		opNode = new TinaASTNode(currToken(), TinaASTNodeType::OPERATOR);
-		nextToken();
-		auto rightNode = parseAssign(); //right recursion for right asscoicaty
-		opNode->addChild(leftNode);
-		opNode->addChild(rightNode);
-		return opNode;
-		
-	}
-	return leftNode;
-}
-
-TinaASTNode* TinaParser::parseCompExpr()
-{
-	TinaASTNode * left = parseArithExpr();
-	if(currToken().isLogicCompare())
-	{
-		TinaASTNode * op = new TinaASTNode(currToken(), TinaASTNodeType::OPERATOR);
-		nextToken();
-		TinaASTNode * right = parseArithExpr();
-		op->addChild(left);
-		op->addChild(right);
-		return op;
-	}
-	else
-	{
-		return left;
+        auto keyword = take();
+        const auto type = keyword.m_tokenType == TokenType::TOKEN_TYPE_BREAK ? TinaASTNodeType::BREAK : TinaASTNodeType::CONTINUE;
+        auto node = createNode(type, std::move(keyword));
+        finishStatement();
+        return node;
+    }
+    case TokenType::TOKEN_TYPE_SEMICOLON:
+        return createNode(TinaASTNodeType::SEQUENCE, take());
+    default:
+    {
+        auto expression = parseExpression();
+        finishStatement();
+        return expression;
+    }
 	}
 }
 
-TinaASTNode * TinaParser::parseArithExpr()
+TinaParser::Node TinaParser::parseBlock()
 {
-	auto leftNode = parseTerm();
-
-	if(currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_PLUS || currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_MINUS)
+    auto node = createNode(TinaASTNodeType::SEQUENCE, take());
+    skipSeparators();
+    while (current().m_tokenType != TokenType::TOKEN_TYPE_RIGHT_BRACE)
 	{
-		TinaASTNode * opNode = nullptr;
-		while(currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_PLUS || currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_MINUS)
+        if (current().m_tokenType == TokenType::TOKEN_TYPE_FINISHED)
+            throw TinaError(current().m_location, "expected '}' to close block");
+        node->m_children.push_back(parseStatement());
+        skipSeparators();
+    }
+    take();
+    return node;
+}
+
+TinaParser::Node TinaParser::parseFunction()
+{
+    take();
+    auto node = createNode(TinaASTNodeType::FUNC_DEF,
+        expect(TokenType::TOKEN_TYPE_IDENTIFIER, "expected function name"));
+    ++m_groupDepth;
+    auto params = createNode(TinaASTNodeType::FUNC_PARAMETER_LIST,
+        expect(TokenType::TOKEN_TYPE_LEFT_PARENTHESES, "expected '(' after function name"));
+    if (current().m_tokenType != TokenType::TOKEN_TYPE_RIGHT_PARENTHESES)
+    {
+        do
 		{
-			opNode = new TinaASTNode(currToken(), TinaASTNodeType::OPERATOR);
-			nextToken();
-			auto rightNode = parseTerm();
-			opNode->addChild(leftNode);
-			opNode->addChild(rightNode);
-
-			leftNode = opNode;
+            params->m_children.push_back(createNode(TinaASTNodeType::BINDING,
+                expect(TokenType::TOKEN_TYPE_IDENTIFIER, "expected parameter name")));
 		}
-		return opNode;
+        while (match(TokenType::TOKEN_TYPE_OP_COMMA));
 	}
-	else
-	{
-		
-		return leftNode;
-	}
+    --m_groupDepth;
+    expect(TokenType::TOKEN_TYPE_RIGHT_PARENTHESES, "expected ')' after parameters");
+    node->m_children.push_back(params);
+    node->m_children.push_back(parseStatement());
+    return node;
 }
 
-TinaASTNode * TinaParser::parseTerm()
+TinaParser::Node TinaParser::parseDeclaration()
 {
-	
-	auto leftNode = parsePostfixExpr();
-	if(currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_MULTIPLY || currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_DIVIDE)
+    auto node = createNode(TinaASTNodeType::VAR_DECLARE, take());
+    do
 	{
-		TinaASTNode * opNode = nullptr;
-		while (currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_MULTIPLY || currToken().m_tokenType == TokenType::TOKEN_TYPE_OP_DIVIDE)
+        skipNewlines();
+        auto binding = createNode(TinaASTNodeType::BINDING,
+            expect(TokenType::TOKEN_TYPE_IDENTIFIER, "expected variable name after 'var'"));
+        if (match(TokenType::TOKEN_TYPE_OP_ASSIGN))
+        {
+            skipNewlines();
+            binding->m_children.push_back(parseExpression());
+        }
+        node->m_children.push_back(binding);
+	}
+    while (match(TokenType::TOKEN_TYPE_OP_COMMA));
+    finishStatement();
+    return node;
+}
+
+TinaParser::Node TinaParser::parseExpression(int minPrecedence)
+{
+    auto left = parseUnary();
+    for (int level = precedence(current().m_tokenType); level >= minPrecedence; level = precedence(current().m_tokenType))
+	{
+        auto op = take();
+        const bool assignment = level == precedence(TokenType::TOKEN_TYPE_OP_ASSIGN);
+        if (assignment && !left->isLValue())
+            throw TinaError(op.m_location, "expected a variable, array element or dereference on the left of assignment");
+
+        auto node = createNode(TinaASTNodeType::BINARY, std::move(op));
+        node->m_children.push_back(left);
+        skipNewlines();
+        node->m_children.push_back(parseExpression(assignment ? level : level + 1));
+        left = node;
+	}
+    return left;
+}
+
+TinaParser::Node TinaParser::parseUnary()
+{
+    const auto type = current().m_tokenType;
+    if (type == TokenType::TOKEN_TYPE_OP_MINUS || type == TokenType::TOKEN_TYPE_OP_NOT ||
+        type == TokenType::TOKEN_TYPE_OP_ADDRESS_OF || type == TokenType::TOKEN_TYPE_OP_MULTIPLY)
+	{
+        auto node = createNode(TinaASTNodeType::UNARY, take());
+        skipNewlines();
+        const auto operand = parseUnary();
+        if (type == TokenType::TOKEN_TYPE_OP_ADDRESS_OF && !operand->isLValue())
+            throw TinaError(node->m_op.m_location, "expected a variable, array element or dereference after '&'");
+        node->m_children.push_back(operand);
+        return node;
+	}
+    return parsePostfix();
+}
+
+TinaParser::Node TinaParser::parsePostfix()
+{
+    auto base = parsePrimary();
+    while (current().m_tokenType == TokenType::TOKEN_TYPE_LEFT_SQUARE_BRACKET || current().m_tokenType == TokenType::TOKEN_TYPE_LEFT_PARENTHESES)
+    {
+        const bool subscript = current().m_tokenType == TokenType::TOKEN_TYPE_LEFT_SQUARE_BRACKET;
+        ++m_groupDepth;
+        auto node = createNode(subscript ? TinaASTNodeType::INDEX : TinaASTNodeType::CALL, take());
+        node->m_children.push_back(base);
+        if (subscript)
 		{
-			opNode = new TinaASTNode(currToken(), TinaASTNodeType::OPERATOR);
-			
-			nextToken();
-			auto rightNode = parsePostfixExpr();
-			opNode->addChild(leftNode);
-			opNode->addChild(rightNode);
-
-			leftNode = opNode;
-		}
-		return opNode;
+            node->m_children.push_back(parseExpression());
+            --m_groupDepth;
+            expect(TokenType::TOKEN_TYPE_RIGHT_SQUARE_BRACKET, "expected ']' after array index");
+        }
+        else
+            parseArguments(*node, TokenType::TOKEN_TYPE_RIGHT_PARENTHESES);
+        base = node;
 	}
-	else
-	{
-		return leftNode;
-	}
-
+    return base;
 }
 
-TinaASTNode* TinaParser::parsePostfixExpr()
+TinaParser::Node TinaParser::parsePrimary()
 {
-	auto leftNode = parseFactor();
-	//function call a(xxx,xxx)
-	if(currToken().m_tokenType == TokenType::TOKEN_TYPE_LEFT_PARENTHESES)
+    switch (current().m_tokenType)
 	{
-		TinaASTNode * opNode = nullptr;
-		//invoke like a(void)
-		if(tryNextToken().m_tokenType == TokenType::TOKEN_TYPE_RIGHT_PARENTHESES)
-		{
-			nextToken();
-			nextToken();//skip right
-			opNode = new TinaASTNode(TinaASTNodeType::CALL);
-			opNode->addChild(leftNode);
-			
-		}
-		else
-		{
-			//invoke like a(xxx) || a(xxx,xxx...) || a(xxx,xxx...)(xxx,xxx...)...
-			while(currToken().m_tokenType == TokenType::TOKEN_TYPE_LEFT_PARENTHESES)
-			{
-				opNode = new TinaASTNode(TinaASTNodeType::CALL);
-
-				nextToken();
-				auto rightNode = parseExpr();
-				nextToken();//skip right parentheses
-				
-				opNode->addChild(leftNode);
-				opNode->addChild(rightNode);
-				
-				leftNode = opNode;
-			}
-		}
-		return opNode;
-	}
-	//array index refrence a[xx] || a[xx][xx]...
-	else if(currToken().m_tokenType == TokenType::TOKEN_TYPE_LEFT_SQUARE_BRACKET)
-	{
-		TinaASTNode * opNode = nullptr;
-		while(currToken().m_tokenType == TokenType::TOKEN_TYPE_LEFT_SQUARE_BRACKET)
-		{
-			opNode = new TinaASTNode(currToken(), TinaASTNodeType::OPERATOR);
-			nextToken();
-			auto rightNode = parseExpr();
-			nextToken();//skip right square bracket
-			
-			opNode->addChild(leftNode);
-			opNode->addChild(rightNode);
-			
-			leftNode = opNode;
-		}
-		return opNode;
-	}
-	else
-	{
-		return leftNode;
+    case TokenType::TOKEN_TYPE_NUM:
+    case TokenType::TOKEN_TYPE_STR:
+    case TokenType::TOKEN_TYPE_IDENTIFIER:
+    case TokenType::TOKEN_TYPE_TRUE:
+    case TokenType::TOKEN_TYPE_FALSE:
+        return createNode(TinaASTNodeType::LEAF, take());
+    case TokenType::TOKEN_TYPE_LEFT_PARENTHESES:
+    {
+        ++m_groupDepth;
+        take();
+        auto expression = parseExpression();
+        --m_groupDepth;
+        expect(TokenType::TOKEN_TYPE_RIGHT_PARENTHESES, "expected ')' after expression");
+        return expression;
+    }
+    case TokenType::TOKEN_TYPE_LEFT_SQUARE_BRACKET:
+    {
+        ++m_groupDepth;
+        auto array = createNode(TinaASTNodeType::ARRAY, take());
+        parseArguments(*array, TokenType::TOKEN_TYPE_RIGHT_SQUARE_BRACKET);
+        return array;
+    }
+    default:
+        throw TinaError(current().m_location, "expected expression");
 	}
 }
 
-TinaASTNode * TinaParser::parseFactor()
+void TinaParser::parseArguments(TinaASTNode& node, TokenType closing)
 {
-	TinaASTNode * node = nullptr;
-	if(currToken().m_tokenType == TokenType::TOKEN_TYPE_IDENTIFIER)
+    while (current().m_tokenType != closing)
 	{
-		node = new TinaASTNode(currToken(), TinaASTNodeType::LEAF);
-		nextToken();
+        node.m_children.push_back(parseExpression());
+        if (!match(TokenType::TOKEN_TYPE_OP_COMMA))
+            break;
 	}
-	else if(currToken().m_tokenType == TokenType::TOKEN_TYPE_STR)
-	{
-		node = new TinaASTNode(currToken(), TinaASTNodeType::LEAF);
-		nextToken();
-	}
-	else if(currToken().m_tokenType == TokenType::TOKEN_TYPE_NUM)
-	{
-		node = new TinaASTNode(currToken(), TinaASTNodeType::LEAF);
-		nextToken();
-	}
-	else if(currToken().m_tokenType == TokenType::TOKEN_TYPE_LEFT_PARENTHESES)
-	{
-		nextToken();
-		node = parseArithExpr();
-		nextToken();
-	}
-	
-	return node;
+    --m_groupDepth;
+    expect(closing, closing == TokenType::TOKEN_TYPE_RIGHT_PARENTHESES ? "expected ')' after arguments" : "expected ']' after array elements");
 }
 
-TokenInfo& TinaParser::currToken()
+const TokenInfo& TinaParser::current() const
 {
-	return m_tokenList[m_tokenPos];
+    return m_tokenList[m_tokenPos];
 }
 
-TokenInfo& TinaParser::nextToken()
+TokenInfo TinaParser::take()
 {
-	if(m_tokenPos < m_tokenList.size() -1 )
-	{
-		m_tokenPos ++;
-	}
-	return m_tokenList[m_tokenPos];
+    auto token = current();
+    if (token.m_tokenType != TokenType::TOKEN_TYPE_FINISHED)
+        ++m_tokenPos;
+    if (m_groupDepth != 0)
+        skipNewlines();
+    return token;
 }
 
-TokenInfo& TinaParser::tryNextToken()
+bool TinaParser::match(TokenType type)
 {
-	return m_tokenList[m_tokenPos + 1];
+    if (current().m_tokenType != type)
+        return false;
+    take();
+    return true;
+}
+
+TokenInfo TinaParser::expect(TokenType type, const char* message)
+{
+    if (current().m_tokenType != type)
+        throw TinaError(current().m_location, message);
+    return take();
+}
+
+bool TinaParser::atStatementEnd() const
+{
+    const auto type = current().m_tokenType;
+    return type == TokenType::TOKEN_TYPE_FINISHED || type == TokenType::TOKEN_TYPE_RIGHT_BRACE ||
+           type == TokenType::TOKEN_TYPE_SEMICOLON || type == TokenType::TOKEN_TYPE_NEWLINE;
+}
+
+void TinaParser::finishStatement()
+{
+    if (!atStatementEnd())
+        throw TinaError(current().m_location, "expected a newline or ';' after statement");
+    skipSeparators();
+}
+
+void TinaParser::skipNewlines()
+{
+    while (current().m_tokenType == TokenType::TOKEN_TYPE_NEWLINE)
+        ++m_tokenPos;
+}
+
+void TinaParser::skipSeparators()
+{
+    while (current().m_tokenType == TokenType::TOKEN_TYPE_NEWLINE || current().m_tokenType == TokenType::TOKEN_TYPE_SEMICOLON)
+        ++m_tokenPos;
 }
 }

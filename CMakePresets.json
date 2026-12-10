@@ -36,6 +36,14 @@
       }
     },
     {
+      "name": "windows-msvc-tina",
+      "displayName": "Windows MSVC Tina CLI",
+      "inherits": "windows-msvc",
+      "cacheVariables": {
+        "CUBEENGINE_BUILD_CLIENT": "OFF"
+      }
+    },
+    {
       "name": "ninja-multi",
       "displayName": "Ninja Multi-Config",
       "inherits": "windows-msvc-common",
@@ -73,6 +81,12 @@
       "name": "windows-msvc-relwithdebinfo",
       "displayName": "Windows MSVC RelWithDebInfo",
       "configurePreset": "windows-msvc",
+      "configuration": "RelWithDebInfo"
+    },
+    {
+      "name": "windows-msvc-tina-relwithdebinfo",
+      "displayName": "Windows MSVC Tina CLI RelWithDebInfo",
+      "configurePreset": "windows-msvc-tina",
       "configuration": "RelWithDebInfo"
     },
     {

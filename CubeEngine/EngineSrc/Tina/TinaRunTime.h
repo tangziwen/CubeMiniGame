@@ -1,31 +1,36 @@
+
 #pragma once
 #include "TinaCompiler.h"
-#include "TinaValue.h"
-#include <stack>
+#include <functional>
+
 namespace tzw
 {
+using TinaBindings = std::unordered_map<std::string, TinaVal>;
 
-struct FunctionEntryInfo
+class TinaExecutionState
 {
-	size_t pc;
-	size_t localVarCount;
+public:
+    size_t getStackPointer() const { return m_sp; }
+
+private:
+    friend class TinaRunTime;
+    size_t m_sp = 0;
 };
+
 class TinaRunTime
 {
 public:
-	void execute(TinaProgram * program, std::string functionName);
-	TinaVal refFromEnv(std::string identifier);
-	TinaVal refFromStack(int stackID);
+    using Output = std::function<void(const std::string&)>;
+
+    explicit TinaRunTime(Output output = {});
+    TinaVal execute(const TinaProgram* program, const std::string& functionName = {},
+                    const TinaBindings& inputs = {}, TinaExecutionState* state = nullptr) const;
+
 private:
-	size_t m_PC = 0;//指令指针
-	size_t m_SBP = 0;//调用栈基指针
-	size_t m_SP = 0;//栈顶指针
-	TinaVal m_register[32];
-	TinaVal m_stack[1024];
-	TinaVal m_retReg;//简化问题，特殊的寄存器存放返回值
-	//偷个懒，函数地址单独存个栈 TODO
-	std::stack<FunctionEntryInfo> m_funcAddrStack;
-	void getVal(TinaProgram* program, OperandLocation location, TinaVal * val);
-	std::unordered_map<std::string, TinaVal*> m_envMap;
+    using Globals = std::unordered_map<std::string, TinaSlot>;
+    TinaVal run(const TinaProgram& program, size_t functionIndex, Globals& globals,
+                TinaExecutionState* state) const;
+
+    Output m_output;
 };
 }

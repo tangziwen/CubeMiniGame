@@ -1,73 +1,78 @@
+
 #pragma once
-#include <string>
+#include "TinaTokenizer.h"
+#include <cstdint>
+#include <memory>
+#include <variant>
 
 namespace tzw
 {
-
-struct TinaFunctionRuntimeInfo
-{
-	char m_name[32];
-	size_t m_entryAddr;
-	size_t m_varCount;
-};
-
 enum class TinaValType
 {
-	Int,
-	Float,
-	String,
-	Ref,
-	FuncPtr,
-	Boolean,
-	Nil,
+    NIL,
+    INT,
+    FLOAT,
+    STRING,
+    BOOL,
+    ARRAY,
+    FUNC_PTR,
+    REF
 };
+
+struct TinaArray;
+
 struct TinaVal
 {
-	TinaVal();
-	~TinaVal();
-	union 
+    TinaVal() = default;
+    TinaVal(int value);
+    TinaVal(int64_t value);
+    TinaVal(double value);
+    TinaVal(bool value);
+    TinaVal(const char* value);
+    TinaVal(const std::string& value);
+    explicit TinaVal(const std::shared_ptr<TinaArray>& array);
+
+    static TinaVal makeFunction(size_t index);
+    static TinaVal makeReference(const std::weak_ptr<TinaVal>& target);
+    std::string toStr() const;
+    bool operator==(const TinaVal& other) const;
+
+	union
 	{
-		int valI;
-		float valF;
-		char * valStr;
-		TinaVal* valRef;//ptr
-		TinaFunctionRuntimeInfo valFunctPtr;
-	} m_data;
-	TinaValType m_type;
-	char * toStr();
+        int64_t m_valI;
+        double m_valF;
+        bool m_valB;
+        size_t m_funcIndex;
+    } m_data = {};
+    TinaValType m_type = TinaValType::NIL;
+    std::string m_string;
+    std::shared_ptr<TinaArray> m_array;
+    std::weak_ptr<TinaVal> m_reference;
 };
 
-TinaVal valAdd_impF(TinaVal * a, TinaVal * b);
-TinaVal valAdd_impI(TinaVal * a, TinaVal * b);
-TinaVal valAdd_impStr(TinaVal * a, TinaVal * b);
-TinaVal valMul_impF(TinaVal * a, TinaVal * b);
-TinaVal valMul_impI(TinaVal * a, TinaVal * b);
-TinaVal valSub_impF(TinaVal * a, TinaVal * b);
-TinaVal valSub_impI(TinaVal * a, TinaVal * b);
-TinaVal valDiv_impF(TinaVal * a, TinaVal * b);
-TinaVal valDiv_impI(TinaVal * a, TinaVal * b);
-TinaVal valGreater_impF(TinaVal * a, TinaVal * b);
-TinaVal valGreater_impI(TinaVal * a, TinaVal * b);
-TinaVal valGreaterOREqual_impF(TinaVal * a, TinaVal * b);
-TinaVal valGreaterOREqual_impI(TinaVal * a, TinaVal * b);
-TinaVal valLess_impF(TinaVal * a, TinaVal * b);
-TinaVal valLess_impI(TinaVal * a, TinaVal * b);
-TinaVal valLessOrEqual_impF(TinaVal * a, TinaVal * b);
-TinaVal valLessOrEqual_impI(TinaVal * a, TinaVal * b);
-TinaVal valEqual_impF(TinaVal * a, TinaVal * b);
-TinaVal valEqual_impI(TinaVal * a, TinaVal * b);
-TinaVal valNotEqual_impF(TinaVal * a, TinaVal * b);
-TinaVal valNotEqual_impI(TinaVal * a, TinaVal * b);
+class TinaSlot
+{
+public:
+    TinaSlot() = default;
+    explicit TinaSlot(const TinaVal& value) : m_storage(value) {}
+    TinaSlot(TinaSlot&&) noexcept = default;
+    TinaSlot& operator=(TinaSlot&&) noexcept = default;
 
+    TinaVal& value();
+    const TinaVal& value() const;
+    TinaVal takeAddress();
 
-TinaVal valAdd(TinaVal * a, TinaVal * b);
-TinaVal valMul(TinaVal * a, TinaVal * b);
-TinaVal valSub(TinaVal * a, TinaVal * b);
-TinaVal valDiv(TinaVal * a, TinaVal * b);
-TinaVal valGreater(TinaVal * a, TinaVal * b);
-TinaVal valGreaterOREqual(TinaVal * a, TinaVal * b);
-TinaVal valLess(TinaVal * a, TinaVal * b);
-TinaVal valLessOrEqual(TinaVal * a, TinaVal * b);
-TinaVal valEqual(TinaVal * a, TinaVal * b);
-TinaVal valNotEqual(TinaVal * a, TinaVal * b);
+private:
+    std::variant<TinaVal, std::shared_ptr<TinaVal>> m_storage;
+};
+
+struct TinaArray
+{
+    std::vector<TinaSlot> m_elements;
+};
+
+TinaVal valReadNumber(const std::string& text, TinaSourceLocation location);
+TinaVal valNegate(const TinaVal& value, TinaSourceLocation location);
+bool valCondition(const TinaVal& value, TinaSourceLocation location);
+TinaVal valBinary(TokenType op, const TinaVal& left, const TinaVal& right, TinaSourceLocation location);
 }

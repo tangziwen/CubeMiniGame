@@ -1,402 +1,306 @@
+
 #include "TinaValue.h"
 
-#include <cstdio>
+#include <charconv>
+#include <cmath>
+#include <limits>
+#include <unordered_set>
 
 namespace tzw
 {
-TinaVal::TinaVal()
+TinaVal::TinaVal(int value) : TinaVal(static_cast<int64_t>(value))
 {
 }
 
-TinaVal::~TinaVal()
+TinaVal::TinaVal(int64_t value) : m_type(TinaValType::INT)
+{
+    m_data.m_valI = value;
+}
+
+TinaVal::TinaVal(double value) : m_type(TinaValType::FLOAT)
+{
+    m_data.m_valF = value;
+}
+
+TinaVal::TinaVal(bool value) : m_type(TinaValType::BOOL)
+{
+    m_data.m_valB = value;
+}
+
+TinaVal::TinaVal(const char* value) : TinaVal(std::string(value))
 {
 }
 
-char* TinaVal::toStr()
+TinaVal::TinaVal(const std::string& value) : m_type(TinaValType::STRING), m_string(value)
 {
-	static char tmp[256] ="";
-	switch(m_type)
-	{
-	case TinaValType::Int:
-		sprintf_s(tmp, "%d",m_data.valI);
-		break;
-	case TinaValType::Float:
-		sprintf_s(tmp, "%f",m_data.valF);
-		break;
-	case TinaValType::String:
-		sprintf_s(tmp, "%s",m_data.valStr);
-		break;
-	case TinaValType::Ref:
-		sprintf_s(tmp, "Ref:%p",m_data.valRef);
-		break;
-	case TinaValType::Nil:
-		sprintf_s(tmp, "Nil");
-		break;
-	default: ;
-		
+}
+
+TinaVal::TinaVal(const std::shared_ptr<TinaArray>& array) : m_type(TinaValType::ARRAY), m_array(array)
+{
+}
+
+TinaVal TinaVal::makeFunction(size_t index)
+{
+    TinaVal value;
+    value.m_type = TinaValType::FUNC_PTR;
+    value.m_data.m_funcIndex = index;
+    return value;
+}
+
+TinaVal TinaVal::makeReference(const std::weak_ptr<TinaVal>& target)
+{
+    TinaVal value;
+    value.m_type = TinaValType::REF;
+    value.m_reference = target;
+    return value;
+}
+
+bool TinaVal::operator==(const TinaVal& other) const
+{
+    if (m_type != other.m_type)
+        return false;
+
+    switch (m_type)
+    {
+    case TinaValType::INT: return m_data.m_valI == other.m_data.m_valI;
+    case TinaValType::FLOAT: return m_data.m_valF == other.m_data.m_valF;
+    case TinaValType::BOOL: return m_data.m_valB == other.m_data.m_valB;
+    case TinaValType::STRING: return m_string == other.m_string;
+    case TinaValType::ARRAY: return m_array == other.m_array;
+    case TinaValType::FUNC_PTR: return m_data.m_funcIndex == other.m_data.m_funcIndex;
+    case TinaValType::REF:
+        return !m_reference.owner_before(other.m_reference) && !other.m_reference.owner_before(m_reference);
+    case TinaValType::NIL: return true;
+    }
+    return false;
+}
+
+TinaVal& TinaSlot::value()
+{
+    if (auto* value = std::get_if<TinaVal>(&m_storage))
+        return *value;
+    return *std::get<std::shared_ptr<TinaVal>>(m_storage);
+}
+
+const TinaVal& TinaSlot::value() const
+{
+    if (const auto* value = std::get_if<TinaVal>(&m_storage))
+        return *value;
+    return *std::get<std::shared_ptr<TinaVal>>(m_storage);
+}
+
+TinaVal TinaSlot::takeAddress()
+{
+    if (auto* value = std::get_if<TinaVal>(&m_storage))
+        m_storage = std::make_shared<TinaVal>(std::move(*value));
+
+    return TinaVal::makeReference(std::get<std::shared_ptr<TinaVal>>(m_storage));
+}
+
+namespace
+{
+constexpr auto MAX_INT = std::numeric_limits<int64_t>::max();
+constexpr auto MIN_INT = std::numeric_limits<int64_t>::min();
+
+bool isNumber(const TinaVal& value)
+{
+    return value.m_type == TinaValType::INT || value.m_type == TinaValType::FLOAT;
+}
+
+double asDouble(const TinaVal& value)
+{
+    if (value.m_type == TinaValType::INT)
+        return static_cast<double>(value.m_data.m_valI);
+    return value.m_data.m_valF;
+}
+
+std::string formatValue(const TinaVal& value, std::unordered_set<const TinaArray*>& ancestors)
+{
+    switch (value.m_type)
+    {
+    case TinaValType::INT:
+        return std::to_string(value.m_data.m_valI);
+    case TinaValType::FLOAT:
+    {
+        char buffer[64];
+        const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value.m_data.m_valF);
+        std::string text(buffer, result.ptr);
+        if (text.find_first_of(".eE") == std::string::npos)
+            text += ".0";
+        return text;
+    }
+    case TinaValType::BOOL:
+        return value.m_data.m_valB ? "true" : "false";
+    case TinaValType::STRING:
+        return value.m_string;
+    case TinaValType::ARRAY:
+    {
+        const auto* array = value.m_array.get();
+        if (!array)
+            return "nil";
+        if (!ancestors.insert(array).second)
+            return "[...]";
+
+        std::string text = "[";
+        for (size_t index = 0; index < array->m_elements.size(); ++index)
+		{
+            if (index != 0)
+                text += ", ";
+            text += formatValue(array->m_elements[index].value(), ancestors);
+		}
+        ancestors.erase(array);
+        return text + ']';
+    }
+    case TinaValType::FUNC_PTR:
+        return "<function>";
+    case TinaValType::REF:
+        return value.m_reference.expired() ? "<expired reference>" : "<reference>";
+    case TinaValType::NIL:
+        return "nil";
 	}
-	return tmp;
+    return "nil";
 }
 
-TinaVal valAdd_impF(TinaVal* a, TinaVal* b)
+template <typename Number>
+bool compare(TokenType op, Number left, Number right)
 {
-	TinaVal val;
-	val.m_data.valF = a->m_data.valF + b->m_data.valF;
-	val.m_type = TinaValType::Float;
-	return val;
-}
-
-TinaVal valAdd_impI(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valI + b->m_data.valI;
-	val.m_type = TinaValType::Int;
-	return val;
-}
-
-TinaVal valAdd_impStr(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	size_t newStrSize = strlen(a->m_data.valStr) + strlen(b->m_data.valStr) + 1;
-	char * newStr = (char *)malloc(newStrSize);
-	strcpy(newStr, a->m_data.valStr);
-	strcat(newStr, b->m_data.valStr);
-	val.m_data.valStr = newStr;
-	val.m_type = TinaValType::String;
-	return val;
-}
-
-TinaVal valMul_impF(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valF = a->m_data.valF * b->m_data.valF;
-	val.m_type = TinaValType::Float;
-	return val;
-}
-
-TinaVal valMul_impI(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valI * b->m_data.valI;
-	val.m_type = TinaValType::Int;
-	return val;
-}
-
-TinaVal valSub_impF(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valF = a->m_data.valF - b->m_data.valF;
-	val.m_type = TinaValType::Float;
-	return val;
-}
-
-TinaVal valSub_impI(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valF = a->m_data.valI - b->m_data.valI;
-	val.m_type = TinaValType::Int;
-	return val;
-}
-
-TinaVal valDiv_impF(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valF = a->m_data.valF / b->m_data.valF;
-	val.m_type = TinaValType::Float;
-	return val;
-}
-
-TinaVal valDiv_impI(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valF = a->m_data.valI + b->m_data.valI;
-	val.m_type = TinaValType::Int;
-	return val;
-}
-
-TinaVal valGreater_impF(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valF > b->m_data.valF;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valGreater_impI(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valI > b->m_data.valI;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-
-TinaVal valGreaterOREqual_impF(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valF >= b->m_data.valF;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valGreaterOREqual_impI(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valI >= b->m_data.valI;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valLess_impF(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valF < b->m_data.valF;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valLess_impI(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valI < b->m_data.valI;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valLessOrEqual_impF(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valF <= b->m_data.valF;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valLessOrEqual_impI(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valI <= b->m_data.valI;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valEqual_impF(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valF == b->m_data.valF;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valEqual_impI(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valI == b->m_data.valI;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valNotEqual_impF(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valF != b->m_data.valF;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valNotEqual_impI(TinaVal* a, TinaVal* b)
-{
-	TinaVal val;
-	val.m_data.valI = a->m_data.valI != b->m_data.valI;
-	val.m_type = TinaValType::Boolean;
-	return val;
-}
-
-TinaVal valAdd(TinaVal* a, TinaVal* b)
-{
-	if(a->m_type == b->m_type)// life is so much easier
+    switch (op)
 	{
-		if(a->m_type == TinaValType::Float)
-		{
-			return valAdd_impF(a, b);
-		}
-		else if(a->m_type == TinaValType::Int)
-		{
-			return valAdd_impI(a, b);
-		}
-		else if(a->m_type == TinaValType::String)
-		{
-			return valAdd_impStr(a, b);
-		}
-		
-	}else//dirty type boosting, fuck you coder.
-	{
+    case TokenType::TOKEN_TYPE_OP_EQUAL: return left == right;
+    case TokenType::TOKEN_TYPE_OP_NOT_EQUAL: return left != right;
+    case TokenType::TOKEN_TYPE_OP_LESS: return left < right;
+    case TokenType::TOKEN_TYPE_OP_LESS_OR_EQUAL: return left <= right;
+    case TokenType::TOKEN_TYPE_OP_GREATER: return left > right;
+    default: return left >= right;
+    }
+}
 
+int64_t integerArithmetic(TokenType op, int64_t left, int64_t right, TinaSourceLocation location)
+{
+    switch (op)
+    {
+    case TokenType::TOKEN_TYPE_OP_PLUS:
+        if ((right > 0 && left > MAX_INT - right) || (right < 0 && left < MIN_INT - right))
+            break;
+        return left + right;
+    case TokenType::TOKEN_TYPE_OP_MINUS:
+        if ((right > 0 && left < MIN_INT + right) || (right < 0 && left > MAX_INT + right))
+            break;
+        return left - right;
+    case TokenType::TOKEN_TYPE_OP_MULTIPLY:
+        if ((left > 0 && (right > MAX_INT / left || right < MIN_INT / left)) ||
+            (left < 0 && ((right > 0 && left < MIN_INT / right) || (right < 0 && left < MAX_INT / right))))
+            break;
+        return left * right;
+    case TokenType::TOKEN_TYPE_OP_DIVIDE:
+        if (right == 0)
+            throw TinaError(location, "division by zero");
+        if (left == MIN_INT && right == -1)
+            break;
+        return left / right;
+    default:
+        throw TinaError(location, "unsupported arithmetic operator");
 	}
+    throw TinaError(location, "integer overflow");
 }
 
-TinaVal valMul(TinaVal* a, TinaVal* b)
+double realArithmetic(TokenType op, double left, double right, TinaSourceLocation location)
 {
-	if(a->m_type == b->m_type)// life is so much easier
+    double result;
+    switch (op)
 	{
-		if(a->m_type == TinaValType::Float)
-		{
-			return valMul_impF(a, b);
-		}
-		else if(a->m_type == TinaValType::Int)
-		{
-			return valMul_impI(a, b);
-		}
-		
-	}else//dirty type boosting, fuck you coder.
-	{
-
+    case TokenType::TOKEN_TYPE_OP_PLUS: result = left + right; break;
+    case TokenType::TOKEN_TYPE_OP_MINUS: result = left - right; break;
+    case TokenType::TOKEN_TYPE_OP_MULTIPLY: result = left * right; break;
+    case TokenType::TOKEN_TYPE_OP_DIVIDE:
+        if (right == 0.0)
+            throw TinaError(location, "division by zero");
+        result = left / right;
+        break;
+    default:
+        throw TinaError(location, "unsupported arithmetic operator");
 	}
+    if (!std::isfinite(result))
+        throw TinaError(location, "floating-point result is out of range");
+    return result;
+}
 }
 
-TinaVal valSub(TinaVal* a, TinaVal* b)
+std::string TinaVal::toStr() const
 {
-	if(a->m_type == b->m_type)// life is so much easier
-	{
-		if(a->m_type == TinaValType::Float)
-		{
-			return valSub_impF(a, b);
-		}
-		else if(a->m_type == TinaValType::Int)
-		{
-			return valSub_impI(a, b);
-		}
-		
-	}else//dirty type boosting, fuck you coder.
-	{
-
-	}
+    std::unordered_set<const TinaArray*> ancestors;
+    return formatValue(*this, ancestors);
 }
 
-TinaVal valDiv(TinaVal* a, TinaVal* b)
+TinaVal valReadNumber(const std::string& text, TinaSourceLocation location)
 {
-	if(a->m_type == b->m_type)// life is so much easier
+    const auto end = text.data() + text.size();
+    if (text.find_first_of(".eE") == std::string::npos)
 	{
-		if(a->m_type == TinaValType::Float)
-		{
-			return valDiv_impF(a, b);
-		}
-		else if(a->m_type == TinaValType::Int)
-		{
-			return valDiv_impI(a, b);
-		}
-		
-	}else//dirty type boosting, fuck you coder.
-	{
+        int64_t value;
+        const auto result = std::from_chars(text.data(), end, value);
+        if (result.ec == std::errc() && result.ptr == end)
+            return value;
+        throw TinaError(location, "invalid or out-of-range integer literal");
+    }
 
-	}
-}
-TinaVal valGreater(TinaVal* a, TinaVal* b)
-{
-	if(a->m_type == b->m_type)// life is so much easier
-	{
-		if(a->m_type == TinaValType::Float)
-		{
-			return valGreater_impF(a, b);
-		}
-		else if(a->m_type == TinaValType::Int)
-		{
-			return valGreater_impI(a, b);
-		}
-		
-	}else//dirty type boosting, fuck you coder.
-	{
-
-	}
-}
-TinaVal valGreaterOREqual(TinaVal* a, TinaVal* b)
-{
-	if(a->m_type == b->m_type)// life is so much easier
-	{
-		if(a->m_type == TinaValType::Float)
-		{
-			return valGreaterOREqual_impF(a, b);
-		}
-		else if(a->m_type == TinaValType::Int)
-		{
-			return valGreaterOREqual_impI(a, b);
-		}
-		
-	}else//dirty type boosting, fuck you coder.
-	{
-
-	}
-}
-TinaVal valLess(TinaVal* a, TinaVal* b)
-{
-	if(a->m_type == b->m_type)// life is so much easier
-	{
-		if(a->m_type == TinaValType::Float)
-		{
-			return valLess_impF(a, b);
-		}
-		else if(a->m_type == TinaValType::Int)
-		{
-			return valLess_impI(a, b);
-		}
-		
-	}else//dirty type boosting, fuck you coder.
-	{
-
-	}
-}
-TinaVal valLessOrEqual(TinaVal* a, TinaVal* b)
-{
-	if(a->m_type == b->m_type)// life is so much easier
-	{
-		if(a->m_type == TinaValType::Float)
-		{
-			return valLessOrEqual_impF(a, b);
-		}
-		else if(a->m_type == TinaValType::Int)
-		{
-			return valLessOrEqual_impI(a, b);
-		}
-		
-	}else//dirty type boosting, fuck you coder.
-	{
-
-	}
-}
-TinaVal valEqual(TinaVal* a, TinaVal* b)
-{
-	if(a->m_type == b->m_type)// life is so much easier
-	{
-		if(a->m_type == TinaValType::Float)
-		{
-			return valEqual_impF(a, b);
-		}
-		else if(a->m_type == TinaValType::Int)
-		{
-			return valEqual_impI(a, b);
-		}
-		
-	}else//dirty type boosting, fuck you coder.
-	{
-
-	}
+    double value;
+    const auto result = std::from_chars(text.data(), end, value);
+    if (result.ec == std::errc() && result.ptr == end)
+        return value;
+    throw TinaError(location, "invalid or out-of-range floating-point literal");
 }
 
-TinaVal valNotEqual(TinaVal* a, TinaVal* b)
+TinaVal valNegate(const TinaVal& value, TinaSourceLocation location)
 {
-	if(a->m_type == b->m_type)// life is so much easier
+    if (value.m_type == TinaValType::INT)
 	{
-		if(a->m_type == TinaValType::Float)
-		{
-			return valNotEqual_impF(a, b);
-		}
-		else if(a->m_type == TinaValType::Int)
-		{
-			return valNotEqual_impI(a, b);
-		}
-		
-	}else//dirty type boosting, fuck you coder.
-	{
+        if (value.m_data.m_valI == MIN_INT)
+            throw TinaError(location, "integer overflow");
+        return -value.m_data.m_valI;
+    }
+    if (value.m_type == TinaValType::FLOAT)
+        return -value.m_data.m_valF;
+    throw TinaError(location, "unary '-' requires a number");
+}
 
+bool valCondition(const TinaVal& value, TinaSourceLocation location)
+{
+    if (value.m_type == TinaValType::BOOL)
+        return value.m_data.m_valB;
+    throw TinaError(location, "expected a boolean");
+}
+
+TinaVal valBinary(TokenType op, const TinaVal& left, const TinaVal& right, TinaSourceLocation location)
+{
+    const bool bothIntegers = left.m_type == TinaValType::INT && right.m_type == TinaValType::INT;
+    const bool bothNumbers = isNumber(left) && isNumber(right);
+    switch (op)
+    {
+    case TokenType::TOKEN_TYPE_OP_EQUAL:
+    case TokenType::TOKEN_TYPE_OP_NOT_EQUAL:
+        if (!bothNumbers)
+            return op == TokenType::TOKEN_TYPE_OP_EQUAL ? left == right : !(left == right);
+        [[fallthrough]];
+    case TokenType::TOKEN_TYPE_OP_LESS:
+    case TokenType::TOKEN_TYPE_OP_LESS_OR_EQUAL:
+    case TokenType::TOKEN_TYPE_OP_GREATER:
+    case TokenType::TOKEN_TYPE_OP_GREATER_OR_EQUAL:
+        if (!bothNumbers)
+            throw TinaError(location, "comparison requires two numbers");
+        if (bothIntegers)
+            return compare(op, left.m_data.m_valI, right.m_data.m_valI);
+        return compare(op, asDouble(left), asDouble(right));
+    case TokenType::TOKEN_TYPE_OP_PLUS:
+        if (left.m_type == TinaValType::STRING && right.m_type == TinaValType::STRING)
+            return left.m_string + right.m_string;
+        [[fallthrough]];
+    default:
+        if (!bothNumbers)
+            throw TinaError(location, "arithmetic requires two numbers");
+        if (bothIntegers)
+            return integerArithmetic(op, left.m_data.m_valI, right.m_data.m_valI, location);
+        return realArithmetic(op, asDouble(left), asDouble(right), location);
 	}
 }
 }

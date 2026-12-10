@@ -15,15 +15,31 @@ endif()
 project(CubeMiniGame)
 
 include(CTest)
-
-set(CUBE_CLIENT_TARGET CubeClient)
-
+option(CUBEENGINE_BUILD_CLIENT "Build the graphical game client" ON)
 option(CUBEENGINE_USE_VULKAN "Build Vulkan backend" ON)
 option(CUBEENGINE_USE_OPENGL "Build OpenGL backend" ON)
 option(CUBEENGINE_USE_PYTHON_SCRIPTING "Build Python scripting support" ON)
 option(CUBEENGINE_USE_FMOD "Build FMOD audio support" ON)
 option(CUBEENGINE_USE_SOLOUD "Build SoLoud audio support" ON)
 option(CUBEENGINE_BUILD_BULLET_FROM_SOURCE "Build Bullet from checked-in source" ON)
+
+add_subdirectory(CubeEngine/EngineSrc/Tina)
+add_subdirectory(CubeEngine/Application/TinaCli)
+
+if(BUILD_TESTING)
+    add_executable(TinaTests Tests/TinaTests.cpp)
+    target_link_libraries(TinaTests PRIVATE Tina)
+    add_test(NAME TinaTests COMMAND TinaTests)
+    add_test(NAME TinaCliLegacyScript COMMAND TinaCli run "${CMAKE_CURRENT_SOURCE_DIR}/TinaTest/test.tina")
+    set_tests_properties(TinaCliLegacyScript PROPERTIES PASS_REGULAR_EXPRESSION "120")
+endif()
+
+if(NOT CUBEENGINE_BUILD_CLIENT)
+    set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT TinaCli)
+    return()
+endif()
+
+set(CUBE_CLIENT_TARGET CubeClient)
 
 include(cmake/PrebuiltTargets.cmake)
 include(cmake/ThirdPartyTargets.cmake)

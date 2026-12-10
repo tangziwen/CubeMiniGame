@@ -1,0 +1,5 @@
+add_executable(TinaCli main.cpp)
+target_link_libraries(TinaCli PRIVATE Tina)
+if(MSVC)
+    target_compile_options(TinaCli PRIVATE /utf-8)
+endif()

@@ -1,482 +1,388 @@
 #include "TinaCompiler.h"
-
 #include "TinaParser.h"
 
 namespace tzw
 {
-ILCmd::ILCmd(ILCommandType type):m_type(type)
+namespace
 {
+TokenType compoundOperation(TokenType token)
+{
+    switch (token)
+    {
+    case TokenType::TOKEN_TYPE_OP_PLUS_ASSIGN: return TokenType::TOKEN_TYPE_OP_PLUS;
+    case TokenType::TOKEN_TYPE_OP_MINUS_ASSIGN: return TokenType::TOKEN_TYPE_OP_MINUS;
+    case TokenType::TOKEN_TYPE_OP_MULTIPLY_ASSIGN: return TokenType::TOKEN_TYPE_OP_MULTIPLY;
+    case TokenType::TOKEN_TYPE_OP_DIVIDE_ASSIGN: return TokenType::TOKEN_TYPE_OP_DIVIDE;
+    default: return TokenType::TOKEN_TYPE_FINISHED;
+    }
+}
 }
 
-ILCmd::ILCmd(ILCommandType type, OperandLocation A):m_type(type),m_A(A)
+TinaProgram TinaCompiler::compile(const std::string& source, bool expressionOnly)
 {
+    TinaTokenizer tokenizer;
+    TinaParser parser;
+    tokenizer.loadStr(source);
+    parser.parse(tokenizer.getTokenList(), expressionOnly);
+    return gen(parser.getRoot());
 }
 
-ILCmd::ILCmd(ILCommandType type, OperandLocation A, OperandLocation B):m_type(type),m_A(A), m_B(B)
+TinaProgram TinaCompiler::gen(const TinaASTNode* astRoot)
 {
+    if (!astRoot)
+        throw TinaError({}, "missing Tina syntax tree");
+    const auto& root = *astRoot;
+    m_program = {};
+    m_globals.clear();
+    m_program.m_functions.emplace_back();
+    m_program.m_functions.front().m_name = "<top level>";
+    for (const auto& node : root.m_children)
+	{
+        if (node->m_type != TinaASTNodeType::FUNC_DEF)
+            continue;
+        const auto& name = node->m_op.m_tokenValue;
+        if (!m_program.m_entries.emplace(name, m_program.m_functions.size()).second)
+            throw TinaError(node->m_op.m_location, "duplicate function '" + name + "'");
+        m_program.m_functions.emplace_back();
+        m_program.m_functions.back().m_name = name;
+	}
+
+    beginFunction(m_program.m_functions.front());
+    size_t result = INVALID_REGISTER;
+    for (const auto& node : root.m_children)
+    {
+        if (node->m_type != TinaASTNodeType::FUNC_DEF)
+        {
+            m_program.m_hasTopLevelStatements = true;
+            result = compileStatement(*node);
+        }
+	}
+    emitReturn(result, root.m_op.m_location);
+
+    for (const auto& node : root.m_children)
+    {
+        if (node->m_type != TinaASTNodeType::FUNC_DEF)
+            continue;
+        beginFunction(m_program.m_functions[m_program.m_entries.at(node->m_op.m_tokenValue)]);
+        const auto& parameters = node->m_children[0]->m_children;
+        m_function->m_argCount = parameters.size();
+        for (const auto& parameter : parameters)
+        {
+            if (!m_locals.emplace(parameter->m_op.m_tokenValue, m_function->m_varCount).second)
+                throw TinaError(parameter->m_op.m_location, "duplicate parameter '" + parameter->m_op.m_tokenValue + "'");
+            ++m_function->m_varCount;
+        }
+        const auto reserveLocals = emit({ILCommandType::ADD_SP, node->m_op.m_location});
+        compileStatement(*node->m_children[1]);
+        const auto frameSize = m_function->m_varCount;
+        m_program.m_cmdList[reserveLocals].m_A = frameSize - m_function->m_argCount;
+        // Lower frame slot indices after all parameters and locals have been assigned slots.
+        for (size_t address = reserveLocals + 1; address < m_program.m_cmdList.size(); ++address)
+        {
+            auto& command = m_program.m_cmdList[address];
+            if (command.m_targetKind == ILLocationKind::LOCAL)
+                command.m_B = frameSize - command.m_B;
+        }
+        emitReturn(INVALID_REGISTER, node->m_op.m_location);
+    }
+    m_function = nullptr;
+    return std::move(m_program);
 }
 
-ILCmd::ILCmd(ILCommandType type, OperandLocation A, OperandLocation B, OperandLocation C):m_type(type),m_A(A), m_B(B), m_C(C)
+void TinaCompiler::beginFunction(TinaFunctionInfo& function)
 {
+    m_function = &function;
+    function.m_entryAddr = m_program.m_cmdList.size();
+    m_locals.clear();
+    m_loops.clear();
 }
 
-TinaProgram TinaCompiler::gen(TinaASTNode* astRootNode)
+bool TinaCompiler::isTopLevel() const
 {
-	TinaProgram program;
-	m_constMap.clear();
-	evalR(astRootNode, program);
-	program.cmdList.push_back(ILCmd(ILCommandType::HALT));
-	return program;
+    return m_function == &m_program.m_functions.front();
 }
 
-
-
-
-
-OperandLocation TinaCompiler::getLeafAddr(TinaASTNode* ast_node, TinaProgram & program)
+size_t TinaCompiler::compileStatement(const TinaASTNode& node)
 {
-	if(ast_node->m_type != TinaASTNodeType::LEAF)//identifier const up-value
+    const auto location = node.m_op.m_location;
+    switch (node.m_type)
 	{
-		abort();
+    case TinaASTNodeType::SEQUENCE:
+    {
+        size_t result = INVALID_REGISTER;
+        for (const auto& child : node.m_children)
+            result = compileStatement(*child);
+        return result;
 	}
-	int addr = -1;
-	OperandLocation::locationType src = OperandLocation::locationType::ENV;
-	if(ast_node->m_op.m_tokenType == TokenType::TOKEN_TYPE_IDENTIFIER)
+    case TinaASTNodeType::VAR_DECLARE:
+        for (const auto& binding : node.m_children)
+        {
+            const auto& name = binding->m_op.m_tokenValue;
+            const auto bindingLocation = binding->m_op.m_location;
+            if (isTopLevel())
+            {
+                const auto address = globalAddress(name);
+                if (!binding->m_children.empty())
+                    store({LValue::Kind::GLOBAL, address}, compileExpression(*binding->m_children[0]), bindingLocation);
+                continue;
+            }
+            const auto value = binding->m_children.empty() ? constant({}, bindingLocation)
+                                                          : compileExpression(*binding->m_children[0]);
+            const auto slot = m_function->m_varCount++;
+            m_locals[name] = slot;
+            store({LValue::Kind::LOCAL, slot}, value, bindingLocation);
+        }
+        break;
+    case TinaASTNodeType::IF:
 	{
-
-		auto localIter = m_currParsingFunc->m_stackMap.find(ast_node->m_op.m_tokenValue);
-		if(localIter != m_currParsingFunc->m_stackMap.end())//local var
+        const auto condition = compileExpression(*node.m_children[0]);
+        const auto branch = emit({ILCommandType::JMP_IF_FALSE, location, condition});
+        compileStatement(*node.m_children[1]);
+        if (node.m_children.size() == 3)
 		{
-			src = OperandLocation::locationType::STACK;
-			addr = localIter->second;
-		}
-		else // env var
-		{
-			auto iter = m_envSymbolMap.find(ast_node->m_op.m_tokenValue);
-			if(iter == m_envSymbolMap.end())
-			{
-				program.strLiteral.push_back(ast_node->m_op.m_tokenValue);
-				addr = program.strLiteral.size() - 1;
-				m_envSymbolMap[ast_node->m_op.m_tokenValue] = addr;
-			}
-			else
-			{
-				addr = iter->second;
-			}
-			src = OperandLocation::locationType::ENV;
-		}
-		return OperandLocation(src, addr);
-	}
-	else if(ast_node->m_op.m_tokenType == TokenType::TOKEN_TYPE_STR || ast_node->m_op.m_tokenType == TokenType::TOKEN_TYPE_NUM)
-	{
-		auto iter = m_constMap.find(ast_node->m_op.m_tokenValue);
-		if(iter == m_constMap.end())
-		{
-			TinaVal val;
-			if(ast_node->m_op.m_tokenType == TokenType::TOKEN_TYPE_NUM)
-			{
-				bool isFloat = false;
-				const char * test = ast_node->m_op.m_tokenValue.c_str();
-				for (auto i = 0; i < ast_node->m_op.m_tokenValue.size(); i++)
-				{
-					if(test[i] == '.')
-					{
-						isFloat = true;
-					}
-				}
-				if(isFloat)
-				{
-					float rawVal = atof(ast_node->m_op.m_tokenValue.c_str());
-					val.m_data.valF = rawVal;
-					val.m_type = TinaValType::Float;
-				}
-				else
-				{
-					float rawVal = atoi(ast_node->m_op.m_tokenValue.c_str());
-					val.m_data.valI = rawVal;
-					val.m_type = TinaValType::Int;
-				}
-
-
-			}
-			else
-			{
-				auto strSize = ast_node->m_op.m_tokenValue.size() + 1;
-				char * buff = (char*)malloc(strSize);
-				strcpy_s(buff,strSize, ast_node->m_op.m_tokenValue.c_str());
-				val.m_data.valStr = buff;
-				val.m_type = TinaValType::String;
-			}
-
-			program.constVal.push_back(val);
-			addr = program.constVal.size() - 1;
-			m_constMap[ast_node->m_op.m_tokenValue] = addr;
-		}
-		else
-		{
-			addr = iter->second;
-		}
-		src = OperandLocation::locationType::CONSTVAL;
-		return OperandLocation(src, addr);
-	}
-
-	abort();
+            const auto end = emit({ILCommandType::JMP, location});
+            m_program.m_cmdList[branch].m_B = m_program.m_cmdList.size();
+            compileStatement(*node.m_children[2]);
+            m_program.m_cmdList[end].m_A = m_program.m_cmdList.size();
+        }
+        else
+            m_program.m_cmdList[branch].m_B = m_program.m_cmdList.size();
+        break;
+    }
+    case TinaASTNodeType::WHILE:
+    {
+        const auto start = m_program.m_cmdList.size();
+        const auto condition = compileExpression(*node.m_children[0]);
+        const auto branch = emit({ILCommandType::JMP_IF_FALSE, location, condition});
+        m_loops.push_back({start, {}});
+        compileStatement(*node.m_children[1]);
+        emit({ILCommandType::JMP, location, start});
+        const auto end = m_program.m_cmdList.size();
+        m_program.m_cmdList[branch].m_B = end;
+        for (const auto index : m_loops.back().m_breaks)
+            m_program.m_cmdList[index].m_A = end;
+        m_loops.pop_back();
+        break;
+    }
+    case TinaASTNodeType::BREAK:
+        if (m_loops.empty())
+            throw TinaError(location, "'break' requires an enclosing loop");
+        m_loops.back().m_breaks.push_back(emit({ILCommandType::JMP, location}));
+        break;
+    case TinaASTNodeType::CONTINUE:
+        if (m_loops.empty())
+            throw TinaError(location, "'continue' requires an enclosing loop");
+        emit({ILCommandType::JMP, location, m_loops.back().m_start});
+        break;
+    case TinaASTNodeType::RETURN:
+        emitReturn(node.m_children.empty() ? INVALID_REGISTER : compileExpression(*node.m_children[0]), location);
+        break;
+    case TinaASTNodeType::PRINT:
+        emit({ILCommandType::PRINT, location, compileExpression(*node.m_children[0])});
+        break;
+    default:
+        return compileExpression(node);
+    }
+    return INVALID_REGISTER;
 }
 
-
-//Eval R vaule for expr， it will generate a temp var
-OperandLocation TinaCompiler::evalR(TinaASTNode* ast_node, TinaProgram& program)
+size_t TinaCompiler::compileExpression(const TinaASTNode& node)
 {
-	OperandLocation noUsedLocation;
-
-	if(ast_node->m_type == TinaASTNodeType::FUNC_DEF)
-	{
-		OperandLocation lastLocation;
-		size_t functionJmpAddr = program.cmdList.size();
-		//fetchinfo
-		TinaFunctionInfo *info = new TinaFunctionInfo();
-		info->m_rtInfo.m_entryAddr =functionJmpAddr;
-		
-		strcpy(info->m_rtInfo.m_name, ast_node->m_op.m_tokenValue.c_str());
-		program.functionInfoList.push_back(info);
-
-		//register a env var
-		TinaVal * functionObj = new TinaVal();
-		functionObj->m_data.valFunctPtr = info->m_rtInfo;
-		functionObj->m_type = TinaValType::FuncPtr;
-		program.m_envMap[ast_node->m_op.m_tokenValue.c_str()] = functionObj;
-
-		m_currParsingFunc = info;
-		
-		//parse function parameter List
-		for(int i = 0; i < ast_node->m_children[0]->m_children.size(); i++)
-		{
-			m_currParsingFunc->stackVar.push_back(ast_node->m_children[0]->m_children[i]->m_op.m_tokenValue);
-			m_currParsingFunc->m_stackMap[ast_node->m_children[0]->m_children[i]->m_op.m_tokenValue] = m_currParsingFunc->stackVar.size() - 1;
-		}
-		//generate function body
-		lastLocation = evalR(ast_node->m_children[1], program);
-
-		//always generate ret cmd
-		program.cmdList.push_back(ILCmd(ILCommandType::RET));
-		info->m_rtInfo.m_varCount = info->stackVar.size();
-		return lastLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::FUNC_PARAMETER_LIST)
-	{
-		OperandLocation lastLocation;
-		for(TinaASTNode * child : ast_node->m_children)
-		{
-			lastLocation = evalR(child, program);
-		}
-		return lastLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::SEQUENCE)
-	{
-		OperandLocation lastLocation;
-		for(TinaASTNode * child : ast_node->m_children)
-		{
-			lastLocation = evalR(child, program);
-		}
-		return lastLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::IF)
-	{
-		OperandLocation noUsedLocation;
-
-		auto testLocation = evalR(ast_node->m_children[0], program);
-		program.cmdList.push_back(ILCmd(ILCommandType::JNE, testLocation, OperandLocation(OperandLocation::locationType::IMEEDIATE, 0)));
-		int jneJmpCmdIndex = program.cmdList.size() - 1;
-		auto if_body = evalR(ast_node->m_children[1], program);
-		int elseAddr = program.cmdList.size() + 1;
-		program.cmdList[jneJmpCmdIndex].m_B.m_addr = elseAddr;
-		program.cmdList.push_back(ILCmd(ILCommandType::JMP, OperandLocation(OperandLocation::locationType::IMEEDIATE, 0)));//jump outside.
-		int jmpCmdIndex = program.cmdList.size() - 1;
-		if(ast_node->m_children.size() > 2)
-		{
-			auto else_body = evalR(ast_node->m_children[2], program);
-		}
-		int outterAddr = program.cmdList.size() + 1;
-		program.cmdList[jmpCmdIndex].m_A.m_addr = outterAddr;
-		return noUsedLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::WHILE)
-	{
-		OperandLocation noUsedLocation;
-		int firstAddr = program.cmdList.size();
-		auto testLocation = evalR(ast_node->m_children[0], program);
-		program.cmdList.push_back(ILCmd(ILCommandType::JNE, testLocation, OperandLocation(OperandLocation::locationType::IMEEDIATE, 0)));
-		int jneJmpCmdIndex = program.cmdList.size() - 1;
-		auto loopBody = evalR(ast_node->m_children[1], program);
-		program.cmdList.push_back(ILCmd(ILCommandType::JMP, OperandLocation(OperandLocation::locationType::IMEEDIATE, firstAddr)));//jump back.
-		program.cmdList[jneJmpCmdIndex].m_B.m_addr = program.cmdList.size();//回填不满足While跳出
-		for(auto index :m_breakList)//回填Break
-		{
-			program.cmdList[index].m_A.m_addr = program.cmdList.size();
-		}
-		m_breakList.clear();
-		for(auto index :m_continueList)//回填continue
-		{
-			program.cmdList[index].m_A.m_addr = firstAddr;
-		}
-		m_continueList.clear();
-		return noUsedLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::BREAK)
-	{
-		program.cmdList.push_back(ILCmd(ILCommandType::JMP, OperandLocation(OperandLocation::locationType::IMEEDIATE, 0)));
-		m_breakList.push_back(program.cmdList.size() - 1);
-		return noUsedLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::CONTINUE)
-	{
-		program.cmdList.push_back(ILCmd(ILCommandType::JMP, OperandLocation(OperandLocation::locationType::IMEEDIATE, 0)));
-		m_continueList.push_back(program.cmdList.size() - 1);
-		return noUsedLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::LOCAL_DECLARE) // add declare
-	{
-		
-		for(int i = 0; i < ast_node->m_children.size(); i++)
-		{
-			m_currParsingFunc->stackVar.push_back(ast_node->m_children[i]->m_op.m_tokenValue);
-			m_currParsingFunc->m_stackMap[ast_node->m_children[i]->m_op.m_tokenValue] = m_currParsingFunc->stackVar.size() - 1;
-		}
-		return noUsedLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::CALL)
-	{
-		int argNum = 0;
-		if(ast_node->m_children.size() > 1)
-		{
-			argNum = ast_node->m_children[1]->m_children.size();
-		}
-		//push stack base pointer.
-		program.cmdList.push_back(ILCmd(ILCommandType::PUSH, OperandLocation(OperandLocation::locationType::IMEEDIATE, argNum)));
-		
-		//apply argument eval argument move to register then move to stack var
-		if(ast_node->m_children.size() > 1)
-		{
-			auto & argList = ast_node->m_children[1]->m_children;
-			for(int i = 0; i < argList.size(); i++)
-			{
-				auto argtmpLoc = evalR(argList[i], program);
-				//move to stack
-				program.cmdList.push_back(ILCmd(ILCommandType::MOV,
-					OperandLocation(OperandLocation::locationType::STACK, i), argtmpLoc));
-			}
-			decreaseRegIndex(argList.size());
-		}
-		auto callLocation = evalR(ast_node->m_children[0], program);
-		program.cmdList.push_back(ILCmd(ILCommandType::CALL, callLocation, OperandLocation(OperandLocation::locationType::IMEEDIATE, m_currParsingFunc->stackVar.size())));
-		decreaseRegIndex(1);
-		OperandLocation returnLocation(OperandLocation::locationType::RETREG, 0);
-		OperandLocation tmploc = genTmpValue();
-		//move return value to a tempory register.
-		program.cmdList.push_back(ILCmd(ILCommandType::MOV, tmploc, returnLocation));
-		return tmploc;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::PRINT)
-	{
-		auto locationL = evalR(ast_node->m_children[0], program);
-		program.cmdList.push_back(ILCmd(ILCommandType::PRINT,locationL));
-		return noUsedLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::RETURN)
-	{
-		//move return value to retRegister.
-		auto locationL = evalR(ast_node->m_children[0], program);
-		OperandLocation returnLocation(OperandLocation::locationType::RETREG, 0);
-		
-		//move return value to return value register
-		decreaseRegIndex(1);
-		program.cmdList.push_back(ILCmd(ILCommandType::MOV, returnLocation, locationL));
-		//pop stack base pointer.
-		program.cmdList.push_back(ILCmd(ILCommandType::POP, OperandLocation(OperandLocation::locationType::IMEEDIATE, m_currParsingFunc->m_rtInfo.m_varCount)));
-		//add ret command.
-		program.cmdList.push_back(ILCmd(ILCommandType::RET));
-
-		return noUsedLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::LEAF)//identifier const up-value
-	{
-		auto resultLocation = genTmpValue();
-		program.cmdList.push_back(ILCmd(ILCommandType::MOV, resultLocation, getLeafAddr(ast_node, program)));
-		return resultLocation;
-	}
-	else if(ast_node->m_type == TinaASTNodeType::OPERATOR)
-	{
-		switch (ast_node->m_op.m_tokenType)
-		{
-			case TokenType::TOKEN_TYPE_LEFT_SQUARE_BRACKET://array assign
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					program.cmdList.push_back(ILCmd(ILCommandType::ADD, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_PLUS:
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					program.cmdList.push_back(ILCmd(ILCommandType::ADD, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_MINUS:
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					
-					program.cmdList.push_back(ILCmd(ILCommandType::SUB, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_MULTIPLY:
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					program.cmdList.push_back(ILCmd(ILCommandType::MUL, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_DIVIDE:
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					program.cmdList.push_back(ILCmd(ILCommandType::DIV, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_ASSIGN://!!!! L-vaule use it own addr
-				{
-					
-					auto locationR = evalR(ast_node->m_children[1], program);
-					auto locationL = evalL(ast_node->m_children[0], program);
-					decreaseRegIndex(2);
-					program.cmdList.push_back(ILCmd(ILCommandType::MOVINDIRECT, locationL, locationR));
-					return locationL;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_GREATER:
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					program.cmdList.push_back(ILCmd(ILCommandType::LOG_GRT, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_GREATER_OR_EQUAL:
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					program.cmdList.push_back(ILCmd(ILCommandType::LOG_GE, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_LESS:
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					program.cmdList.push_back(ILCmd(ILCommandType::LOG_LES, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_LESS_OR_EQUAL:
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					program.cmdList.push_back(ILCmd(ILCommandType::LOG_LE, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_EQUAL:
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					program.cmdList.push_back(ILCmd(ILCommandType::LOG_EQ, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-			case TokenType::TOKEN_TYPE_OP_NOT_EQUAL:
-				{
-					auto locationL = evalR(ast_node->m_children[0], program);
-					auto locationR = evalR(ast_node->m_children[1], program);
-					decreaseRegIndex(2);
-					auto resultLocation = genTmpValue();
-					program.cmdList.push_back(ILCmd(ILCommandType::LOG_NE, 
-						resultLocation, locationL, locationR));
-					return resultLocation;
-				}
-				break;
-		}
-	}
-	return noUsedLocation;
+    const auto location = node.m_op.m_location;
+    switch (node.m_type)
+    {
+    case TinaASTNodeType::LEAF:
+        switch (node.m_op.m_tokenType)
+        {
+        case TokenType::TOKEN_TYPE_NUM: return constant(valReadNumber(node.m_op.m_tokenValue, location), location);
+        case TokenType::TOKEN_TYPE_STR: return constant(node.m_op.m_tokenValue, location);
+        case TokenType::TOKEN_TYPE_TRUE: return constant(true, location);
+        case TokenType::TOKEN_TYPE_FALSE: return constant(false, location);
+        default: return load(lvalue(node), location);
+        }
+    case TinaASTNodeType::UNARY:
+    {
+        const auto& child = *node.m_children[0];
+        if (node.m_op.m_tokenType == TokenType::TOKEN_TYPE_OP_ADDRESS_OF)
+            return addressOf(lvalue(child), location);
+        if (node.m_op.m_tokenType == TokenType::TOKEN_TYPE_OP_MULTIPLY)
+            return load(lvalue(node), location);
+        if (node.m_op.m_tokenType == TokenType::TOKEN_TYPE_OP_MINUS && child.m_type == TinaASTNodeType::LEAF &&
+            child.m_op.m_tokenType == TokenType::TOKEN_TYPE_NUM)
+            return constant(valReadNumber('-' + child.m_op.m_tokenValue, location), location);
+        const auto value = compileExpression(child);
+        const auto result = newRegister();
+        emit({node.m_op.m_tokenType == TokenType::TOKEN_TYPE_OP_MINUS ? ILCommandType::NEG : ILCommandType::NOT,
+              location, result, value});
+        return result;
+    }
+    case TinaASTNodeType::BINARY:
+        return compileBinary(node);
+    case TinaASTNodeType::INDEX:
+        return load(lvalue(node), location);
+    case TinaASTNodeType::ARRAY:
+    {
+        const auto elements = compileValues(node, 0);
+        const auto result = newRegister();
+        emit({ILCommandType::MAKE_ARRAY, location, result, elements, node.m_children.size()});
+        return result;
+    }
+    case TinaASTNodeType::CALL:
+    {
+        const auto callee = compileExpression(*node.m_children[0]);
+        const auto arguments = compileValues(node, 1);
+        const auto result = newRegister();
+        const auto argCount = node.m_children.size() - 1;
+        // Reserve the argument slots after evaluating arguments so their SP-relative accesses use the caller's frame top.
+        if (argCount != 0)
+            emit({ILCommandType::ADD_SP, location, argCount});
+        emit({ILCommandType::CALL, location, result, callee, arguments, argCount});
+        return result;
+    }
+    default:
+        throw TinaError(location, "expected expression");
+    }
 }
 
-OperandLocation TinaCompiler::evalL(TinaASTNode* ast_node, TinaProgram& program)
+size_t TinaCompiler::compileBinary(const TinaASTNode& node)
 {
-	if(ast_node->m_type == TinaASTNodeType::LEAF)//identifier const up-value
-	{
-		auto tmpAddr = genTmpValue();
-		//move the address to register.
-		program.cmdList.push_back(ILCmd(ILCommandType::LEA, tmpAddr, getLeafAddr(ast_node, program)));
-		return tmpAddr;
+    const auto op = node.m_op.m_tokenType;
+    const auto location = node.m_op.m_location;
+    const auto compound = compoundOperation(op);
+    if (op == TokenType::TOKEN_TYPE_OP_ASSIGN || compound != TokenType::TOKEN_TYPE_FINISHED)
+    {
+        const auto target = lvalue(*node.m_children[0]);
+        if (op == TokenType::TOKEN_TYPE_OP_ASSIGN)
+        {
+            if (target.m_kind == LValue::Kind::ELEMENT)
+                emitAccess(ILCommandType::CHECK_LOCATION, target, 0, location);
+            else if (target.m_kind == LValue::Kind::GLOBAL && !isTopLevel())
+                emitAccess(ILCommandType::CHECK_LOCATION, target, 0, node.m_children[0]->m_op.m_location);
+            const auto right = compileExpression(*node.m_children[1]);
+            store(target, right, location);
+            return right;
+        }
+        const auto oldValue = load(target, location);
+        const auto right = compileExpression(*node.m_children[1]);
+        const auto result = newRegister();
+        emit({ILCommandType::BINARY, location, result, oldValue, right, 0, compound});
+        store(target, result, location);
+        return result;
+    }
+
+    const auto left = compileExpression(*node.m_children[0]);
+    const auto result = newRegister();
+    if (op == TokenType::TOKEN_TYPE_OP_AND || op == TokenType::TOKEN_TYPE_OP_OR)
+    {
+        emit({ILCommandType::MOV, location, result, left});
+        const auto skip = emit({op == TokenType::TOKEN_TYPE_OP_AND ? ILCommandType::JMP_IF_FALSE : ILCommandType::JMP_IF_TRUE,
+                               location, left});
+        const auto right = compileExpression(*node.m_children[1]);
+        emit({ILCommandType::BOOL, location, result, right});
+        m_program.m_cmdList[skip].m_B = m_program.m_cmdList.size();
 	}
-	abort();
+    else
+	{
+        const auto right = compileExpression(*node.m_children[1]);
+        emit({ILCommandType::BINARY, location, result, left, right, 0, op});
+	}
+    return result;
 }
 
-OperandLocation TinaCompiler::genTmpValue()
+size_t TinaCompiler::compileValues(const TinaASTNode& node, size_t first)
 {
-	auto tmpAddr = OperandLocation(OperandLocation::locationType::REGISTER, m_registerIndex);
-	m_registerIndex++;
-	return tmpAddr;
+    const auto start = m_function->m_registerCount;
+    m_function->m_registerCount += node.m_children.size() - first;
+    for (size_t index = first; index < node.m_children.size(); ++index)
+	{
+        const auto& value = *node.m_children[index];
+        emit({ILCommandType::MOV, value.m_op.m_location, start + index - first, compileExpression(value)});
+    }
+    return start;
 }
 
-void TinaCompiler::decreaseRegIndex(int count)
+TinaCompiler::LValue TinaCompiler::lvalue(const TinaASTNode& node)
 {
-	m_registerIndex -= count;
+    if (!node.isLValue())
+        throw TinaError(node.m_op.m_location, "expected an addressable expression");
+    if (node.m_type == TinaASTNodeType::UNARY)
+    {
+        const auto reference = compileExpression(*node.m_children[0]);
+        emit({ILCommandType::DEREF, node.m_op.m_location, reference});
+        return {LValue::Kind::INDIRECT, reference};
+    }
+    if (node.m_type == TinaASTNodeType::INDEX)
+    {
+        const auto array = compileExpression(*node.m_children[0]);
+        const auto index = compileExpression(*node.m_children[1]);
+        return {LValue::Kind::ELEMENT, array, index};
+    }
+    const auto local = m_locals.find(node.m_op.m_tokenValue);
+    if (local != m_locals.end())
+        return {LValue::Kind::LOCAL, local->second};
+    return {LValue::Kind::GLOBAL, globalAddress(node.m_op.m_tokenValue)};
 }
-TinaFunctionInfo* TinaProgram::findFunctionInfoFromName(std::string funcName)
+
+size_t TinaCompiler::addressOf(LValue target, TinaSourceLocation location)
 {
-	for(int i = 0; i < functionInfoList.size(); i++)
-	{
-		if(funcName == functionInfoList[i]->m_rtInfo.m_name)
-		{
-			return functionInfoList[i];
-		}
-	}
-	return nullptr;
+    const auto result = newRegister();
+    emitAccess(ILCommandType::ADDRESS_OF, target, result, location);
+    return result;
+}
+
+size_t TinaCompiler::load(LValue target, TinaSourceLocation location)
+{
+    const auto result = newRegister();
+    emitAccess(ILCommandType::LOAD, target, result, location);
+    return result;
+}
+
+void TinaCompiler::store(LValue target, size_t value, TinaSourceLocation location)
+{
+    emitAccess(ILCommandType::STORE, target, value, location);
+}
+
+void TinaCompiler::emitAccess(ILCommandType command, LValue target, size_t valueRegister, TinaSourceLocation location)
+{
+    ILCmd instruction{command, location, valueRegister, target.m_operand, target.m_indexRegister};
+    instruction.m_targetKind = target.m_kind;
+    emit(instruction);
+}
+
+size_t TinaCompiler::constant(TinaVal value, TinaSourceLocation location)
+{
+    const auto result = newRegister();
+    emit({ILCommandType::LOAD_CONST, location, result, m_program.m_constVal.size()});
+    m_program.m_constVal.push_back(std::move(value));
+    return result;
+}
+
+size_t TinaCompiler::globalAddress(const std::string& name)
+{
+    const auto inserted = m_globals.emplace(name, m_program.m_strLiteral.size());
+    if (inserted.second)
+        m_program.m_strLiteral.push_back(name);
+    return inserted.first->second;
+}
+
+size_t TinaCompiler::newRegister()
+{
+    return m_function->m_registerCount++;
+}
+
+void TinaCompiler::emitReturn(size_t value, TinaSourceLocation location)
+{
+    emit({ILCommandType::RESTORE_SP, location});
+    if (value == INVALID_REGISTER)
+        emit({ILCommandType::RET_NIL, location});
+    else
+        emit({ILCommandType::RET, location, value});
+}
+
+size_t TinaCompiler::emit(ILCmd command)
+{
+    const auto index = m_program.m_cmdList.size();
+    m_program.m_cmdList.push_back(command);
+    return index;
 }
 }

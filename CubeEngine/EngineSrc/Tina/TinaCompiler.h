@@ -1,117 +1,117 @@
+
 #pragma once
-#include <string>
-#include <vector>
-#include <unordered_map>
 #include "TinaValue.h"
+#include <unordered_map>
+
 namespace tzw
 {
 struct TinaASTNode;
 
+inline constexpr size_t TINA_SP_REGISTER = static_cast<size_t>(-1);
+
+enum class ILLocationKind { GLOBAL, LOCAL, ELEMENT, INDIRECT, NONE }; // LOCAL uses SP - B
+
+// Operands name registers unless the instruction specifies another kind of slot.
 enum class ILCommandType
 {
-	MOV,
-	MOVINDIRECT,
-	LEA,
-	PUSH,
-	POP,
-	ADD,
-	SUB,
-	MUL,
-	DIV,
-	JMP,
-	JNE,
-	JE,
-	CALL,
-	RET,
-	PRINT,
-	HALT,
-	LOG_GRT,
-	LOG_GE,
-	LOG_LES,
-	LOG_LE,
-	LOG_EQ,
-	LOG_NE
+    LOAD_CONST,       // A = constant[B]
+    MOV,              // A = register[B]. A and B also accept TINA_SP_REGISTER
+    LOAD,             // A = value at location (kind, B, C)
+    STORE,            // Location (kind, B, C) = register[A]
+    CHECK_LOCATION,   // Check that a direct location (kind, B, C) exists
+    ADDRESS_OF,       // A = reference to location (kind, B, C)
+    DEREF,            // Validate the reference in register A before accessing its target
+    MAKE_ARRAY,       // A = array of C values starting at register B
+    NEG,              // A = -register[B]
+    NOT,              // A = !register[B]
+    BOOL,             // A = register[B], which must be a Boolean
+    BINARY,           // A = B op C, with the operator stored in m_binaryOp
+    JMP,              // Set the program counter to absolute address A
+    JMP_IF_FALSE,     // Jump to absolute address B if register A is false
+    JMP_IF_TRUE,      // Jump to absolute address B if register A is true
+    ADD_SP,           // Reserve A data stack slots
+    RESTORE_SP,       // Set SP to the current frame's stack base
+    CALL,             // Pass D arguments from register C to the reserved slots, call B, return to A
+    PRINT,            // Output register A
+    RET,              // Return register A
+    RET_NIL           // Return nil
 };
 
-
-
-struct OperandLocation
-{
-	enum class locationType
-	{
-		INVALID = 0,
-		REGISTER,
-		ENV,
-		CONSTVAL,
-		IMEEDIATE,
-		STACK,
-		RETREG,
-	};
-	locationType m_locSrc = locationType::INVALID;
-	unsigned char m_addr = 0;
-	OperandLocation(locationType src, unsigned char addr): m_locSrc(src),m_addr(addr)
-	{
-		
-	}
-	OperandLocation()
-	{
-		
-	}
-};
-//3-addresses code: C = A + B
 struct ILCmd
 {
 	ILCommandType m_type;
-	OperandLocation m_A;
-	OperandLocation m_B;
-	OperandLocation m_C;
-	explicit ILCmd(ILCommandType type);
-	ILCmd(ILCommandType type, OperandLocation A);
-	ILCmd(ILCommandType type, OperandLocation A, OperandLocation B);
-	ILCmd(ILCommandType type, OperandLocation A, OperandLocation B, OperandLocation C);
+    TinaSourceLocation m_location;
+    size_t m_A = 0;
+    size_t m_B = 0;
+    size_t m_C = 0;
+    size_t m_D = 0;
+    TokenType m_binaryOp = TokenType::TOKEN_TYPE_FINISHED;
+    ILLocationKind m_targetKind = ILLocationKind::NONE;
 };
 
 struct TinaFunctionInfo
 {
-	TinaFunctionRuntimeInfo m_rtInfo;
-	std::vector<std::string> stackVar;
-	std::unordered_map<std::string, int> m_stackMap;//for accelerate searching
+    std::string m_name;
+    size_t m_entryAddr = 0;
+    size_t m_argCount = 0;
+    size_t m_varCount = 0;
+    size_t m_registerCount = 0;
 };
 
 struct TinaProgram
 {
-	TinaProgram()
-	{
-		
-	};
-	std::vector<std::string> strLiteral;//string literal, use for env variable look up, member look up etc.
-	std::vector<TinaVal> constVal;
-	std::vector<ILCmd> cmdList;
-	std::vector<TinaFunctionInfo *> functionInfoList;
-	std::unordered_map<std::string, TinaVal*> m_envMap;
-	TinaFunctionInfo* findFunctionInfoFromName(std::string funcName);
+    std::vector<TinaVal> m_constVal;
+    std::vector<std::string> m_strLiteral;
+    std::vector<ILCmd> m_cmdList;
+    std::vector<TinaFunctionInfo> m_functions;
+    std::unordered_map<std::string, size_t> m_entries;
+    bool m_hasTopLevelStatements = false;
 };
-//statk vars are early binding, we only save index
-//env vars (upvaule) are late binding, we must look up in runtime
-//properties access eg. A.B are late binding too, since the variable hase dynamic type. we store B to const list
+
 class TinaCompiler
 {
 public:
-	TinaProgram gen(TinaASTNode * astRootNode);
-private:
-	unsigned char m_registerIndex = 0;
-	
-	std::unordered_map<std::string, int> m_envSymbolMap;
-	//常量没有名字，直接放值
-	std::unordered_map<std::string, int> m_constMap;
-	TinaFunctionInfo * m_currParsingFunc = nullptr;
-	OperandLocation getLeafAddr(TinaASTNode * node, TinaProgram & program);
-	OperandLocation evalR(TinaASTNode * node, TinaProgram & program);
-	OperandLocation evalL(TinaASTNode * node, TinaProgram & program);
-	OperandLocation genTmpValue();
-	void decreaseRegIndex(int count = 1);
-	std::vector<int> m_breakList;
-	std::vector<int> m_continueList;
-};
+    TinaProgram compile(const std::string& source, bool expressionOnly = false);
+    TinaProgram gen(const TinaASTNode* astRoot);
 
+private:
+    struct LValue
+    {
+        using Kind = ILLocationKind;
+        Kind m_kind;
+        size_t m_operand;
+        size_t m_indexRegister = 0;
+    };
+
+    struct Loop
+    {
+        size_t m_start;
+        std::vector<size_t> m_breaks;
+    };
+
+    static constexpr size_t INVALID_REGISTER = static_cast<size_t>(-1);
+
+    void beginFunction(TinaFunctionInfo& function);
+    bool isTopLevel() const;
+    size_t compileStatement(const TinaASTNode& node);
+    size_t compileExpression(const TinaASTNode& node);
+    size_t compileBinary(const TinaASTNode& node);
+    size_t compileValues(const TinaASTNode& node, size_t first);
+    LValue lvalue(const TinaASTNode& node);
+    size_t addressOf(LValue target, TinaSourceLocation location);
+    size_t load(LValue target, TinaSourceLocation location);
+    void store(LValue target, size_t value, TinaSourceLocation location);
+    void emitAccess(ILCommandType command, LValue target, size_t valueRegister, TinaSourceLocation location);
+    size_t constant(TinaVal value, TinaSourceLocation location);
+    size_t globalAddress(const std::string& name);
+    size_t newRegister();
+    void emitReturn(size_t value, TinaSourceLocation location);
+    size_t emit(ILCmd command);
+
+    TinaProgram m_program;
+    TinaFunctionInfo* m_function = nullptr;
+    std::unordered_map<std::string, size_t> m_globals;
+    std::unordered_map<std::string, size_t> m_locals;
+    std::vector<Loop> m_loops;
+};
 }
