@@ -9,7 +9,6 @@ struct PSOutput
     float4 out_Color : SV_Target0;
 };
 
-#pragma vscode_glsllint_stage : frag
 #define PI 3.141592654
 Texture2D<float4> RenderTarget1 : register(t1);
 SamplerState RenderTarget1Sampler : register(s1);

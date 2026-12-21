@@ -35,8 +35,7 @@ beside the executables. It gets the SPIR-V enabled `dxcompiler.dll` from the
 pinned DXC release and the remaining DLLs from `CubeEngine/libVC`. For offline
 builds, set `CUBEENGINE_DXC_DIR` to an extracted DXC release directory.
 
-Shader sources live in `Asset/HLSL/`. The legacy `Shaders/` and `VulkanShaders/`
-directories are retired and excluded from shipping. Run `HlslTests.exe Asset/HLSL` from the
+Shader sources live in `Asset/HLSL/`. Run `HlslTests.exe Asset/HLSL` from the
 project root to check compilation and reflection. Add `--gpu` to compare the
 instanced geometry transform and uniform values with a Vulkan compute readback.
 
