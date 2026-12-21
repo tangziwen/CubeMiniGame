@@ -28,7 +28,9 @@
 		]
 	},
 	"Debug": {
-		"IsGraphicsDebugCheck": false
+		"IsGraphicsDebugCheck": false,
+		"ShaderDebugInfo": true,
+		"DisableShaderOptimization": true
 	},
 	"Localization": {
 		"Language": "Chinese"

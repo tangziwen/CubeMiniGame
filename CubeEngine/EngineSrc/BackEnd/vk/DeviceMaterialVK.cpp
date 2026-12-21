@@ -11,6 +11,27 @@
 namespace tzw
 {
 
+    // Each material set has at most one reflected constant buffer. Its variable
+    // name is local to the shader. The material binds parameters by member name.
+    static DeviceShaderBindingInfo* findMaterialUniform(DeviceShaderCollectionVK* shader)
+    {
+        auto& sets = shader->getSetInfo();
+        auto material = sets.find(MATERIAL_DESCRIPTOR_SET_ID);
+        if (material == sets.end()) return nullptr;
+        DeviceShaderBindingInfo* result = nullptr;
+        for (DeviceShaderBindingInfo& info : material->second)
+        {
+            if (info.type != DeviceShaderBindingType::Uniform) continue;
+            if (result)
+            {
+                fprintf(stderr, "Multiple material constant buffers: %s and %s\n", result->name.c_str(), info.name.c_str());
+                abort();
+            }
+            result = &info;
+        }
+        return result;
+    }
+
 	DeviceMaterialVK::DeviceMaterialVK()
 	{
 
@@ -75,11 +96,10 @@ namespace tzw
 	void DeviceMaterialVK::updateUniform()
 	{
         auto viewCamera = m_viewCamera ? m_viewCamera : (g_GetCurrScene() ? g_GetCurrScene()->defaultCamera() : nullptr);
-        DeviceShaderCollectionVK * shader = m_shader;
-        if(!shader->findLocationInfo("t_shaderUnifom")) return;
-        auto materialUniformBufferInfo = shader->getLocationInfo("t_shaderUnifom");
+        DeviceShaderBindingInfo* uniform = findMaterialUniform(m_shader);
+        if (!uniform) return;
+        DeviceShaderBindingInfo& materialUniformBufferInfo = *uniform;
         //update material parameter
-        std::vector<VkWriteDescriptorSet> descriptorWrites{};
         void* data;
         //copy new data
         vkMapMemory(VKRenderBackEnd::shared()->getDevice(), m_matUniformBufferMemory, 0, materialUniformBufferInfo.size, 0, &data);
@@ -216,7 +236,7 @@ namespace tzw
     void DeviceMaterialVK::updateMaterialDescriptorSet()
     {
         DeviceShaderCollectionVK * shader = static_cast<DeviceShaderCollectionVK *>(m_shader);
-        auto setInfo = shader->getSetInfo();
+        const auto& setInfo = shader->getSetInfo();
         auto matDescIter = setInfo.find(0);
         if(matDescIter == setInfo.end())
         {
@@ -230,7 +250,6 @@ namespace tzw
         {
             switch(i.type)
             {
-                //currently the uniform descriptor only can show once, and always be called "t_shaderUnifom"
                 case DeviceShaderBindingType::Uniform:
                 {
                     //update materials uniform buffer
@@ -250,30 +269,13 @@ namespace tzw
                     vkUpdateDescriptorSets(VKRenderBackEnd::shared()->getDevice(), 1, &writeSet, 0, nullptr);
                 }
                 break;
-                case DeviceShaderBindingType::Sampler:
+                case DeviceShaderBindingType::SampledImage:
                 {
                     const auto* var = m_shadingParams ? m_shadingParams->findVar(i.name) : nullptr;
                     if(var)
                     {
                         assert(var->type == TechniqueVar::Type::Texture);
                         auto tex = var->data.rawData.texInfo.tex;
-                        /*
-                        VkDescriptorImageInfo imageInfo{};
-                        imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-                        imageInfo.imageView = static_cast<DeviceTextureVK *>(tex->getTextureId())->getImageView();
-                        imageInfo.sampler = static_cast<DeviceTextureVK *>(tex->getTextureId())->getSampler();
-
-
-                        VkWriteDescriptorSet texWriteSet{};
-                        texWriteSet.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-                        texWriteSet.dstSet = m_materialDescripotrSet->getDescSet();
-                        texWriteSet.dstBinding = i.binding;
-                        texWriteSet.dstArrayElement = 0;
-                        texWriteSet.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                        texWriteSet.descriptorCount = 1;
-                        texWriteSet.pImageInfo = &imageInfo;
-                        vkUpdateDescriptorSets(VKRenderBackEnd::shared()->getDevice(), 1, &texWriteSet, 0, nullptr);
-                        */
                         m_materialDescripotrSet->updateDescriptorByBinding(i.binding, static_cast<DeviceTextureVK *>(tex->getTextureId()));
                     }
                 }
@@ -286,18 +288,19 @@ namespace tzw
 
     void DeviceMaterialVK::updateUniformSingle(std::string name, void* buff, size_t size)
     {
-        DeviceShaderCollectionVK * shader = m_shader;
-        if(!shader->findLocationInfo("t_shaderUnifom")) return;
-        auto materialUniformBufferInfo = shader->getLocationInfo("t_shaderUnifom");
-        int idx = materialUniformBufferInfo.getBlockMemberIndex(name);
-        void * data;
-        vkMapMemory(VKRenderBackEnd::shared()->getDevice(), m_matUniformBufferMemory, 0, materialUniformBufferInfo.size, 0, &data);
-        auto & blockMember = materialUniformBufferInfo.m_member[idx];
-        void * offsetDst = (char *)data + blockMember.offset;
-        if(size > blockMember.size){
-            printf("excepted size is %d, current is %d!!!", size, blockMember.size);
+        DeviceShaderBindingInfo* uniform = findMaterialUniform(m_shader);
+        if (!uniform) return;
+        DeviceShaderBindingInfo& materialUniformBufferInfo = *uniform;
+        const int idx = materialUniformBufferInfo.getBlockMemberIndex(name);
+        if (idx < 0 || size > materialUniformBufferInfo.m_member[idx].size)
+        {
+            fprintf(stderr, "Invalid uniform write for %s (%zu bytes)\n", name.c_str(), size);
             abort();
         }
+        void* data;
+        VK_CHECK_RESULT(vkMapMemory(VKRenderBackEnd::shared()->getDevice(), m_matUniformBufferMemory,
+            0, materialUniformBufferInfo.size, 0, &data));
+        void* offsetDst = static_cast<char*>(data) + materialUniformBufferInfo.m_member[idx].offset;
         memcpy(offsetDst, buff, size);
         vkUnmapMemory(VKRenderBackEnd::shared()->getDevice(), m_matUniformBufferMemory);
     }
@@ -317,7 +320,7 @@ namespace tzw
                 {
                     uniformBuffCount ++;
                 }
-                else if(locationInfo.type == DeviceShaderBindingType::Sampler)
+                else if(locationInfo.type == DeviceShaderBindingType::SampledImage)
                 {
                     if(locationInfo.arraySize > 0)
                     {
@@ -340,11 +343,11 @@ namespace tzw
     
         }
 
-	    std::array<VkDescriptorPoolSize, 4> poolSizes{};
+	    std::array<VkDescriptorPoolSize, 5> poolSizes{};
 	    poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	    poolSizes[0].descriptorCount = std::max(1 * uniformBuffCount, (unsigned)1);
 
-	    poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+	    poolSizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 	    poolSizes[1].descriptorCount = std::max(1 * textuerCount, (unsigned)1);
 
 	    poolSizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -353,7 +356,10 @@ namespace tzw
 	    poolSizes[3].type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 	    poolSizes[3].descriptorCount = std::max(1 * storageImageCount, (unsigned)1);
 
-	    VkDescriptorPoolCreateInfo poolInfo{};
+	    poolSizes[4].type = VK_DESCRIPTOR_TYPE_SAMPLER;
+        poolSizes[4].descriptorCount = poolSizes[1].descriptorCount;
+
+        VkDescriptorPoolCreateInfo poolInfo{};
 	    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	    poolInfo.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
 	    poolInfo.pPoolSizes = poolSizes.data();
@@ -365,13 +371,11 @@ namespace tzw
 
     void DeviceMaterialVK::createMaterialUniformBuffer()
     {
-        DeviceShaderCollectionVK * shader = m_shader;//static_cast<DeviceShaderCollectionVK *>(m_mat->getProgram()->getDeviceShader());
-        //create material-wise uniform buffer
-        if(shader->hasLocationInfo("t_shaderUnifom"))
-        {
-            auto uniformInfo = shader->getLocationInfo("t_shaderUnifom");
-            VKRenderBackEnd::shared()->createVKBuffer(uniformInfo.size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, m_matUniformBuffer, m_matUniformBufferMemory);
-        }
+        const DeviceShaderBindingInfo* uniform = findMaterialUniform(m_shader);
+        if (!uniform) return;
+        VKRenderBackEnd::shared()->createVKBuffer(uniform->size, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            m_matUniformBuffer, m_matUniformBufferMemory);
     }
 
 	void DeviceMaterialVK::createMaterialDescriptorSet()

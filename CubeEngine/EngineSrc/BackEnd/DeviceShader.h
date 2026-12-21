@@ -1,4 +1,5 @@
 #pragma once
+#include "Shader/ShaderSource.h"
 #include <string>
 #include <cstdint>
 #include <vector>
@@ -24,6 +25,7 @@ constexpr uint32_t g_ShaderStageMask(DeviceShaderType type)
 enum class DeviceShaderBindingType
 {
 	Uniform,
+	SampledImage,
 	Sampler,
 	StorageBuffer,
 	StorageImage,
@@ -74,7 +76,7 @@ class DeviceShader
 public:
 	DeviceShader() = default;
 	virtual ~DeviceShader() = default;
-	virtual void compile(const unsigned char * buff, size_t size, DeviceShaderType type, const unsigned char * fileInfoStr) = 0;
+	virtual void compile(const unsigned char * buff, size_t size, DeviceShaderType type, const ShaderSource& shaderSource, const ShaderDefines& defines = {}) = 0;
 	std::unordered_map<std::string, DeviceShaderBindingInfo> & getNameInfoMap() {return m_nameInfoMap;};
 	std::unordered_map<int, std::vector<DeviceShaderBindingInfo>> & getSetInfoMap() {return m_setInfoMap;};
 protected:

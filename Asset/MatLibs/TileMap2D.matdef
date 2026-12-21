@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/TileMap2D_v.glsl",
-                "fs": "Shaders/TileMap2D_f.glsl"
+                "vs": { "path": "HLSL/TileMap2D.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/TileMap2D.hlsl", "entry": "PSMain" }
             },
             "DepthTestEnable": false,
             "DepthWriteEnable": false,

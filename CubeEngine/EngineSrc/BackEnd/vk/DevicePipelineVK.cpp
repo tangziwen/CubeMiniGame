@@ -61,8 +61,9 @@ void DevicePipelineVK::initCompute(DeviceShaderCollection * shader)
     VkPipelineShaderStageCreateInfo shaderStageCreateInfo[1] = {};
     shaderStageCreateInfo[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     shaderStageCreateInfo[0].stage = VK_SHADER_STAGE_COMPUTE_BIT;
-    shaderStageCreateInfo[0].module = static_cast<DeviceShaderVK*>(computeShaderCollection->getCsModule())->getRawModule();
-    shaderStageCreateInfo[0].pName = "main";
+    auto* cs = computeShaderCollection->getCsModule();
+    shaderStageCreateInfo[0].module = cs->getRawModule();
+    shaderStageCreateInfo[0].pName = cs->getEntryPoint();
 
 
     VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
@@ -84,6 +85,7 @@ void DevicePipelineVK::initCompute(DeviceShaderCollection * shader)
 
     VkResult res = vkCreateComputePipelines(VKRenderBackEnd::shared()->getDevice(), VK_NULL_HANDLE, 1, &pipelineInfo, NULL, &m_pipeline);
     CHECK_VULKAN_ERROR("vkCreateComputePipelines error %d\n", res);
+    VKRenderBackEnd::shared()->nameDebugObject(VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(m_pipeline), cs->getDebugName());
     printf("Compute pipeline created\n");
 }
 
@@ -119,12 +121,14 @@ void DevicePipelineVK::init(vec2 viewPortSize, MaterialBinding* mat, DeviceRende
     
     shaderStageCreateInfo[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     shaderStageCreateInfo[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
-    shaderStageCreateInfo[0].module = static_cast<DeviceShaderVK*>(shader->getVsModule())->getRawModule();
-    shaderStageCreateInfo[0].pName = "main";
+    auto* vs = shader->getVsModule();
+    shaderStageCreateInfo[0].module = vs->getRawModule();
+    shaderStageCreateInfo[0].pName = vs->getEntryPoint();
     shaderStageCreateInfo[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     shaderStageCreateInfo[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-    shaderStageCreateInfo[1].module = static_cast<DeviceShaderVK*>(shader->getFsModule())->getRawModule();
-    shaderStageCreateInfo[1].pName = "main";   
+    auto* fs = shader->getFsModule();
+    shaderStageCreateInfo[1].module = fs->getRawModule();
+    shaderStageCreateInfo[1].pName = fs->getEntryPoint();
 	    
     VkPipelineVertexInputStateCreateInfo vertexInputInfo = {};
     vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -351,10 +355,11 @@ void DevicePipelineVK::init(vec2 viewPortSize, MaterialBinding* mat, DeviceRende
     VkResult res = vkCreateGraphicsPipelines(VKRenderBackEnd::shared()->getDevice(), VK_NULL_HANDLE, 1, &pipelineInfo, NULL, &m_pipeline);
     CHECK_VULKAN_ERROR("vkCreateGraphicsPipelines error %d\n", res);
     
+    if (!vs->getDebugName().empty())
+        VKRenderBackEnd::shared()->nameDebugObject(VK_OBJECT_TYPE_PIPELINE, reinterpret_cast<uint64_t>(m_pipeline),
+            vs->getDebugName() + " + " + fs->getDebugName());
     printf("Graphics pipeline created\n");
     printf("pipeline create %p\n", m_pipeline);
-
-    m_itemBufferPool = new DeviceItemBufferPoolVK(1024 * 1024 * 5);
 }
 VkDescriptorSetLayout DevicePipelineVK::getDescriptorSetLayOut()
 {
@@ -428,6 +433,8 @@ DeviceRenderItem* DevicePipelineVK::getRenderItem(void* obj)
     else
     {
         DeviceDescriptor * itemDescriptorSet = giveItemWiseDescriptorSet();
+        // Fullscreen and indexed graph passes do not use this per-object pool.
+        if (!m_itemBufferPool) m_itemBufferPool = new DeviceItemBufferPoolVK(1024 * 1024 * 5);
         DeviceItemBuffer itemBuf = m_itemBufferPool->giveMeItemBuffer(sizeof(ItemUniform));
         DeviceRenderItem * item = new DeviceRenderItem();
         item->ptr = obj;
@@ -454,22 +461,25 @@ void DevicePipelineVK::createDescriptorPool()
             {
                 uniformBuffCount ++;
             }
-            else if(locationInfo.type == DeviceShaderBindingType::Sampler)
+            else if(locationInfo.type == DeviceShaderBindingType::SampledImage)
             {
-                textuerCount++;
+                textuerCount += std::max(locationInfo.arraySize, 1);
             }
         }
     
     }
 
-	std::array<VkDescriptorPoolSize, 2> poolSizes{};
+	std::array<VkDescriptorPoolSize, 3> poolSizes{};
 	poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 	poolSizes[0].descriptorCount = std::max(DescriptorGuessCount * uniformBuffCount, (unsigned)1);
 
-	poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+	poolSizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 	poolSizes[1].descriptorCount = std::max(DescriptorGuessCount * textuerCount, (unsigned)1);
 
-	VkDescriptorPoolCreateInfo poolInfo{};
+    poolSizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLER;
+    poolSizes[2].descriptorCount = poolSizes[1].descriptorCount;
+
+    VkDescriptorPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	poolInfo.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
 	poolInfo.pPoolSizes = poolSizes.data();

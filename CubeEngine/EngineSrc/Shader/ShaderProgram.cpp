@@ -13,36 +13,12 @@
 using namespace std;
 namespace tzw {
 
-static int BitCount(uint32_t n)
+ShaderProgram::ShaderProgram(uint32_t mutationFlag, const ShaderSource& vs, const ShaderSource& fs,
+        const ShaderSource& tcs, const ShaderSource& tes)
+    : m_fragmentShader(fs), m_vertexShader(vs), m_tessellationControlShader(tcs),
+      m_tessellationEvaluationShader(tes), m_mutationFlag(mutationFlag), shader(nullptr)
 {
-    unsigned int c =0 ; // 计数器
-    while (n >0)
-    {
-        if((n &1) ==1) // 当前位是1
-            ++c ; // 计数器加1
-        n >>=1 ; // 移位
-    }
-    return c ;
-}
-
-ShaderProgram::ShaderProgram(uint32_t mutationFlag, const char *pVSFileName, const char *pFSFileName, const char *pTCSFileName, const char* pTESFileName)
-{
-    m_mutationFlag = mutationFlag;
-	m_fragmentShader = pFSFileName;
-	m_vertexShader = pVSFileName;
-	m_tessellationControlShader.clear();
-	shader = 0;
-	if(pTCSFileName)
-	{
-		m_tessellationControlShader = pTCSFileName;
-	}
-	m_tessellationEvaluationShader.clear();
-	if(pTESFileName)
-	{
-		m_tessellationEvaluationShader = pTESFileName;
-	}
     createShader(true);
-	
 }
 
 void ShaderProgram::use()
@@ -226,75 +202,50 @@ DeviceShaderCollection* ShaderProgram::getDeviceShader()
     return shader;
 }
 
-void ShaderProgram::processShaderText(const char* pShaderText, std::string & finalStr)
+static ShaderDefines shaderDefines(uint32_t mutationFlag)
 {
-	//calculate Global Macro and mutation
-	auto mutationSize = BitCount(m_mutationFlag);
-	auto globalMacroSize = ShaderMgr::shared()->m_macros.size();
-	auto size = globalMacroSize + mutationSize;
-    std::string prefix = "";
-	auto glsl_ver = "#version 420\n";
-    prefix += glsl_ver;
-    char * tmpStr = (char *)malloc(128);
-	for(const auto &i : ShaderMgr::shared()->m_macros)
-	{	
-		sprintf(tmpStr, "#define %s %s\n", i.first.c_str(), i.second.c_str());
-        prefix+= tmpStr;
-	}
-	if(m_mutationFlag & static_cast<uint32_t>(ShaderOption::EnableInstanced))
-    {
-		sprintf(tmpStr, "#define FLAG_EnableInstanced 1\n");
-        prefix+= tmpStr;
-	}
-	if(m_mutationFlag & static_cast<uint32_t>(ShaderOption::EnableDoubleSide))
-    {
-		sprintf(tmpStr, "#define FLAG_EnableDoubleSide 1\n");
-        prefix+= tmpStr;
-
-	}
-    prefix += "\n";
-	finalStr = prefix + pShaderText;
-    free(tmpStr);
+    ShaderDefines defines;
+    for (const auto& macro : ShaderMgr::shared()->m_macros)
+        defines.push_back(macro.first + "=" + macro.second);
+    if (mutationFlag & static_cast<uint32_t>(ShaderOption::EnableInstanced))
+        defines.emplace_back("FLAG_EnableInstanced=1");
+    if (mutationFlag & static_cast<uint32_t>(ShaderOption::EnableDoubleSide))
+        defines.emplace_back("FLAG_EnableDoubleSide=1");
+    return defines;
 }
 
 void ShaderProgram::createShader(bool isStrict)
 {
     auto shaderObj = Engine::shared()->getRenderBackEnd()->createShader_imp();
-    ;
     this->shader = shaderObj;
     if (!shaderObj->create()) {
         fprintf(stderr, "Error creating shader program\n");
         abort();
     }
-    addShader(shaderObj, m_vertexShader, DeviceShaderType::VertexShader, isStrict);
-    addShader(shaderObj, m_fragmentShader, DeviceShaderType::FragmentShader, isStrict);
-
-    if(!m_tessellationControlShader.empty())
+    // Read a shared source once per program build, including on reload.
+    std::unordered_map<std::string, Data> sources;
+    const ShaderDefines defines = shaderDefines(m_mutationFlag);
+    const auto addStage = [&](const ShaderSource& source, DeviceShaderType type)
     {
-        addShader(shader, m_tessellationControlShader, DeviceShaderType::TessControlShader, isStrict);
-    }
+        auto it = sources.find(source.path);
+        if (it == sources.end())
+            it = sources.emplace(source.path, Tfile::shared()->getData(source.path, false)).first;
+        const Data& data = it->second;
+        shaderObj->addShader(data.getBytes(), data.getSize(), type, source, defines);
+    };
+    addStage(m_vertexShader, DeviceShaderType::VertexShader);
+    addStage(m_fragmentShader, DeviceShaderType::FragmentShader);
+    if (!m_tessellationControlShader.path.empty())
+        addStage(m_tessellationControlShader, DeviceShaderType::TessControlShader);
+    if (!m_tessellationEvaluationShader.path.empty())
+        addStage(m_tessellationEvaluationShader, DeviceShaderType::TessEvaulateShader);
 
-    if(!m_tessellationEvaluationShader.empty())
-    {
-        addShader(shader, m_tessellationEvaluationShader, DeviceShaderType::TessEvaulateShader, isStrict);
-    }
     if(!shaderObj->finish()){
         fprintf(stdout, "Create Shader Failed: \n");
         if(isStrict){
             abort();
         }
     }
-}
-
-
-
-
-void ShaderProgram::addShader(DeviceShaderCollection * ShaderProgram, std::string filePath, DeviceShaderType ShaderType, bool isStrict)
-{
-    tzw::Data data = tzw::Tfile::shared()->getData(filePath,true);
-    std::string finalText;
-    processShaderText(data.getString().c_str(), finalText);
-    ShaderProgram->addShader((const unsigned char *)finalText.c_str(), finalText.size(),ShaderType, (const unsigned char *)filePath.c_str());
 }
 
 } // namespace tzw

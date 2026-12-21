@@ -24,11 +24,6 @@
 
 
 
-#include "spirv_cross.hpp"
-#include "spirv_glsl.hpp"
-#include "glslang/SPIRV/GlslangToSpv.h"
-#include "glslang/Include/Types.h"
-#include "glslang/public/ShaderLang.h"
 #include "Mesh/Mesh.h"
 #include "Mesh/InstancedMesh.h"
 #include "2D/IMGUISystem.h"
@@ -91,31 +86,6 @@ FILE * vulkanValidationFile = nullptr;
 const std::vector<const char*> validationLayers = {
 	"VK_LAYER_KHRONOS_validation",
 };
-
-VkShaderModule VulkanCreateShaderModule(VkDevice& device, const char* pFileName)
-{
-    int codeSize = 0;
-    auto data = Tfile::shared()->getData(pFileName, false);
-    char* pShaderCode = (char *)data.getBytes();//ReadBinaryFile(pFileName, codeSize);
-    codeSize = data.getSize();
-    assert(pShaderCode);
-
-
-    
-
-
-    
-    VkShaderModuleCreateInfo shaderCreateInfo = {};
-    shaderCreateInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    shaderCreateInfo.codeSize = codeSize;
-    shaderCreateInfo.pCode = (const uint32_t*)pShaderCode;
-    
-    VkShaderModule shaderModule;
-    VkResult res = vkCreateShaderModule(device, &shaderCreateInfo, NULL, &shaderModule);
-    CHECK_VULKAN_ERROR("vkCreateShaderModule error %d\n", res);
-    printf("Created shader %s\n", pFileName);
-    return shaderModule;    
-}
 
 bool VKRenderBackEnd::memory_type_from_properties(uint32_t typeBits, VkFlags requirements_mask, uint32_t *typeIndex) 
 {
@@ -598,14 +568,31 @@ VkApplicationInfo appInfo = {};
         qInfo.queueCount = 1;
         qInfo.pQueuePriorities = &qPriorities;
     
-        const char* pDevExt[] = {
-            VK_KHR_SWAPCHAIN_EXTENSION_NAME
-        };
-    
+        std::vector<const char*> deviceExtensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        bool shaderDebugSupported = false;
+        if (m_shaderDebug.enabled)
+        {
+            uint32_t count = 0;
+            VkResult result = vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr);
+            if (result != VK_SUCCESS) return result;
+            std::vector<VkExtensionProperties> extensions(count);
+            result = vkEnumerateDeviceExtensionProperties(device, nullptr, &count, extensions.data());
+            if (result != VK_SUCCESS) return result;
+            for (const auto& extension : extensions)
+            {
+                if (strcmp(extension.extensionName, VK_KHR_SHADER_NON_SEMANTIC_INFO_EXTENSION_NAME) == 0)
+                {
+                    shaderDebugSupported = true;
+                    deviceExtensions.push_back(VK_KHR_SHADER_NON_SEMANTIC_INFO_EXTENSION_NAME);
+                    break;
+                }
+            }
+        }
+
         VkDeviceCreateInfo devInfo = {};
         devInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-        devInfo.enabledExtensionCount = ARRAY_SIZE_IN_ELEMENTS(pDevExt);
-        devInfo.ppEnabledExtensionNames = pDevExt;
+        devInfo.enabledExtensionCount = static_cast<uint32_t>(deviceExtensions.size());
+        devInfo.ppEnabledExtensionNames = deviceExtensions.data();
         devInfo.queueCreateInfoCount = 1;
         devInfo.pQueueCreateInfos = &qInfo;
 
@@ -618,11 +605,27 @@ VkApplicationInfo appInfo = {};
         VkResult res = vkCreateDevice(device, &devInfo, nullptr, &m_device);
         if (res == VK_SUCCESS)
         {
+            if (m_shaderDebug.enabled && !shaderDebugSupported)
+            {
+                tlog("[warning] VK_KHR_shader_non_semantic_info unavailable. Shader debugging disabled.");
+                m_shaderDebug.enabled = false;
+            }
             m_isWireframeRasterModeSupported = enabledFeatures.fillModeNonSolid == VK_TRUE;
             if (!m_isWireframeRasterModeSupported)
                 tlog("[warning] Vulkan physical device does not support fillModeNonSolid. Wireframe raster mode is disabled.");
         }
         return res;
+    }
+
+    void VKRenderBackEnd::nameDebugObject(VkObjectType type, uint64_t handle, const std::string& name) const
+    {
+        if (!g_DEBUG_UTILS_NAME || name.empty()) return;
+        VkDebugUtilsObjectNameInfoEXT info{};
+        info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
+        info.objectType = type;
+        info.objectHandle = handle;
+        info.pObjectName = name.c_str();
+        g_DEBUG_UTILS_NAME(m_device, &info);
     }
 
     bool VKRenderBackEnd::isSwapChainSRGB() const
@@ -765,19 +768,12 @@ VkApplicationInfo appInfo = {};
     }
     void VKRenderBackEnd::CreateShaders()
     {
-        m_vsModule = VulkanCreateShaderModule(m_device, "VulkanShaders/vs.spv");
-        assert(m_vsModule);
-
-        m_fsModule = VulkanCreateShaderModule(m_device, "VulkanShaders/fs.spv");
-        assert(m_fsModule);
-
         m_shader = new DeviceShaderCollectionVK();
         m_shader->create();
-        tzw::Data data = tzw::Tfile::shared()->getData("VulkanShaders/vulkanTest_v.glsl",false);
-        m_shader->addShader((const unsigned char *)data.getBytes(),data.getSize(),DeviceShaderType::VertexShader,(const unsigned char *)"vulkanTest_v.glsl");
-
-        tzw::Data data2 = tzw::Tfile::shared()->getData("VulkanShaders/vulkanTest_f.glsl",false);
-        m_shader->addShader((const unsigned char *)data2.getBytes(),data2.getSize(),DeviceShaderType::FragmentShader,(const unsigned char *)"vulkanTest_f.glsl");
+        constexpr const char* path = "HLSL/vulkanTest.hlsl";
+        const tzw::Data data = tzw::Tfile::shared()->getData(path, false);
+        m_shader->addShader(data.getBytes(), data.getSize(), DeviceShaderType::VertexShader, {path, "VSMain"});
+        m_shader->addShader(data.getBytes(), data.getSize(), DeviceShaderType::FragmentShader, {path, "PSMain"});
 
         //shader 创建完毕，根据shader内容构建描述符集布局
         m_shader->finish();
@@ -785,8 +781,8 @@ VkApplicationInfo appInfo = {};
     void VKRenderBackEnd::CreatePipeline()
     {
         auto computeShader = new DeviceShaderCollectionVK();
-        tzw::Data data = tzw::Tfile::shared()->getData("VulkanShaders/VulkanTestCompute.glsl",false);
-        computeShader->addShader((const unsigned char *)data.getBytes(),data.getSize(),DeviceShaderType::ComputeShader,(const unsigned char *)"VulkanTestCompute.glsl");
+        tzw::Data data = tzw::Tfile::shared()->getData("HLSL/VulkanTestCompute.hlsl",false);
+        computeShader->addShader((const unsigned char *)data.getBytes(),data.getSize(),DeviceShaderType::ComputeShader, {"HLSL/VulkanTestCompute.hlsl", "CSMain"});
         computeShader->finish();
         auto computePipeline = createPipeline_imp();
         computePipeline->initCompute(computeShader);
@@ -971,12 +967,14 @@ VkApplicationInfo appInfo = {};
     }
     void VKRenderBackEnd::createDescriptorPool()
     {
-		std::array<VkDescriptorPoolSize, 2> poolSizes{};
+		std::array<VkDescriptorPoolSize, 3> poolSizes{};
 		poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 		poolSizes[0].descriptorCount = 256;
 
-		poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		poolSizes[1].type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 		poolSizes[1].descriptorCount = 256;
+        poolSizes[2].type = VK_DESCRIPTOR_TYPE_SAMPLER;
+        poolSizes[2].descriptorCount = 256;
 
 		VkDescriptorPoolCreateInfo poolInfo{};
 		poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1014,7 +1012,7 @@ VkApplicationInfo appInfo = {};
             imageInfo.sampler = textureSampler;
 
         	
-            std::array<VkWriteDescriptorSet, 2> descriptorWrites{};
+            std::array<VkWriteDescriptorSet, 3> descriptorWrites{};
 
             descriptorWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             descriptorWrites[0].dstSet = descriptorSets[i];
@@ -1028,9 +1026,12 @@ VkApplicationInfo appInfo = {};
             descriptorWrites[1].dstSet = descriptorSets[i];
             descriptorWrites[1].dstBinding = 1;
             descriptorWrites[1].dstArrayElement = 0;
-            descriptorWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            descriptorWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
             descriptorWrites[1].descriptorCount = 1;
             descriptorWrites[1].pImageInfo = &imageInfo;
+            descriptorWrites[2] = descriptorWrites[1];
+            descriptorWrites[2].dstBinding += DeviceShaderVK::SamplerBindingOffset;
+            descriptorWrites[2].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
             vkUpdateDescriptorSets(m_device, descriptorWrites.size(), descriptorWrites.data(), 0, nullptr);
         }
     }
@@ -1588,16 +1589,8 @@ void VKRenderBackEnd::createImage(uint32_t width, uint32_t height, VkFormat form
     }
 
     vkBindImageMemory(m_device, image, imageMemory, 0);
-    VkDebugUtilsObjectNameInfoEXT info{};
-    info.objectType = VK_OBJECT_TYPE_IMAGE;
-    info.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT;
-    info.objectHandle = (uint64_t)image;
     static int imageViewCount = 0;
-    std::string imageViewName = "imageView";
-    imageViewName += std::to_string(imageViewCount);
-    imageViewCount++;
-    info.pObjectName = imageViewName.c_str();
-    g_DEBUG_UTILS_NAME(m_device, &info);
+    nameDebugObject(VK_OBJECT_TYPE_IMAGE, reinterpret_cast<uint64_t>(image), "imageView" + std::to_string(imageViewCount++));
 }
 
 void VKRenderBackEnd::createTextureImageView()

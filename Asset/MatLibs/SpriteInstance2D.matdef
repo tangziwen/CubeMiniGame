@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/SpriteInstance2D_v.glsl",
-                "fs": "Shaders/SpriteInstance2D_f.glsl"
+                "vs": { "path": "HLSL/SpriteInstance2D.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/SpriteInstance2D.hlsl", "entry": "PSMain" }
             },
             "DepthTestEnable": false,
             "DepthWriteEnable": false,

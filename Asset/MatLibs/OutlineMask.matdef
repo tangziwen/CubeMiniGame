@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/OutlineMask_v.glsl",
-                "fs": "Shaders/OutlineMask_f.glsl"
+                "vs": { "path": "HLSL/OutlineMask.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/OutlineMask.hlsl", "entry": "PSMain" }
             },
             "cullFace": true,
             "DepthTestEnable": true,

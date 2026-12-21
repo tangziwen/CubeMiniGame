@@ -5,38 +5,43 @@
 #include "ShaderProgram.h"
 #include "../Engine/EngineDef.h"
 
-
-
+namespace tzw {
 
 struct shaderInfo
 {
-	shaderInfo();
-	shaderInfo(const shaderInfo& p);
-    std::string fs;
-    std::string vs;
-	uint32_t mutationFlag;
-    bool operator ==(const  shaderInfo& info)const;
-    bool operator <(const shaderInfo &info)const;
+    uint32_t mutationFlag;
+    ShaderSource vs, fs, tcs, tes;
+
+    bool operator==(const shaderInfo& other) const
+    {
+        return mutationFlag == other.mutationFlag && vs == other.vs && fs == other.fs &&
+            tcs == other.tcs && tes == other.tes;
+    }
 };
+
 struct KeyHasher
 {
-  std::size_t operator()(const shaderInfo& k) const
-  {
-    using std::size_t;
-    using std::hash;
-    using std::string;
-
-    return ((hash<string>()(k.fs)
-             ^ (hash<string>()(k.vs) << 1)) >> 1)
-             ^ (hash<uint32_t>()(k.mutationFlag) << 1);
-  }
+    std::size_t operator()(const shaderInfo& key) const
+    {
+        std::size_t hash = key.mutationFlag;
+        const auto combine = [&](const std::string& value)
+        {
+            hash ^= std::hash<std::string>{}(value) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+        };
+        for(const auto* stage : {&key.vs, &key.fs, &key.tcs, &key.tes})
+        {
+            combine(stage->path);
+            combine(stage->entry);
+        }
+        return hash;
+    }
 };
-namespace tzw {
 
 class ShaderMgr : public Singleton<ShaderMgr>
 {
 public:
-    ShaderProgram * getByPath(uint32_t mutationFlag, std::string vs, std::string fs, const char *tcs = nullptr, const char *tes = nullptr);
+    ShaderProgram * getByPath(uint32_t mutationFlag, const ShaderSource& vs, const ShaderSource& fs,
+        const ShaderSource& tcs = {}, const ShaderSource& tes = {});
 	void reloadAllShaders();
 	void addMacro(std::string macroName, std::string value);
 	std::map<std::string,std::string> m_macros;

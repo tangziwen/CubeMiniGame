@@ -176,9 +176,8 @@ CubeEngine.pro.user
 /CubeMiniGameAssets/
 /Asset/**
 !/Asset/**/
-!/Asset/**/*.glsl
-!/Asset/**/*.vs
-!/Asset/**/*.fs
+!/Asset/**/*.hlsl
+!/Asset/**/*.hlsli
 !/Asset/**/*.matdef
 !/Asset/**/*.json
 !/Asset/**/*.py
@@ -187,6 +186,7 @@ CubeEngine.pro.user
 !/Asset/PTM/data/Tech/CommonTech.txt
 !/Asset/RL/GenerateLogic.txt
 /asset.pkg
+/LocalCaptures/
 /Shipping/
 /Shipping.tmp-*/
 /Asset_cook/

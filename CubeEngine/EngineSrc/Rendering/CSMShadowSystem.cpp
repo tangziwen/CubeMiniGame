@@ -2,6 +2,8 @@
 
 #include "3D/ShadowMap/ShadowMap.h"
 #include "ShadowView.h"
+#include <algorithm>
+#include <iterator>
 
 namespace tzw
 {
@@ -33,6 +35,12 @@ void CSMShadowSystem::collect()
 
 std::vector<RenderGraphNode> CSMShadowSystem::buildRenderGraph()
 {
+	// Lighting already handles zero cascades. Keep the full array when any
+	// cascade has casters so texture indices still match the light matrices.
+	if (std::all_of(std::begin(m_shadowViews), std::end(m_shadowViews),
+		[](ShadowView* view) { return view->renderQueue()->getList().empty(); }))
+		return {};
+
 	std::vector<RenderGraphNode> nodes;
 	for(auto view : m_shadowViews)
 	{

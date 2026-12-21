@@ -509,6 +509,7 @@ set(ENGINE_HEADERS
     ScriptPy/ScriptUI.h
     Shader/ShaderMgr.h
     Shader/ShaderProgram.h
+    Shader/ShaderSource.h
     Technique/MaterialInstance.h
     Technique/MaterialPool.h
     Technique/Material.h
@@ -564,9 +565,8 @@ target_link_libraries(CubeEngine
         CubeEngineImGui
         thirdparty_header_only
         thirdparty_freetype
-        thirdparty_spirv_cross
-        thirdparty_glslang
-        thirdparty_shaderc
+        thirdparty_spirv_cross_core
+        thirdparty_dxc
         thirdparty_box2d
         thirdparty_zlib
         thirdparty_libpng

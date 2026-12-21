@@ -92,14 +92,9 @@ const std::string& MaterialTechnique::getFullDescriptionStr() const
 void MaterialTechnique::updateFullDescriptionStr(DrawPassType drawPassType)
 {
     std::ostringstream ostr;
-    if(m_program)
-    {
-        ostr << "shader:" << m_program->m_vertexShader << "|" << m_program->m_fragmentShader;
-    }
-    else
-    {
-        ostr << "shader:" << m_vsPath << "|" << m_fsPath;
-    }
+    const ShaderSource& vs = m_program ? m_program->m_vertexShader : m_vs;
+    const ShaderSource& fs = m_program ? m_program->m_fragmentShader : m_fs;
+    ostr << "shader:" << vs.path << "|" << vs.entry << "|" << fs.path << "|" << fs.entry;
     ostr << "|technique:" << materialTechniqueTypeToString(MaterialTechniqueType::Default)
         << "|mutation:" << getMutationFlag()
         << "|drawPass:" << static_cast<int>(drawPassType)

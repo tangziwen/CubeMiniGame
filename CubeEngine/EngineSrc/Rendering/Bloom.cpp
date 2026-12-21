@@ -37,10 +37,10 @@ void Bloom::init(RenderGraph& graph, vec2 windowSize)
 {
 	if(!m_compositeMaterial)
 	{
-		m_brightShader = graph.createComputeShader("VulkanShaders/BrightPass.glsl");
-		m_downSampleShader = graph.createComputeShader("VulkanShaders/DownSample.glsl");
-		m_blurShaders[0] = graph.createComputeShader("VulkanShaders/BlurV.glsl");
-		m_blurShaders[1] = graph.createComputeShader("VulkanShaders/BlurH.glsl");
+		m_brightShader = graph.createComputeShader("HLSL/BrightPass.hlsl");
+		m_downSampleShader = graph.createComputeShader("HLSL/DownSample.hlsl");
+		m_blurShaders[0] = graph.createComputeShader("HLSL/BlurV.hlsl");
+		m_blurShaders[1] = graph.createComputeShader("HLSL/BlurH.hlsl");
 
 		m_brightParams = new ShadingParams();
 		for(int layer = 0; layer < BLOOM_LAYERS - 1; layer++)

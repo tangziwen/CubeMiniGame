@@ -12,7 +12,7 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
-#include <shaderc/shaderc.hpp>
+#include "BackEnd/vk/DeviceShaderVK.h"
 
 namespace
 {
@@ -149,15 +149,11 @@ void testResolveShader(const char* path)
 {
     std::ifstream file(path);
     expect(file.is_open(), "TSAA shader source must be readable");
-    std::string source = "#version 420\n";
-    source.append(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-    shaderc::Compiler compiler;
-    auto result = compiler.CompileGlslToSpv(source, shaderc_glsl_fragment_shader, path);
-    expect(result.GetCompilationStatus() == shaderc_compilation_status_success, "TSAA fragment shader must compile to SPIR-V");
-    if(result.GetCompilationStatus() != shaderc_compilation_status_success)
-    {
-        std::cerr << result.GetErrorMessage();
-    }
+    std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    tzw::DeviceShaderVK shader;
+    std::vector<uint32_t> code;
+    expect(shader.compileAndReflect(source.data(), source.size(), tzw::DeviceShaderType::FragmentShader, {path, "PSMain"}, code),
+        "TSAA fragment shader must compile to SPIR-V");
 }
 }
 

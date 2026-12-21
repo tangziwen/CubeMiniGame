@@ -356,16 +356,9 @@ namespace tzw
 	void IMGUISystem::initGUI(bool captureGameInput)
 	{
 		if (captureGameInput) EventMgr::shared()->setCaptureListener(this);
-		if(Engine::shared()->getRenderDeviceType() == RenderDeviceType::OpenGl_Device)
-		{
-			g_imguiShader = ShaderMgr::shared()->getByPath(0, "Shaders/IMGUI_v.glsl", "Shaders/IMGUI_f.glsl");
-		}
-		else
-		{
-		
-			g_imguiShader = ShaderMgr::shared()->getByPath(0, "VulkanShaders/IMGUI_v.glsl", "VulkanShaders/IMGUI_f.glsl");
-		}
-		
+		constexpr const char* shaderPath = "HLSL/IMGUI.hlsl";
+		g_imguiShader = ShaderMgr::shared()->getByPath(0, {shaderPath, "VSMain"}, {shaderPath, "PSMain"});
+
 		m_arrayBuf = new RenderBuffer(RenderBuffer::Type::VERTEX);
 		m_arrayBuf->create();
 		m_indexBuf = new RenderBuffer(RenderBuffer::Type::INDEX);

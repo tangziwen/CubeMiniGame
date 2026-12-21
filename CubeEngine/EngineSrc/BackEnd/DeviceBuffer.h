@@ -27,7 +27,8 @@ public:
 	DeviceBufferType m_type {DeviceBufferType::Vertex};
 	virtual bool hasEnoughRoom(size_t size);
 	virtual bool isValid();
-	virtual void map();
+	// copyFrom offsets are relative to the mapped range. A zero size maps the remainder.
+    virtual void map(size_t offset = 0, size_t size = 0);
 	virtual void unmap();
 	virtual void copyFrom( void * ptr, size_t size, size_t memOffset = 0);
 protected:

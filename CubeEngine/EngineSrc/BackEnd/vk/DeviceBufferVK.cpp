@@ -37,26 +37,9 @@ namespace tzw
     }
 
     void DeviceBufferVK::allocate(void* data, size_t ammount)
-	{
-        auto device = VKRenderBackEnd::shared()->getDevice();
-        allocateEmpty(ammount);
-        void* mapData = nullptr;
-        if(!m_isUsePool)
-        {
-            vkMapMemory(device, m_memory, m_offset, ammount, 0, &mapData);
-                memcpy(mapData, data, (size_t) ammount);
-            vkUnmapMemory(device, m_memory);
-        }
-        else
-        {
-            auto memoryPool = VKRenderBackEnd::shared()->getMemoryPool();
-        	size_t currSize = m_bufferInfo.getSize();
-            memoryPool->map(m_bufferInfo, &mapData);
-            memcpy_s(mapData, currSize, data, (size_t) ammount);
-            memoryPool->unmap(m_bufferInfo);
-        }
-
-	}
+    {
+        allocateAndSet(ammount, data, ammount);
+    }
 
     void DeviceBufferVK::allocateEmpty(size_t ammount)
     {
@@ -72,23 +55,11 @@ namespace tzw
 
     void DeviceBufferVK::allocateAndSet(size_t alloc_size, void* data, size_t ammount)
     {
-        auto device = VKRenderBackEnd::shared()->getDevice();
         allocateEmpty(alloc_size);
-        void* mapData = nullptr;
-        if(!m_isUsePool)
-        {
-            vkMapMemory(device, m_memory, m_offset, alloc_size, 0, &mapData);
-                memcpy(mapData, data, (size_t) ammount);
-            vkUnmapMemory(device, m_memory);
-        }
-        else
-        {
-            auto memoryPool = VKRenderBackEnd::shared()->getMemoryPool();
-        	size_t currSize = m_bufferInfo.getSize();
-            memoryPool->map(m_bufferInfo, &mapData);
-            memcpy_s(mapData, currSize, data, (size_t) ammount);
-            memoryPool->unmap(m_bufferInfo);
-        }
+        if (!ammount) return;
+        map(0, ammount);
+        copyFrom(data, ammount);
+        unmap();
     }
 
     void DeviceBufferVK::allocateEmptySingleImp(size_t ammount)
@@ -239,17 +210,25 @@ namespace tzw
         m_isUsePool = isUsed;
     }
 
-    void DeviceBufferVK::map()
+    void DeviceBufferVK::map(size_t offset, size_t size)
     {
-        auto device = VKRenderBackEnd::shared()->getDevice();
-        if(!m_isUsePool)
+        if (m_tmpData || offset >= m_bufferSize || size > m_bufferSize - offset)
         {
-            vkMapMemory(device, m_memory, m_offset, m_bufferSize, 0, &m_tmpData);
+            fprintf(stderr, "Invalid buffer mapping: offset %zu size %zu capacity %zu\n", offset, size, m_bufferSize);
+            abort();
+        }
+        m_mappedSize = size ? size : m_bufferSize - offset;
+        if (!m_isUsePool)
+        {
+            // Capture tools record the mapped range on unmap, even if only one item changed.
+            auto device = VKRenderBackEnd::shared()->getDevice();
+            VK_CHECK_RESULT(vkMapMemory(device, m_memory, m_offset + offset, m_mappedSize, 0, &m_tmpData));
         }
         else
         {
-            auto memoryPool = VKRenderBackEnd::shared()->getMemoryPool();
-            memoryPool->map(m_bufferInfo, &m_tmpData);
+            // VMA already returns a pointer relative to the suballocation.
+            VKRenderBackEnd::shared()->getMemoryPool()->map(m_bufferInfo, &m_tmpData);
+            m_tmpData = static_cast<char*>(m_tmpData) + offset;
         }
     }
 
@@ -265,11 +244,18 @@ namespace tzw
             auto memoryPool = VKRenderBackEnd::shared()->getMemoryPool();
             memoryPool->unmap(m_bufferInfo);
         }
+        m_tmpData = nullptr;
+        m_mappedSize = 0;
     }
 
     void DeviceBufferVK::copyFrom(void* ptr, size_t size, size_t memOffset)
     {
-        memcpy((char *)m_tmpData + memOffset, ptr, size);
+        if (!m_tmpData || memOffset > m_mappedSize || size > m_mappedSize - memOffset)
+        {
+            fprintf(stderr, "Buffer write outside mapped range: offset %zu size %zu mapped %zu\n", memOffset, size, m_mappedSize);
+            abort();
+        }
+        memcpy(static_cast<char*>(m_tmpData) + memOffset, ptr, size);
     }
  
 }

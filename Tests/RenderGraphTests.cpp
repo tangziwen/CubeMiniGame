@@ -181,12 +181,23 @@ public:
 	bool init(DeviceBufferType type) override { m_type = type; return true; }
 	void bind() override {}
 	void setUsePool(bool) override {}
+    void map(size_t offset, size_t size) override
+    {
+        mappedOffset = offset;
+        mappedSize = size;
+    }
+    void copyFrom(void* data, size_t size, size_t offset) override
+    {
+        std::memcpy(upload.data() + mappedOffset + offset, data, size);
+    }
+    size_t mappedOffset = 0, mappedSize = 0;
 	std::vector<uint8_t> upload;
 };
 
 class FakeDescriptor final : public DeviceDescriptor
 {
 public:
+	bool hasBinding(unsigned) const override { return true; }
 	void updateDescriptorByBinding(int, DeviceTexture*) override {}
 	void updateDescriptorByBinding(int, std::vector<DeviceTexture*>&) override {}
 	void updateDescriptorByBinding(int, DeviceBuffer*, size_t, size_t) override {}
@@ -278,7 +289,12 @@ class FakeShaderCollection final : public DeviceShaderCollection
 public:
     bool create() override { return true; }
     bool finish() override { return true; }
-    void addShader(const unsigned char*, size_t, DeviceShaderType, const unsigned char*) override {}
+    void addShader(const unsigned char*, size_t, DeviceShaderType type, const ShaderSource& source, const ShaderDefines&) override
+    {
+        if(type == DeviceShaderType::VertexShader) vs = source;
+        if(type == DeviceShaderType::FragmentShader) fs = source;
+    }
+    ShaderSource vs, fs;
 };
 
 class FakeBackend final : public RenderBackEndBase
@@ -334,6 +350,20 @@ void expect(bool condition, const std::string& message)
 	std::cerr << "FAILED: " << message << '\n';
 }
 
+void testItemBufferRange()
+{
+    FakeBuffer buffer;
+    buffer.upload.resize(256, 0);
+    DeviceItemBuffer item{&buffer, 96, 16};
+    const uint8_t bytes[] = {5, 6};
+    item.map();
+    item.copyFrom(bytes, sizeof(bytes), 4);
+    item.unMap();
+    expect(buffer.mappedOffset == 96 && buffer.mappedSize == 16, "map only the borrowed uniform range");
+    expect(buffer.upload[100] == 5 && buffer.upload[101] == 6 && buffer.upload[196] == 0,
+        "apply item offset exactly once");
+}
+
 void testSharedModelMaterials()
 {
     namespace fs = std::filesystem;
@@ -342,11 +372,14 @@ void testSharedModelMaterials()
     const auto directory = fs::temp_directory_path() / ("cube-model-materials-" +
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(directory / "parts");
-    fs::create_directories(directory / "VulkanShaders");
+    fs::create_directories(directory / "HLSL");
     Tfile::shared()->addSearchPath(directory.generic_string() + "/");
-    std::ofstream(directory / "VulkanShaders/test.glsl") << "void main() {}";
+    std::ofstream(directory / "HLSL/test.hlsl") << "void VSMain() {} void PSMain() {} void PSAlternate() {}";
     std::ofstream(directory / "base.matdef") << R"({
-        "techniques":{"default":{"shaders":{"vs":"Shaders/test.glsl","fs":"Shaders/test.glsl"}}},
+        "techniques":{"default":{"shaders":{
+            "vs":{"path":"HLSL/test.hlsl","entry":"VSMain"},
+            "fs":{"path":"HLSL/test.hlsl","entry":"PSMain"}
+        }}},
         "property":{"attributes":[{"name":"roughness","type":"float","default":0.3}]}
     })";
     std::ofstream(directory / "parts/tread.png") << "fake texture";
@@ -364,7 +397,29 @@ void testSharedModelMaterials()
 
     std::ofstream(directory / "hub.tzw") << R"({"MaterialsFileName":"parts/hub.matList",
         "MeshList":[{"vertices":[],"indices":[],"materialIndex":0},{"vertices":[],"indices":[],"materialIndex":1}]})";
+    std::ofstream(directory / "alternate.matdef") << R"({
+        "base":"./base.matdef",
+        "techniques":{"default":{"shaders":{
+            "fs":{"path":"HLSL/test.hlsl","entry":"PSAlternate"}
+        }}}
+    })";
     Material* base = Material::getFromFile("base.matdef");
+    Material* alternate = Material::getFromFile("alternate.matdef");
+    const auto* stages = static_cast<FakeShaderCollection*>(alternate->getProgram()->getDeviceShader());
+    expect(stages->vs == ShaderSource{"HLSL/test.hlsl", "VSMain"} &&
+        stages->fs == ShaderSource{"HLSL/test.hlsl", "PSAlternate"}, "one source supports two stage entries");
+    expect(alternate->getProgram() != base->getProgram() &&
+        alternate->getFullDescriptionStr() != base->getFullDescriptionStr(), "shader and pipeline keys include entry names");
+    auto* program = alternate->getProgram();
+    alternate->reload();
+    expect(alternate->getProgram() == program, "material reload retains the selected entry");
+    std::ofstream(directory / "invalid.matdef") << R"({
+        "base":"./base.matdef","techniques":{"default":{"shaders":{"fs":{"path":"HLSL/test.hlsl"}}}}
+    })";
+    bool missingEntry = false;
+    try { Material::getFromFile("invalid.matdef"); }
+    catch(const std::runtime_error& error) { missingEntry = std::string(error.what()).find("fs.entry") != std::string::npos; }
+    expect(missingEntry, "missing shader entry reports the field");
     Material* tire = Material::getFromFile("parts/tire.matdef");
     expect(tire->getProgram() == base->getProgram(), "derived definition inherits shader");
     expect(base->getShadingParams()->findVar("roughness")->data.rawData.f == 0.3f, "derived definitions preserve base parameters");
@@ -1196,6 +1251,7 @@ int main(int argc, char** argv)
         testSharedModelMaterials();
         return failureCount == 0 ? 0 : 1;
     }
+    testItemBufferRange();
 	testTypedResourceHandles();
 	testOwnedEmptyTexture();
 	testNeutralStageAndUniformUpload();

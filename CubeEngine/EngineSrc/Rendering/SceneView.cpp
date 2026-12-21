@@ -765,7 +765,10 @@ size_t SceneView::bindGBufferTextures(DeviceDescriptor* descriptor, int firstBin
 	auto& gbufferTex = gBufferFrameBuffer->getTextureList();
 	for(size_t i = 0; i < gbufferTex.size(); i++)
 	{
-		descriptor->updateDescriptorByBinding(static_cast<int>(i) + firstBinding, gbufferTex[i]);
+		// Keep attachment slots stable when a pass reads only part of the G-buffer.
+		const int binding = firstBinding + static_cast<int>(i);
+		if(descriptor->hasBinding(binding))
+			descriptor->updateDescriptorByBinding(binding, gbufferTex[i]);
 	}
 	return gbufferTex.size();
 }
@@ -906,9 +909,7 @@ void SceneView::executeHBAOPass(RenderGraphPassContext& graphContext)
 	);
 	pipeline->getShadingParams()->setVar("TU_ProjInfo", projInfoPerspective);
 	bindGBufferTextures(descriptorSet, 1);
-
-	Matrix44 m = camera()->getViewProjectionMatrix();
-	if(!graphContext.bindItemUniform(0, &m, sizeof(Matrix44))) return;
+	graphContext.bindSinglePipelineDescriptor();
 	graphContext.drawScreenQuad();
 }
 

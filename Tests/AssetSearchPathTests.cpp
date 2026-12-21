@@ -67,7 +67,7 @@ bool checkConfig()
             {"Path":"外部 assets/","Type":"discrete"},
             {"Path":"a.pkg","Type":"package"}
         ]},
-        "Debug":{"IsGraphicsDebugCheck":true},
+        "Debug":{"IsGraphicsDebugCheck":true,"ShaderDebugInfo":true,"DisableShaderOptimization":true},
         "Localization":{"Language":"English"},
         "Future":{"Keep":42}
     })";
@@ -107,6 +107,7 @@ bool checkConfig()
     fs::current_path(root);
     EngineConfig saved;
     if (!saved.unserialize(root) || saved.m_language != "English" || !saved.m_isGraphicsDebugCheck ||
+        !saved.m_shaderDebug.enabled || !saved.m_shaderDebug.disableOptimization ||
         saved.m_renderSettings.shadowsEnabled() || saved.m_renderSettings.aaEnabled() ||
         saved.m_searchPaths.size() != 4 ||
         saved.m_searchPaths[0].m_path != "local" || saved.m_searchPaths[0].m_type != AssetPathType::Discrete ||
@@ -134,6 +135,8 @@ bool checkConfig()
             {"Path":"./","Type":"discrete"}
         ]}
     })";
+    if (!saved.unserialize(root) || saved.m_shaderDebug.enabled || saved.m_shaderDebug.disableOptimization)
+        return false;
     if (!engine->loadConfig() || !files->isExist("root.txt") || files->isExist("only.txt") ||
         !files->isExist("empty-packed.txt") || !files->getData("empty-packed.txt", true).getString().empty() ||
         files->getData("shared.txt", true).getString() != "second")

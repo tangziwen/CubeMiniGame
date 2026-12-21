@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/ParticleFixedY_v.glsl",
-                "fs": "Shaders/Particle_f.glsl"
+                "vs": { "path": "HLSL/ParticleFixedY_v.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/Particle_f.hlsl", "entry": "PSMain" }
             },
             "cullFace": false,
             "DepthTestEnable": true,

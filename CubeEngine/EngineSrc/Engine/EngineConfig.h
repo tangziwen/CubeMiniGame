@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EngineDef.h"
+#include "Shader/ShaderSource.h"
 #include "Rendering/RenderSettings.h"
 #include <filesystem>
 #include <string>
@@ -32,6 +33,7 @@ struct EngineConfig
     RenderSettings m_renderSettings;
     std::vector<AssetSearchPath> m_searchPaths;
     bool m_isGraphicsDebugCheck = false;
+    ShaderDebugOptions m_shaderDebug;
     std::string m_language = "Chinese";
 };
 }

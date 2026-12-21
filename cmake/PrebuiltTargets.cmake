@@ -34,42 +34,30 @@ set_target_properties(thirdparty_vulkan PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${CUBEENGINE_ROOT_DIR}/external/vulkan"
 )
 
-cubeengine_add_imported_library(thirdparty_spirv_cross_c spirv-cross-c)
 cubeengine_add_imported_library(thirdparty_spirv_cross_core spirv-cross-core)
-cubeengine_add_imported_library(thirdparty_spirv_cross_cpp spirv-cross-cpp)
-cubeengine_add_imported_library(thirdparty_spirv_cross_glsl spirv-cross-glsl)
-cubeengine_add_imported_library(thirdparty_spirv_cross_reflect spirv-cross-reflect)
-cubeengine_add_imported_library(thirdparty_spirv_cross_util spirv-cross-util)
-cubeengine_add_imported_library(thirdparty_spirv_cross_c_shared spirv-cross-c-shared)
-cubeengine_add_imported_library(thirdparty_spirv_cross_hlsl spirv-cross-hlsl)
-cubeengine_add_imported_library(thirdparty_spirv_cross_msl spirv-cross-msl)
-
-add_library(thirdparty_spirv_cross INTERFACE)
-target_include_directories(thirdparty_spirv_cross
-    INTERFACE
-        "${CUBEENGINE_ROOT_DIR}/external/spirv_cross"
-)
-target_link_libraries(thirdparty_spirv_cross
-    INTERFACE
-        thirdparty_spirv_cross_c
-        thirdparty_spirv_cross_core
-        thirdparty_spirv_cross_cpp
-        thirdparty_spirv_cross_glsl
-        thirdparty_spirv_cross_reflect
-        thirdparty_spirv_cross_util
-        thirdparty_spirv_cross_c_shared
-        thirdparty_spirv_cross_hlsl
-        thirdparty_spirv_cross_msl
+set_target_properties(thirdparty_spirv_cross_core PROPERTIES
+    INTERFACE_INCLUDE_DIRECTORIES "${CUBEENGINE_ROOT_DIR}/external/spirv_cross"
 )
 
-cubeengine_add_imported_library(thirdparty_glslang glslang)
-set_target_properties(thirdparty_glslang PROPERTIES
-    INTERFACE_INCLUDE_DIRECTORIES "${CUBEENGINE_ROOT_DIR}/external/glslang"
-)
-
-cubeengine_add_imported_library(thirdparty_shaderc shaderc_shared)
-set_target_properties(thirdparty_shaderc PROPERTIES
-    INTERFACE_INCLUDE_DIRECTORIES "${CUBEENGINE_ROOT_DIR}/external/shaderc"
+# The DXC distributed with the Windows SDK may lack the SPIR-V backend.
+set(CUBEENGINE_DXC_DIR "" CACHE PATH "Extracted Microsoft DXC release with SPIR-V support")
+if(NOT CUBEENGINE_DXC_DIR)
+    if(POLICY CMP0135)
+        cmake_policy(SET CMP0135 NEW)
+    endif()
+    include(FetchContent)
+    FetchContent_Declare(cube_dxc
+        URL https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/dxc_2025_07_14.zip
+        URL_HASH SHA256=9ad895a6b039e3a8f8c22a1009f866800b840a74b50db9218d13319e215ea8a4
+    )
+    FetchContent_MakeAvailable(cube_dxc)
+    set(CUBEENGINE_DXC_DIR "${cube_dxc_SOURCE_DIR}")
+endif()
+add_library(thirdparty_dxc SHARED IMPORTED GLOBAL)
+set_target_properties(thirdparty_dxc PROPERTIES
+    IMPORTED_IMPLIB "${CUBEENGINE_DXC_DIR}/lib/x64/dxcompiler.lib"
+    IMPORTED_LOCATION "${CUBEENGINE_DXC_DIR}/bin/x64/dxcompiler.dll"
+    INTERFACE_INCLUDE_DIRECTORIES "${CUBEENGINE_DXC_DIR}/inc"
 )
 
 cubeengine_add_imported_library(thirdparty_python python314)

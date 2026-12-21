@@ -18,7 +18,8 @@ class DeviceShaderCollection;
 class ShaderProgram
 {
 public:
-    ShaderProgram(uint32_t mutationFlag, const char * pVSFileName, const char * pFSFileName, const char * pTCSFileName = nullptr, const char* pTESFileName = nullptr);
+    ShaderProgram(uint32_t mutationFlag, const ShaderSource& vs, const ShaderSource& fs,
+        const ShaderSource& tcs = {}, const ShaderSource& tes = {});
     void use();
     int getShaderId();
     void setUniformInteger(const char * str,int value);
@@ -38,15 +39,13 @@ public:
 	int uniformLocation(std::string name);
 	void reload();
     DeviceShaderCollection * getDeviceShader();
-	std::string m_fragmentShader;
-	std::string m_vertexShader;
-	std::string m_tessellationControlShader;
-	std::string m_tessellationEvaluationShader;
+	ShaderSource m_fragmentShader;
+	ShaderSource m_vertexShader;
+	ShaderSource m_tessellationControlShader;
+	ShaderSource m_tessellationEvaluationShader;
 private:
 	uint32_t m_mutationFlag;
-    void processShaderText(const char* pShaderText, std::string & finalStr);
 	void createShader(bool isStrict);
-    void addShader(DeviceShaderCollection * ShaderProgram, std::string filePath, DeviceShaderType ShaderType, bool isStrict);
     std::unordered_map<std::string,unsigned int> m_locationMap;
 	std::unordered_map<std::string, int> m_uniformMap;
     DeviceShaderCollection* shader;

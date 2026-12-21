@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/SkyBox_v.glsl",
-                "fs": "Shaders/SkyBox_f.glsl"
+                "vs": { "path": "HLSL/Sky_v.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/SkyBox_f.hlsl", "entry": "PSMain" }
             }
         }
     },

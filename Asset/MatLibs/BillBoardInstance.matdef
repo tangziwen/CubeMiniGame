@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/ParticleFixedY_v.glsl",
-                "fs": "Shaders/Grass_f.glsl"
+                "vs": { "path": "HLSL/ParticleFixedY_v.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/Grass_f.hlsl", "entry": "PSMain" }
             },
             "cullFace": false,
             "EnableInstanced": true

@@ -18,7 +18,7 @@ not include those files.
 MyProject/
     CubeMiniGame/
         EngineConfig.json
-        Asset/                       # Shaders, VulkanShaders, MatLibs, JSON
+        Asset/                       # HLSL, MatLibs, JSON
     CubeMiniGameAssets/
         Asset/                       # Models, Texture, Audio, Blocks, UITexture, ...
             Fonts/                   # NotoSansCJK-Medium.ttc, NotoSans-Medium.ttf
@@ -31,8 +31,27 @@ Pass `--root-dir "D:/Games/CubeMiniGame"` to select a specific directory instead
 The process working directory stays unchanged.
 
 The Windows build copies the DLLs listed in [RuntimeDlls.txt](cmake/RuntimeDlls.txt)
-from `CubeEngine/libVC` beside the executables. Ensure all four files are present
-locally, including `python314.dll` and `shaderc_shared.dll`.
+beside the executables. It gets the SPIR-V enabled `dxcompiler.dll` from the
+pinned DXC release and the remaining DLLs from `CubeEngine/libVC`. For offline
+builds, set `CUBEENGINE_DXC_DIR` to an extracted DXC release directory.
+
+Shader sources live in `Asset/HLSL/`. The legacy `Shaders/` and `VulkanShaders/`
+directories are retired and excluded from shipping. Run `HlslTests.exe Asset/HLSL` from the
+project root to check compilation and reflection. Add `--gpu` to compare the
+instanced geometry transform and uniform values with a Vulkan compute readback.
+
+For RenderDoc, enable `Debug.ShaderDebugInfo` in `EngineConfig.json` and restart
+the client. This embeds HLSL source, line mappings and debug names in the Vulkan
+shaders. Set `Debug.DisableShaderOptimization` as well for easier stepping and
+variable inspection. Both options default to false. Shipping resets both to false.
+Shader debugging is independent of validation layers. It requires the device
+extension `VK_KHR_shader_non_semantic_info` with the current Vulkan 1.0 target.
+
+Launch `CubeClient.exe` from RenderDoc and set the capture path to a directory
+writable by the client, such as `LocalCaptures/` under the project root.
+Select a draw and use Debug Pixel in Texture Viewer or Debug Vertex in Mesh
+Viewer. For a dispatch, select the compute stage and debug a thread.
+The capture contains the HLSL version compiled at capture time.
 
 The client checks `Asset.SearchPaths` from top to bottom. The first matching
 relative filename wins. Each entry names a directory (`discrete`) or an archive
@@ -96,8 +115,7 @@ It skips packages, the project root itself, developer tools and art sources.
 
 Run `Shipping/Binaries/CubeClient.exe`. The generated `EngineConfig.json`
 references only the shipped assets and `./` for loose runtime data. The
-script includes the runtime DLLs, embedded Python standard library, `Data/`
-and `VulkanShaders/`. It recreates `Shipping/` on success. Move any saves
+script includes the runtime DLLs, embedded Python standard library and `Data/`. It recreates `Shipping/` on success. Move any saves
 out of `Shipping/Data/PlayerData/` before rebuilding. The source configuration
 and any existing project-root `asset.pkg` stay untouched.
 

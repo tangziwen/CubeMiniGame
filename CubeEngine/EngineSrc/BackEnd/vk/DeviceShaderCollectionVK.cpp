@@ -1,11 +1,8 @@
 #include "DeviceShaderCollectionVK.h"
+#include <algorithm>
 #include <cassert>
+#include <cstdio>
 #include "../VkRenderBackEnd.h"
-#define NOMINMAX 1
-#include "spirv_cross.hpp"
-#include "spirv_glsl.hpp"
-#include <iostream>
-#include "shaderc/shaderc.hpp"
 #include "EngineSrc/Utility/log/Log.h"
 #include "Base/TAssert.h"
 namespace tzw{
@@ -24,11 +21,11 @@ DeviceShaderCollectionVK::~DeviceShaderCollectionVK()
     delete m_csShader;
 }
 
-void DeviceShaderCollectionVK::addShader(const unsigned char* buff, size_t size, DeviceShaderType type, const unsigned char* fileInfoStr)
+void DeviceShaderCollectionVK::addShader(const unsigned char* buff, size_t size, DeviceShaderType type, const ShaderSource& shaderSource, const ShaderDefines& defines)
 {
     assert(buff);
     DeviceShaderVK * newShader = new DeviceShaderVK();
-    newShader->compile(buff, size, type, fileInfoStr);
+    newShader->compile(buff, size, type, shaderSource, defines);
     switch(type)
     {
     case DeviceShaderType::VertexShader:
@@ -106,49 +103,51 @@ std::unordered_map<std::string, DeviceShaderBindingInfo>& DeviceShaderCollection
     return m_nameInfoMap;
 }
 
-//我们的shader是单独编译的，我们需要合并所有描述符的反射信息来构造descriptor
-void DeviceShaderCollectionVK::mergeReflection(DeviceShader * shader)
+static bool compatibleBindings(const DeviceShaderBindingInfo& a, const DeviceShaderBindingInfo& b)
 {
-    if(!shader) return;
-
-
-
-    auto & setInfoMap = shader->getSetInfoMap();
-    for (auto everySet :setInfoMap)
+    if (a.name != b.name || a.type != b.type || a.arraySize != b.arraySize ||
+        a.size != b.size || a.m_member.size() != b.m_member.size()) return false;
+    for (size_t i = 0; i < a.m_member.size(); ++i)
     {
-        auto result = m_setInfoMap.find(everySet.first);
-        if(result != m_setInfoMap.end())
-        {
-            for(auto & locationInfo : everySet.second)//一个个Descriptor合并
-            {
-                auto locationQuery = m_nameInfoMap.find(locationInfo.name);
-                if(locationQuery == m_nameInfoMap.end())
-                {
-                    result->second.push_back(locationInfo);
-                }
-                else
-                {
-                    //diffrence shader has same name but diffrence descriptor
-                    if(locationQuery->second.binding != locationInfo.binding 
-                        || locationQuery->second.set != locationInfo.set )
-                    {
-                        abort();
-                    }
-                }
-            }
-        }
-        else
-        {
-            m_setInfoMap[everySet.first] = everySet.second;
-            //result->second = everySet.second;
-        }
-        //if(m_setInfoMap.find()
+        const BlockBufferMember& left = a.m_member[i];
+        const BlockBufferMember& right = b.m_member[i];
+        if (left.name != right.name || left.offset != right.offset || left.size != right.size) return false;
     }
-    //m_setInfoMap.insert(setInfoMap.begin(), setInfoMap.end());
-
-    auto & nameInfoMap = shader->getNameInfoMap();
-    m_nameInfoMap.insert(nameInfoMap.begin(), nameInfoMap.end());
+    return true;
 }
+
+void DeviceShaderCollectionVK::mergeReflection(DeviceShader* shader)
+{
+    if (!shader) return;
+    for (const auto& set : shader->getSetInfoMap())
+    {
+        std::vector<DeviceShaderBindingInfo>& bindings = m_setInfoMap[set.first];
+        for (const DeviceShaderBindingInfo& info : set.second)
+        {
+            auto match = std::find_if(bindings.begin(), bindings.end(),
+                [&info](const DeviceShaderBindingInfo& item) { return item.binding == info.binding; });
+            if (match == bindings.end())
+            {
+                if (!m_nameInfoMap.emplace(info.name, info).second)
+                {
+                    fprintf(stderr, "HLSL resource %s has conflicting bindings\n", info.name.c_str());
+                    abort();
+                }
+                bindings.push_back(info);
+                continue;
+            }
+            if (!compatibleBindings(*match, info))
+            {
+                fprintf(stderr, "HLSL layout conflict in set %d binding %d (%s, %s)\n",
+                    info.set, info.binding, match->name.c_str(), info.name.c_str());
+                abort();
+            }
+            match->stageMask |= info.stageMask;
+            m_nameInfoMap.at(info.name).stageMask = match->stageMask;
+        }
+    }
+}
+
 void DeviceShaderCollectionVK::createDescriptorSetLayOut()
 {
     //merge the reflection info
@@ -156,56 +155,45 @@ void DeviceShaderCollectionVK::createDescriptorSetLayOut()
     mergeReflection(m_fsShader);
     mergeReflection(m_csShader);
 
+    // The pipeline always reserves set 0, even for a shader using only per-draw data.
+    m_setInfoMap.try_emplace(MATERIAL_DESCRIPTOR_SET_ID);
     m_descriptorSetLayouts.resize(m_setInfoMap.size());
 
-    for(auto&iter :m_setInfoMap){
-        int setIndex = iter.first;
-        auto shader = this;
-        auto& locationMap = iter.second;//shader->getNameLocationMap();
-        auto layout = new DeviceDescriptorSetLayoutVK(setIndex);
+    for (const auto& set : m_setInfoMap)
+    {
+        const int setIndex = set.first;
+        if (setIndex != MATERIAL_DESCRIPTOR_SET_ID && setIndex != OBJECT_DESCRIPTOR_SET_ID)
+        {
+            fprintf(stderr, "Unsupported HLSL register space %d\n", setIndex);
+            abort();
+        }
+        DeviceDescriptorSetLayoutVK* layout = new DeviceDescriptorSetLayoutVK(setIndex);
         std::vector<VkDescriptorSetLayoutBinding> descriptorLayoutList;
-        std::unordered_set<int> bindingSet;
-        for(auto & locationInfo : locationMap){
-            VkDescriptorSetLayoutBinding layOutBinding{};
-            layOutBinding.binding = locationInfo.binding;
-
-            //TAssert(bindingSet.find(locationInfo.binding) == bindingSet.end(), "binding is duplicated");
-            if(bindingSet.find(locationInfo.binding) == bindingSet.end())
+        for (const DeviceShaderBindingInfo& info : set.second)
+        {
+            VkDescriptorSetLayoutBinding binding{};
+            binding.binding = info.binding;
+            switch (info.type)
             {
-                bindingSet.insert(locationInfo.binding);
-
-                if(locationInfo.type == DeviceShaderBindingType::Uniform)
-                {
-                    layOutBinding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-                }
-                else if(locationInfo.type == DeviceShaderBindingType::Sampler)
-                {
-                    layOutBinding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                }
-                else if(locationInfo.type == DeviceShaderBindingType::StorageBuffer)
-                {
-                    layOutBinding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-                }
-                else if(locationInfo.type == DeviceShaderBindingType::StorageImage)
-                {
-                    layOutBinding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-                }
-                if(locationInfo.arraySize > 0)
-                {
-                    layOutBinding.descriptorCount = locationInfo.arraySize;
-                }
-                else{
-                    layOutBinding.descriptorCount = 1;
-                }
-                
-                layOutBinding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
-                descriptorLayoutList.emplace_back(layOutBinding);
-                layout->addBinding(locationInfo.binding, locationInfo.name);
+            case DeviceShaderBindingType::Uniform: binding.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; break;
+            case DeviceShaderBindingType::SampledImage: binding.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; break;
+            case DeviceShaderBindingType::Sampler: binding.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER; break;
+            case DeviceShaderBindingType::StorageBuffer: binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER; break;
+            case DeviceShaderBindingType::StorageImage: binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE; break;
             }
+            binding.descriptorCount = info.arraySize > 0 ? info.arraySize : 1;
+            if (info.stageMask & g_ShaderStageMask(DeviceShaderType::VertexShader))
+                binding.stageFlags |= VK_SHADER_STAGE_VERTEX_BIT;
+            if (info.stageMask & g_ShaderStageMask(DeviceShaderType::FragmentShader))
+                binding.stageFlags |= VK_SHADER_STAGE_FRAGMENT_BIT;
+            if (info.stageMask & g_ShaderStageMask(DeviceShaderType::ComputeShader))
+                binding.stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
+            descriptorLayoutList.push_back(binding);
+            layout->addBinding(info.binding, info.name);
         }
         VkDescriptorSetLayoutCreateInfo layoutInfo{};
         layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        layoutInfo.bindingCount = descriptorLayoutList.size();
+        layoutInfo.bindingCount = static_cast<uint32_t>(descriptorLayoutList.size());
         layoutInfo.pBindings = descriptorLayoutList.data();
         
         VkDescriptorSetLayout outLayout;

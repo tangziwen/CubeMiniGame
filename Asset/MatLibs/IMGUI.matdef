@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/IMGUI_v.glsl",
-                "fs": "Shaders/IMGUI_f.glsl"
+                "vs": { "path": "HLSL/IMGUI.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/IMGUI.hlsl", "entry": "PSMain" }
             },
             "cullFace": false,
             "DepthTestEnable": false,

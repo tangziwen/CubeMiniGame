@@ -185,6 +185,7 @@ bool Engine::loadConfig(const std::filesystem::path& rootDir)
     m_windowMode = config.m_windowMode;
     GraphicsRenderer::shared()->renderSettings() = config.m_renderSettings;
     VKRenderBackEnd::shared()->setIsEnableValidation(config.m_isGraphicsDebugCheck);
+    VKRenderBackEnd::shared()->setShaderDebugOptions(config.m_shaderDebug);
 
     if (files->isExist("Translation/" + config.m_language + ".json"))
         TranslationMgr::shared()->load(config.m_language);

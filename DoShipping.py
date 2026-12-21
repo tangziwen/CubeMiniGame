@@ -50,6 +50,8 @@ def asset_files(config, settings=None):
             raise ValueError(f"Refusing to package a parent of the project: {root}")
 
         for folder, directories, names in os.walk(root, onerror=raise_walk_error):
+            if Path(folder) == root:
+                directories[:] = [d for d in directories if d not in {"Shaders", "VulkanShaders"}]
             directories[:] = [d for d in directories if d not in {"ArtDev", "__pycache__"} and not d.startswith(".")]
             for name in names:
                 source = Path(folder) / name
@@ -136,9 +138,8 @@ def copy_runtime(target, bin_dir):
     copy_python_runtime(binaries)
     for name in ["LICENSE", "logo.png", "logo_small.png"]:
         shutil.copy2(PROJECT / name, target)
-    for name in ["Data", "VulkanShaders"]:
-        shutil.copytree(PROJECT / name, target / name,
-                        ignore=shutil.ignore_patterns(".*", "PlayerData", "__pycache__", "*.pyc"))
+    shutil.copytree(PROJECT / "Data", target / "Data",
+                    ignore=shutil.ignore_patterns(".*", "PlayerData", "__pycache__", "*.pyc"))
     for name in ["Save", "Vehicles"]:
         (target / "Data/PlayerData" / name).mkdir(parents=True, exist_ok=True)
 
@@ -164,6 +165,8 @@ def ship(bin_dir, cook, package):
         assets = prepare_assets(files, work / "Cooked", cook)
         entry = write_assets(assets, target, package)
         settings["Asset"]["SearchPaths"] = [entry, {"Path": "./", "Type": "discrete"}]
+        settings["Debug"]["ShaderDebugInfo"] = False
+        settings["Debug"]["DisableShaderOptimization"] = False
         (target / CONFIG).write_text(json.dumps(settings, ensure_ascii=False, indent="\t") + "\n", encoding="utf-8")
         previous = work / "Previous"
         if output.exists():

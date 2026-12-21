@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/ScreenQuad_v.glsl",
-                "fs": "Shaders/FXAA_f.glsl"
+                "vs": { "path": "HLSL/ScreenQuad_v.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/FXAA_f.hlsl", "entry": "PSMain" }
             },
             "DepthTestEnable": false,
             "DepthWriteEnable": false,

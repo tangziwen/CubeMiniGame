@@ -783,9 +783,9 @@ void Material::reload()
     for(auto& item : m_techniques)
     {
         auto& technique = item.second;
-        if(!technique.m_vsPath.empty() && !technique.m_fsPath.empty())
+        if(!technique.m_vs.path.empty() && !technique.m_fs.path.empty())
         {
-            technique.m_program = ShaderMgr::shared()->getByPath(technique.getMutationFlag(), technique.m_vsPath, technique.m_fsPath);
+            technique.m_program = ShaderMgr::shared()->getByPath(technique.getMutationFlag(), technique.m_vs, technique.m_fs);
             if(!technique.m_program)
             {
                 tlog("[error] bad program!!! file=%s material=%s technique=%s", m_sourcePath.c_str(), m_name.c_str(), materialTechniqueTypeToString(item.first));
@@ -845,21 +845,33 @@ void Material::loadTechnique(MaterialTechnique& technique, rapidjson::Value& doc
     technique = defaultRenderState;
     applyRenderState(technique, doc);
 
-    if(!doc.HasMember("shaders"))
+    if(!doc.HasMember("shaders") || !doc["shaders"].IsObject())
     {
-        tlog("[error] material technique missing shaders. file=%s material=%s technique=default", m_sourcePath.c_str(), m_name.c_str());
-        abort();
+        throw std::runtime_error("Expected shaders object in " + m_sourcePath);
     }
 
-    auto& shaders = doc["shaders"];
-    technique.m_vsPath = shaders["vs"].GetString();
-    technique.m_fsPath = shaders["fs"].GetString();
-    if(Engine::shared()->getRenderDeviceType() == RenderDeviceType::Vulkan_Device)
+    const auto& shaders = doc["shaders"];
+    const auto readStage = [&](const char* name, ShaderSource& stage)
     {
-        technique.m_vsPath = "Vulkan" + technique.m_vsPath;
-        technique.m_fsPath = "Vulkan" + technique.m_fsPath;
-    }
-    technique.m_program = ShaderMgr::shared()->getByPath(technique.getMutationFlag(), technique.m_vsPath, technique.m_fsPath);
+        if(!shaders.HasMember(name) && !stage.path.empty()) return;
+        if(!shaders.HasMember(name) || !shaders[name].IsObject())
+        {
+            throw std::runtime_error(std::string("Expected shaders.") + name + " object in " + m_sourcePath);
+        }
+        const auto& value = shaders[name];
+        const auto readField = [&](const char* key) -> std::string
+        {
+            if(!value.HasMember(key) || !value[key].IsString() || !value[key].GetStringLength())
+            {
+                throw std::runtime_error(std::string("Expected non-empty shaders.") + name + "." + key + " in " + m_sourcePath);
+            }
+            return value[key].GetString();
+        };
+        stage = {readField("path"), readField("entry")};
+    };
+    readStage("vs", technique.m_vs);
+    readStage("fs", technique.m_fs);
+    technique.m_program = ShaderMgr::shared()->getByPath(technique.getMutationFlag(), technique.m_vs, technique.m_fs);
     if(!technique.m_program)
     {
         tlog("[error] bad program!!! file=%s material=%s technique=default", m_sourcePath.c_str(), m_name.c_str());

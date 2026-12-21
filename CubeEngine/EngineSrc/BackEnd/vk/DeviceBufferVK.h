@@ -22,7 +22,7 @@ public:
 	size_t getOffset();
 	VkDeviceMemory getMemory();
 	void setUsePool(bool isUsed) override;
-	void map() override;
+	void map(size_t offset = 0, size_t size = 0) override;
 	void unmap() override;
 	void copyFrom( void * ptr, size_t size, size_t memOffset = 0) override;
 private:
@@ -33,7 +33,8 @@ private:
 	size_t m_bufferSize;
 	size_t m_offset;
 	bool m_isUsePool;
-	void * m_tmpData;
+	void* m_tmpData = nullptr;
+    size_t m_mappedSize = 0;
 	BufferInfo m_bufferInfo;// only used for pool allocation
 };
 };

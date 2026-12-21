@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/GeometryPass_v.glsl",
-                "fs": "Shaders/GeometryPassSimple_f.glsl"
+                "vs": { "path": "HLSL/GeometryPassSimple.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/GeometryPassSimple.hlsl", "entry": "PSMain" }
             }
         }
     },

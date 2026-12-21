@@ -133,6 +133,8 @@ bool EngineConfig::unserialize(const std::filesystem::path& rootDir)
     settings.setSSGIEnabled(readBool(rendering, "SSGIEnable", settings.ssgiEnabled()));
 
     config.m_isGraphicsDebugCheck = readBool(doc["Debug"], "IsGraphicsDebugCheck", false);
+    config.m_shaderDebug.enabled = readBool(doc["Debug"], "ShaderDebugInfo", false);
+    config.m_shaderDebug.disableOptimization = readBool(doc["Debug"], "DisableShaderOptimization", false);
     const rapidjson::Value& localization = doc["Localization"];
     if (localization.HasMember("Language") && localization["Language"].IsString() &&
         localization["Language"].GetStringLength() > 0)

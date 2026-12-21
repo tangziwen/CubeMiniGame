@@ -20,6 +20,9 @@ namespace tzw
 		BufferInfo info{};
 		VmaAllocationCreateInfo allocInfo = {};
 		allocInfo.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
+        // Keep the block mapped across vertex/index uploads. Mapping one allocation
+        // otherwise maps and unmaps the entire shared VkDeviceMemory block.
+        allocInfo.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT;
  
 		VmaAllocation allocation;
 		auto result = vmaCreateBuffer(g_allocator, &bufferCreateInfo, &allocInfo, targetBuffer, &allocation, nullptr);
@@ -47,7 +50,10 @@ namespace tzw
 
 	void DeviceMemoryPoolVK::unmap(BufferInfo info)
 	{
-		vmaUnmapMemory(g_allocator, static_cast<VmaAllocation>(info.m_ptr));
+		auto allocation = static_cast<VmaAllocation>(info.m_ptr);
+        // CPU_TO_GPU may select non-coherent memory. VMA skips coherent allocations.
+        VK_CHECK_RESULT(vmaFlushAllocation(g_allocator, allocation, 0, VK_WHOLE_SIZE));
+        vmaUnmapMemory(g_allocator, allocation);
 	}
 
 	size_t BufferInfo::getSize()

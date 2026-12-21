@@ -7,7 +7,7 @@ namespace tzw
 
 
 
-	void DeviceShaderGL::addShader(const unsigned char* buff, size_t size, DeviceShaderType type, const unsigned char* fileInfoStr)
+	void DeviceShaderGL::addShader(const unsigned char* buff, size_t size, DeviceShaderType type, const ShaderSource& shaderSource, const ShaderDefines& defines)
 	{
         unsigned int glShaderType = GL_VERTEX_SHADER;
         switch(type){

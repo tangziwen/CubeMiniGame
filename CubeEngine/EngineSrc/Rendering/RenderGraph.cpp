@@ -1371,7 +1371,7 @@ DeviceShaderCollection* RenderGraph::createComputeShader(const std::string& path
     std::unique_ptr<DeviceShaderCollection> shader(Engine::shared()->getRenderBackEnd()->createShader_imp());
     if(!shader || !shader->create()) return nullptr;
     shader->addShader(static_cast<const unsigned char*>(data.getBytes()), data.getSize(),
-        DeviceShaderType::ComputeShader, reinterpret_cast<const unsigned char*>(path.c_str()));
+        DeviceShaderType::ComputeShader, {path, "CSMain"});
     if(!shader->finish()) return nullptr;
     auto result = shader.get();
     m_ownedShaders.emplace_back(std::move(shader));

@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/Grass_v.glsl",
-                "fs": "Shaders/Grass_f.glsl"
+                "vs": { "path": "HLSL/Grass_v.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/Grass_f.hlsl", "entry": "PSMain" }
             },
             "cullFace": false,
             "BlendEnable": false,

@@ -3,23 +3,16 @@
 #include "Engine/Engine.h"
 namespace tzw {
 
-ShaderProgram *ShaderMgr::getByPath(uint32_t mutationFlag, std::string vs, std::string fs, const char * tcs, const char * tes)
+ShaderProgram *ShaderMgr::getByPath(uint32_t mutationFlag, const ShaderSource& vs, const ShaderSource& fs,
+        const ShaderSource& tcs, const ShaderSource& tes)
 {
-    shaderInfo info;
-    info.fs = fs;
-    info.vs = vs;
-	info.mutationFlag = mutationFlag;
+    shaderInfo info{mutationFlag, vs, fs, tcs, tes};
     auto result = m_pool.find(info);
-    if(result == m_pool.end())
-    {
-		//tlog("create shader %s %s", vs.c_str(), fs.c_str());
-        ShaderProgram * shader = new ShaderProgram(mutationFlag, vs.c_str(),fs.c_str(), tcs, tes);
-        m_pool.insert(std::make_pair(info,shader));
-        return shader;
-    }else
-    {
-        return result->second;
-    }
+    if(result != m_pool.end()) return result->second;
+
+    auto* shader = new ShaderProgram(mutationFlag, vs, fs, tcs, tes);
+    m_pool.emplace(std::move(info), shader);
+    return shader;
 }
 
 void ShaderMgr::reloadAllShaders()
@@ -41,23 +34,3 @@ ShaderMgr::ShaderMgr()
 }
 
 } // namespace tzw
-
-
-shaderInfo::shaderInfo():mutationFlag(0)
-{
-}
-
-shaderInfo::shaderInfo(const shaderInfo& p)
-{
-	*this = p;
-}
-
-bool shaderInfo::operator ==(const shaderInfo &info) const
-{
-    return fs == info.fs && vs == info.vs && mutationFlag == info.mutationFlag;
-}
-
-bool shaderInfo::operator <(const shaderInfo &info) const
-{
-    return (fs + vs) < (info.fs + info.vs);
-}

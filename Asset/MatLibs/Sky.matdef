@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/Sky_v.glsl",
-                "fs": "Shaders/Sky_f.glsl"
+                "vs": { "path": "HLSL/Sky_v.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/Sky_f.hlsl", "entry": "PSMain" }
             },
             "cullFace": false,
             "DepthTestEnable": false,

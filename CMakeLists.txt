@@ -72,7 +72,9 @@ add_executable(${CUBE_CLIENT_TARGET} CubeEngine/main.cpp)
 if(WIN32)
     # Client and engine tests share the preset's per-configuration output directory.
     file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/RuntimeDlls.txt" CUBE_RUNTIME_DLLS)
+    list(REMOVE_ITEM CUBE_RUNTIME_DLLS dxcompiler.dll)
     list(TRANSFORM CUBE_RUNTIME_DLLS PREPEND "${CUBEENGINE_LIBVC_DIR}/")
+    list(APPEND CUBE_RUNTIME_DLLS "$<TARGET_FILE:thirdparty_dxc>")
     set(CUBE_RUNTIME_DIR "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
     add_custom_target(CubeRuntimeDlls
         COMMAND ${CMAKE_COMMAND} -E make_directory "${CUBE_RUNTIME_DIR}"
@@ -116,7 +118,7 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME AssetSearchPathTests COMMAND AssetSearchPathTests)
     add_test(NAME ProjectAssetPaths COMMAND AssetSearchPathTests
-        "MatLibs/ModelPBR.matdef" "VulkanShaders/TSAA_f.glsl")
+        "MatLibs/ModelPBR.matdef" "HLSL/TSAA_f.hlsl")
 
     add_executable(GUILayoutTests Tests/GUILayoutTests.cpp)
     target_compile_features(GUILayoutTests PRIVATE cxx_std_17)
@@ -152,13 +154,21 @@ if(BUILD_TESTING)
     add_test(NAME RenderGraphTests COMMAND RenderGraphTests)
     add_test(NAME ModelMaterialTests COMMAND RenderGraphTests --model-materials)
 
+    add_executable(HlslTests Tests/HlslTests.cpp Tests/HlslMatrixProbe.cpp)
+    target_link_libraries(HlslTests PRIVATE CubeEngine)
+    target_compile_features(HlslTests PRIVATE cxx_std_17)
+    if(MSVC)
+        target_compile_options(HlslTests PRIVATE /utf-8)
+    endif()
+    add_test(NAME HlslTests COMMAND HlslTests "${CMAKE_CURRENT_SOURCE_DIR}/Asset/HLSL")
+
     add_executable(TSAATests Tests/TSAATests.cpp)
     target_compile_features(TSAATests PRIVATE cxx_std_17)
     target_link_libraries(TSAATests PRIVATE CubeEngine)
     if(MSVC)
         target_compile_options(TSAATests PRIVATE /utf-8)
     endif()
-    add_test(NAME TSAATests COMMAND TSAATests "${CMAKE_CURRENT_SOURCE_DIR}/Asset/VulkanShaders/TSAA_f.glsl")
+    add_test(NAME TSAATests COMMAND TSAATests "${CMAKE_CURRENT_SOURCE_DIR}/Asset/HLSL/TSAA_f.hlsl")
 
     if(WIN32)
         set_tests_properties(AssetSearchPathTests BuilderInteractionTests TerrainSeamTests ModelMaterialTests

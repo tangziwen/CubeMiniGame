@@ -2,6 +2,7 @@
 #define NOMINMAX 1
 #include "../Rendering/RenderFlag.h"
 #include "../Engine/EngineDef.h"
+#include "Shader/ShaderSource.h"
 #include <string>
 
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -104,6 +105,9 @@ public:
 	DeviceRenderStage * createRenderStage_imp() override;
 	DeviceFrameBuffer * createFrameBuffer_imp() override;
     VkDevice getDevice();
+    void setShaderDebugOptions(ShaderDebugOptions options) { m_shaderDebug = options; }
+    ShaderDebugOptions getShaderDebugOptions() const { return m_shaderDebug; }
+    void nameDebugObject(VkObjectType type, uint64_t handle, const std::string& name) const;
     VkDescriptorPool & getDescriptorPool();
     DeviceItemBufferPoolVK * getItemBufferPool();
 
@@ -229,8 +233,6 @@ private:
     unsigned m_gfxQueueFamily;
     std::vector<VkImageView> m_views;
     VkRenderPass m_gbufferRenderPass;
-    VkShaderModule m_vsModule;
-    VkShaderModule m_fsModule;
     DeviceShaderCollectionVK *m_shader;
     VkPipeline m_pipeline;
     DeviceBufferVK * m_vertexBuffer;
@@ -272,6 +274,7 @@ private:
     std::vector<DeviceTextureVK *> m_screenTexs;
     DeviceTextureVK * m_screenDepth;
     bool m_isEnableValidation = false;
+    ShaderDebugOptions m_shaderDebug;
     bool m_isWireframeRasterModeSupported = false;
 };
 

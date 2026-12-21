@@ -4,8 +4,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/GeometryPass_v.glsl",
-                "fs": "Shaders/SpriteTexture_f.glsl"
+                "vs": { "path": "HLSL/GeometryPass_v.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/ModelTransparent_f.hlsl", "entry": "PSMain" }
             },
             "BlendEnable": true
         }

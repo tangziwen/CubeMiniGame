@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/GUIColor_v.glsl",
-                "fs": "Shaders/GUIColor_f.glsl"
+                "vs": { "path": "HLSL/GUIColor.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/GUIColor.hlsl", "entry": "PSMain" }
             },
             "DepthTestEnable": false,
             "DepthWriteEnable": false,

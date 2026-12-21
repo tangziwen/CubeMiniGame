@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include "MaterialState.h"
+#include "Shader/ShaderSource.h"
 #include "Rendering/DrawPass.h"
 #include "Rendering/RenderFlag.h"
 
@@ -29,8 +30,8 @@ struct MaterialTechnique
     const std::string& getFullDescriptionStr() const;
     void updateFullDescriptionStr(DrawPassType drawPassType);
 
-    std::string m_vsPath;
-    std::string m_fsPath;
+    ShaderSource m_vs;
+    ShaderSource m_fs;
     bool m_isEnableInstanced;
     RenderFlag::BlendingFactor m_factorSrc;
     RenderFlag::BlendingFactor m_factorDst;

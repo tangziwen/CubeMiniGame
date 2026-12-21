@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/ScreenQuad_v.glsl",
-                "fs": "Shaders/OutlineComposite_f.glsl"
+                "vs": { "path": "HLSL/ScreenQuad_v.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/OutlineComposite_f.hlsl", "entry": "PSMain" }
             },
             "cullFace": false,
             "DepthTestEnable": false,

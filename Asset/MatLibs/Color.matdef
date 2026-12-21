@@ -3,8 +3,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/Color_v.glsl",
-                "fs": "Shaders/Color_f.glsl"
+                "vs": { "path": "HLSL/Color_v.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/Color_f.hlsl", "entry": "PSMain" }
             }
         }
     },

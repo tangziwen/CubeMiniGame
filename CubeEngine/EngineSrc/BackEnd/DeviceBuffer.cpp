@@ -39,7 +39,7 @@ bool tzw::DeviceBuffer::isValid()
 	return true;
 }
 
-void tzw::DeviceBuffer::map()
+void tzw::DeviceBuffer::map(size_t, size_t)
 {
 }
 
@@ -53,12 +53,12 @@ void tzw::DeviceBuffer::copyFrom(void* ptr, size_t size, size_t memOffset)
 
 void tzw::DeviceItemBuffer::map()
 {
-    m_buffer->map();
+    m_buffer->map(m_offset, m_size);
 }
 
 void tzw::DeviceItemBuffer::copyFrom(const void* ptr, size_t size, size_t memOffset)
 {
-    m_buffer->copyFrom(const_cast<void*>(ptr), size, m_offset + memOffset);
+    m_buffer->copyFrom(const_cast<void*>(ptr), size, memOffset);
 }
 
 void tzw::DeviceItemBuffer::unMap()

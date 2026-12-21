@@ -4,8 +4,8 @@
     "techniques": {
         "default": {
             "shaders": {
-                "vs": "Shaders/Color_v.glsl",
-                "fs": "Shaders/SpriteColor_f.glsl"
+                "vs": { "path": "HLSL/Color_v.hlsl", "entry": "VSMain" },
+                "fs": { "path": "HLSL/SpriteColor_f.hlsl", "entry": "PSMain" }
             },
             "DepthTestEnable": true,
             "DepthWriteEnable": false,
