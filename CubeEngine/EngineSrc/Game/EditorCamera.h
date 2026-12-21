@@ -35,6 +35,7 @@ public:
 	void setMode(Mode mode);
 	Mode mode() const;
 	void setCityBuilderView(vec3 focus, float distance);
+	const vec3& focusPosition() const { return m_cityBuilderFocus; }
 	float focusDistance() const { return m_cityBuilderFocusDistance; }
 	void setFocusConstraint(std::function<void(vec3&)> constraint);
 	void setSurfaceRaycast(std::function<bool(const Ray&, float, vec3&)> raycast);

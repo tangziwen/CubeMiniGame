@@ -5,36 +5,6 @@
 
 namespace tzw {
 
-TerrainInt3::TerrainInt3(int theX, int theY, int theZ)
-	: x(theX), y(theY), z(theZ)
-{
-}
-
-bool TerrainInt3::operator==(const TerrainInt3& other) const
-{
-	return x == other.x && y == other.y && z == other.z;
-}
-
-bool TerrainInt3::operator!=(const TerrainInt3& other) const
-{
-	return !(*this == other);
-}
-
-TerrainInt3 TerrainInt3::operator+(const TerrainInt3& other) const
-{
-	return TerrainInt3(x + other.x, y + other.y, z + other.z);
-}
-
-TerrainInt3 TerrainInt3::operator-(const TerrainInt3& other) const
-{
-	return TerrainInt3(x - other.x, y - other.y, z - other.z);
-}
-
-TerrainInt3 TerrainInt3::operator*(int value) const
-{
-	return TerrainInt3(x * value, y * value, z * value);
-}
-
 TerrainNodeKey::TerrainNodeKey(int theLevel, int theX, int theY, int theZ)
 	: level(theLevel), x(theX), y(theY), z(theZ)
 {
@@ -114,36 +84,36 @@ std::string TerrainNodeKey::toString() const
 	return stream.str();
 }
 
-TerrainRegion::TerrainRegion(const TerrainInt3& theVoxelMin, int theCellSize)
+TerrainRegion::TerrainRegion(const vec3i& theVoxelMin, int theCellSize)
 	: voxelMin(theVoxelMin), cellSize(theCellSize)
 {
 }
 
-TerrainInt3 TerrainRegion::cellMaxExclusive() const
+vec3i TerrainRegion::cellMaxExclusive() const
 {
-	return voxelMin + TerrainInt3(cellSize, cellSize, cellSize);
+	return voxelMin + vec3i(cellSize);
 }
 
-TerrainInt3 TerrainRegion::sampleMin() const
+vec3i TerrainRegion::sampleMin() const
 {
 	return voxelMin;
 }
 
-TerrainInt3 TerrainRegion::sampleMaxInclusive() const
+vec3i TerrainRegion::sampleMaxInclusive() const
 {
 	return cellMaxExclusive();
 }
 
-bool TerrainRegion::containsCell(const TerrainInt3& voxel) const
+bool TerrainRegion::containsCell(const vec3i& voxel) const
 {
-	const TerrainInt3 maxExclusive = cellMaxExclusive();
+	const vec3i maxExclusive = cellMaxExclusive();
 	return voxel.x >= voxelMin.x && voxel.y >= voxelMin.y && voxel.z >= voxelMin.z
 		&& voxel.x < maxExclusive.x && voxel.y < maxExclusive.y && voxel.z < maxExclusive.z;
 }
 
-bool TerrainRegion::containsSample(const TerrainInt3& voxel) const
+bool TerrainRegion::containsSample(const vec3i& voxel) const
 {
-	const TerrainInt3 maxInclusive = sampleMaxInclusive();
+	const vec3i maxInclusive = sampleMaxInclusive();
 	return voxel.x >= voxelMin.x && voxel.y >= voxelMin.y && voxel.z >= voxelMin.z
 		&& voxel.x <= maxInclusive.x && voxel.y <= maxInclusive.y && voxel.z <= maxInclusive.z;
 }
@@ -174,7 +144,7 @@ vec3 TerrainRegion::worldMin(const vec3& mapOffset, float blockSize) const
 
 vec3 TerrainRegion::worldMax(const vec3& mapOffset, float blockSize) const
 {
-	const TerrainInt3 maxExclusive = cellMaxExclusive();
+	const vec3i maxExclusive = cellMaxExclusive();
 	return mapOffset + vec3(static_cast<float>(maxExclusive.x), static_cast<float>(maxExclusive.y), static_cast<float>(maxExclusive.z)) * blockSize;
 }
 
@@ -203,7 +173,7 @@ TerrainOctreeConfig TerrainOctreeConfig::fromVoxelDomain(int widthVoxels, int he
 	result.leafCellSize = meshCellCount;
 	result.blockSize = theBlockSize;
 	result.mapOffset = theMapOffset;
-	result.domainSize = TerrainInt3(widthVoxels, heightVoxels, depthVoxels);
+	result.domainSize = vec3i(widthVoxels, heightVoxels, depthVoxels);
 	result.maxDepth = terrainLog2(result.rootCellSize / result.leafCellSize);
 	return result;
 }
@@ -241,13 +211,13 @@ int TerrainOctreeConfig::cellSizeForLevel(int level) const
 
 TerrainRegion TerrainOctreeConfig::rootRegion() const
 {
-	return TerrainRegion(TerrainInt3(0, 0, 0), rootCellSize);
+	return TerrainRegion(vec3i(0, 0, 0), rootCellSize);
 }
 
 TerrainRegion TerrainOctreeConfig::regionForKey(const TerrainNodeKey& key) const
 {
 	const int nodeCellSize = cellSizeForLevel(key.level);
-	return TerrainRegion(TerrainInt3(key.x * nodeCellSize, key.y * nodeCellSize, key.z * nodeCellSize), nodeCellSize);
+	return TerrainRegion(vec3i(key.x, key.y, key.z) * nodeCellSize, nodeCellSize);
 }
 
 bool terrainIsPowerOfTwo(int value)
@@ -289,15 +259,6 @@ int terrainLog2(int value)
 } // namespace tzw
 
 namespace std {
-
-size_t hash<tzw::TerrainInt3>::operator()(const tzw::TerrainInt3& value) const noexcept
-{
-	size_t seed = 1469598103934665603ull;
-	seed ^= static_cast<size_t>(value.x) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-	seed ^= static_cast<size_t>(value.y) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-	seed ^= static_cast<size_t>(value.z) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-	return seed;
-}
 
 size_t hash<tzw::TerrainNodeKey>::operator()(const tzw::TerrainNodeKey& value) const noexcept
 {

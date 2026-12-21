@@ -32,8 +32,8 @@ bool touchesCoarseSamples(const TerrainEditBounds& edit, const TerrainRegion& co
 {
 	// canStitchNeighbor reads fine and coarse corners inside the coarse owner,
 	// including its positive endpoint. The caller already clipped to the fine halo.
-	const TerrainInt3 low = coarse.voxelMin;
-	const TerrainInt3 high = coarse.cellMaxExclusive();
+	const vec3i low = coarse.voxelMin;
+	const vec3i high = coarse.cellMaxExclusive();
 	return edit.voxelMin.x <= high.x && edit.voxelMaxExclusive.x > low.x
 		&& edit.voxelMin.y <= high.y && edit.voxelMaxExclusive.y > low.y
 		&& edit.voxelMin.z <= high.z && edit.voxelMaxExclusive.z > low.z;
@@ -158,29 +158,84 @@ bool TerrainMeshCache::commitReadyMeshes(const TerrainRenderSet& renderSet)
 void TerrainMeshCache::publishReadyMeshes(const TerrainRenderSet& target,
 	const std::vector<TerrainMeshSeamSet>& seams, TerrainRenderSet& active)
 {
-	std::unordered_set<TerrainOctreeNode*> waitingTargets;
-	std::unordered_set<TerrainOctreeNode*> heldAncestors;
+	// A handoff includes the meshes that change ownership of shared edges.
+	// The pending request can already describe a different cut than the displayed mesh.
+	using Node = TerrainOctreeNode;
+	std::unordered_set<Node*> covered;
+	std::unordered_set<Node*> changing;
+	std::unordered_set<Node*> held;
+	std::vector<Node*> waiting;
+	std::unordered_map<Node*, std::vector<Node*>> linked;
+	auto link = [&](Node* a, Node* b)
+	{
+		linked[a].push_back(b);
+		linked[b].push_back(a);
+	};
+	for (Node* node : active.nodes())
+	{
+		if (Node* parent = findCoveringNode(target, node))
+		{
+			covered.insert(parent);
+		}
+	}
 	for (size_t i = 0; i < target.size(); ++i)
 	{
-		TerrainOctreeNode* node = target.nodes()[i];
+		Node* node = target.nodes()[i];
 		if (node->isDirty() || !hasFreshReadyMesh(node->key(), seams[i]))
 		{
-			waitingTargets.insert(node);
-			if (auto* cover = findCoveringNode(active, node))
+			waiting.push_back(node);
+			held.insert(node);
+		}
+		else if (active.contains(node->key()) && !find(node->key())->pendingMesh)
+		{
+			continue;
+		}
+		changing.insert(node);
+		if (Node* cover = findCoveringNode(active, node); cover && cover != node)
+		{
+			covered.insert(node);
+			link(cover, node);
+		}
+	}
+
+	// Connect only changes bordering displayed terrain. Uncovered space can
+	// stream in incrementally, and unchanged leaves separate independent swaps.
+	for (size_t i = 0; i < target.size(); ++i)
+	{
+		Node* node = target.nodes()[i];
+		if (!changing.count(node) || !covered.count(node))
+		{
+			continue;
+		}
+		for (const auto& neighbor : seams[i].neighbors)
+		{
+			Node* other = target.findNode(neighbor.key);
+			if (changing.count(other) && (!covered.count(other) || node->key() < neighbor.key))
 			{
-				heldAncestors.insert(cover);
+				link(node, other);
+			}
+		}
+	}
+	for (size_t i = 0; i < waiting.size(); ++i)
+	{
+		auto it = linked.find(waiting[i]);
+		if (it == linked.end())
+		{
+			continue;
+		}
+		for (Node* node : it->second)
+		{
+			if (held.insert(node).second)
+			{
+				waiting.push_back(node);
 			}
 		}
 	}
 
 	TerrainRenderSet publish;
-	for (TerrainOctreeNode* node : target.nodes())
+	for (Node* node : target.nodes())
 	{
-		if (waitingTargets.count(node) || heldAncestors.count(findCoveringNode(active, node)))
-		{
-			continue;
-		}
-		if (!active.contains(node->key()) || find(node->key())->pendingMesh)
+		if (changing.count(node) && !held.count(node))
 		{
 			publish.addNode(node);
 		}
@@ -190,8 +245,8 @@ void TerrainMeshCache::publishReadyMeshes(const TerrainRenderSet& target,
 	{
 		// A waiting fine leaf holds its displayed ancestor. A waiting coarse
 		// leaf holds all displayed descendants, even across multiple levels.
-		if (!target.contains(node->key()) && !heldAncestors.count(node)
-			&& !waitingTargets.count(findCoveringNode(target, node)))
+		if (!target.contains(node->key()) && !held.count(node)
+			&& !held.count(findCoveringNode(target, node)))
 		{
 			remove.push_back(node->key());
 		}
@@ -267,13 +322,13 @@ void TerrainMeshCache::invalidateInBounds(const TerrainEditBounds& bounds, const
 		const TerrainRegion region = config.regionForKey(key);
 		const int stride = region.sampleStride(config.meshCellCount);
 		const int s = std::max(stride, 1);
-		const TerrainInt3 cellMax = region.cellMaxExclusive();
+		const vec3i cellMax = region.cellMaxExclusive();
 		// Stitching reads coarse corners two strides away, including the positive endpoint.
-		const TerrainInt3 paddedMin(
+		const vec3i paddedMin(
 			region.voxelMin.x - 2 * s,
 			region.voxelMin.y - 2 * s,
 			region.voxelMin.z - 2 * s);
-		const TerrainInt3 paddedMax(
+		const vec3i paddedMax(
 			cellMax.x + 2 * s + 1,
 			cellMax.y + 2 * s + 1,
 			cellMax.z + 2 * s + 1);

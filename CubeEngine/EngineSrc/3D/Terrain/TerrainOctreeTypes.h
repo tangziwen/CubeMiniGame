@@ -2,28 +2,13 @@
 
 #include "../../Math/AABB.h"
 #include "../../Math/vec3.h"
+#include "../../Math/vec3i.h"
 
 #include <cstddef>
 #include <functional>
 #include <string>
 
 namespace tzw {
-
-struct TerrainInt3
-{
-	int x = 0;
-	int y = 0;
-	int z = 0;
-
-	TerrainInt3() = default;
-	TerrainInt3(int theX, int theY, int theZ);
-
-	bool operator==(const TerrainInt3& other) const;
-	bool operator!=(const TerrainInt3& other) const;
-	TerrainInt3 operator+(const TerrainInt3& other) const;
-	TerrainInt3 operator-(const TerrainInt3& other) const;
-	TerrainInt3 operator*(int value) const;
-};
 
 struct TerrainNodeKey
 {
@@ -49,17 +34,17 @@ struct TerrainNodeKey
 
 struct TerrainRegion
 {
-	TerrainInt3 voxelMin;
+	vec3i voxelMin;
 	int cellSize = 0;
 
 	TerrainRegion() = default;
-	TerrainRegion(const TerrainInt3& theVoxelMin, int theCellSize);
+	TerrainRegion(const vec3i& theVoxelMin, int theCellSize);
 
-	TerrainInt3 cellMaxExclusive() const;
-	TerrainInt3 sampleMin() const;
-	TerrainInt3 sampleMaxInclusive() const;
-	bool containsCell(const TerrainInt3& voxel) const;
-	bool containsSample(const TerrainInt3& voxel) const;
+	vec3i cellMaxExclusive() const;
+	vec3i sampleMin() const;
+	vec3i sampleMaxInclusive() const;
+	bool containsCell(const vec3i& voxel) const;
+	bool containsSample(const vec3i& voxel) const;
 	int sampleStride(int meshCellCount) const;
 	int sampleLodPower(int meshCellCount) const;
 	vec3 worldMin(const vec3& mapOffset, float blockSize) const;
@@ -76,7 +61,7 @@ struct TerrainOctreeConfig
 	int maxDepth = 0;
 	float blockSize = 1.0f;
 	vec3 mapOffset;
-	TerrainInt3 domainSize = TerrainInt3(16, 16, 16);
+	vec3i domainSize = vec3i(16, 16, 16);
 
 	static TerrainOctreeConfig fromVoxelDomain(int widthVoxels, int heightVoxels, int depthVoxels,
 		int theMeshCellCount, float theBlockSize, const vec3& theMapOffset);
@@ -89,8 +74,8 @@ struct TerrainOctreeConfig
 
 struct TerrainEditBounds
 {
-	TerrainInt3 voxelMin;
-	TerrainInt3 voxelMaxExclusive;
+	vec3i voxelMin;
+	vec3i voxelMaxExclusive;
 };
 
 bool terrainIsPowerOfTwo(int value);
@@ -100,12 +85,6 @@ int terrainLog2(int value);
 } // namespace tzw
 
 namespace std {
-
-template<>
-struct hash<tzw::TerrainInt3>
-{
-	size_t operator()(const tzw::TerrainInt3& value) const noexcept;
-};
 
 template<>
 struct hash<tzw::TerrainNodeKey>

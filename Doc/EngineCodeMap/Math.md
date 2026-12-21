@@ -6,7 +6,7 @@ Engine math primitives for vectors, matrices, quaternions, bounds, rays, planes,
 
 ## Important Objects
 
-- `vec2`, `vec3`, `vec4`, `ivec2`: basic vector types; `vec3`/`vec4` have optional SIMD paths.
+- `vec2`, `vec3`, `vec4` are floating-point vectors. `vec2i` and `vec3i` are integer vectors. `vec3` and `vec4` have optional SIMD paths.
 - `Matrix44`: transform/projection matrix, inverse, transpose, decomposition, basis access, perspective/ortho/frustum setup.
 - `Quaternion`: Euler/axis/matrix/direction conversion and interpolation.
 - `AABB`: bounds update/merge/transform/split/intersection and distance helpers.

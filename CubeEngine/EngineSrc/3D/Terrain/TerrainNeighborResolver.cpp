@@ -4,7 +4,7 @@ namespace tzw {
 
 namespace
 {
-	int component(const TerrainInt3& value, int axis)
+	int component(const vec3i& value, int axis)
 	{
 		switch (axis)
 		{
@@ -32,8 +32,8 @@ namespace
 	uint8_t finerCoverageMaskForFace(const TerrainRegion& selfRegion,
 		const TerrainRegion& finerRegion, TerrainNeighborFace face)
 	{
-		const TerrainInt3 selfMax = selfRegion.cellMaxExclusive();
-		const TerrainInt3 finerMax = finerRegion.cellMaxExclusive();
+		const vec3i selfMax = selfRegion.cellMaxExclusive();
+		const vec3i finerMax = finerRegion.cellMaxExclusive();
 		int tangent0 = 0;
 		int tangent1 = 0;
 		faceTangentialAxes(face, tangent0, tangent1);
@@ -224,8 +224,8 @@ bool TerrainNeighborResolver::offsetKey(const TerrainNodeKey& key, TerrainNeighb
 bool TerrainNeighborResolver::touchesFace(const TerrainRegion& selfRegion,
 	const TerrainRegion& otherRegion, TerrainNeighborFace face) const
 {
-	const TerrainInt3 selfMax = selfRegion.cellMaxExclusive();
-	const TerrainInt3 otherMax = otherRegion.cellMaxExclusive();
+	const vec3i selfMax = selfRegion.cellMaxExclusive();
+	const vec3i otherMax = otherRegion.cellMaxExclusive();
 	switch (face)
 	{
 	case TerrainNeighborFace::NegativeX:

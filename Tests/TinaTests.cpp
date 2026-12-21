@@ -1,7 +1,9 @@
+#include "Tina/TinaBytecode.h"
 #include "Tina/TinaRunTime.h"
 
 #include <algorithm>
 #include <iostream>
+#include <sstream>
 
 namespace
 {
@@ -11,6 +13,45 @@ void require(bool condition, const char* message)
 {
     if (!condition)
         throw std::runtime_error(message);
+}
+
+void testBytecode(TinaCompiler& compiler, TinaRunTime& runtime)
+{
+    const auto original = compiler.compile(R"Tina(
+var bias = -7
+function add(n) { return n + bias }
+function apply(f, n) { return f(n) }
+function main() { return [apply(add, amount), "add", 1.25, true, false] }
+)Tina");
+    std::ostringstream output;
+    serializeTinaProgram(original, output);
+    auto bytes = output.str();
+    require(isTinaBytecode(bytes) && !isTinaBytecode("var x = 1"), "bytecode header detection");
+    const auto addName = bytes.find("add");
+    require(addName != std::string::npos && bytes.find("add", addName + 3) == std::string::npos,
+            "identifier and string literal share one bytecode string");
+
+    const auto restored = unserializeTinaProgram(bytes);
+    std::ostringstream rewritten;
+    serializeTinaProgram(restored, rewritten);
+    require(rewritten.str() == bytes, "deserialized TinaProgram preserves every encoded field");
+    const TinaBindings inputs{{"amount", TinaVal{20}}};
+    require(runtime.execute(&restored, "main", inputs).toStr() == "[13, add, 1.25, true, false]",
+            "restored program executes named entry with host globals and nested indirect calls");
+    require(runtime.execute(&restored).m_type == TinaValType::NIL,
+            "restored top-level statements take precedence over implicit main");
+
+    for (size_t size = 0; size < bytes.size(); ++size)
+    {
+        try
+        {
+            unserializeTinaProgram(std::string_view(bytes).substr(0, size));
+            throw std::runtime_error("truncated bytecode loaded successfully");
+        }
+        catch (const TinaError&)
+        {
+        }
+    }
 }
 
 void testAddressLifetime(TinaCompiler& compiler, TinaRunTime& runtime)
@@ -127,6 +168,7 @@ int main()
     {
         TinaCompiler compiler;
         TinaRunTime runtime;
+        testBytecode(compiler, runtime);
         testAddressLifetime(compiler, runtime);
         testDynamicStack(compiler, runtime);
         const auto execute = [&](const TinaProgram& program) { return runtime.execute(&program); };

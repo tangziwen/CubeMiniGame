@@ -16,9 +16,9 @@ namespace tzw {
 
 		TerrainNodeKey nodeKey;
 		TerrainMeshSeamSet seams;
-		TerrainInt3 sampleOrigin;
+		vec3i sampleOrigin;
 		int sampleStride = 0;
-		TerrainInt3 domainSize;
+		vec3i domainSize;
 		vec3 mapOffset;
 		float blockSize = 1.0f;
 

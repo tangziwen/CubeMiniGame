@@ -24,6 +24,7 @@ struct TerrainLodContext
 	float maxViewDistance = -1.0f;
 	int maxDepthOverride = -1;
 	bool forceLeaf = false;
+	bool keepDistantTerrain = false;
 };
 
 class TerrainLodSelector

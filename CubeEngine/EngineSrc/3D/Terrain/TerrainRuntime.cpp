@@ -74,9 +74,12 @@ void TerrainRuntime::resetStreaming()
 
 bool TerrainRuntime::updateTarget(const TerrainLodContext& context)
 {
-	const vec3& p = m_plannedLod.viewerPosition;
+	const auto& config = m_octree->config();
+	const float moveThreshold = context.keepDistantTerrain && !m_lodViewerPositionFrozen
+		? config.leafCellSize * config.blockSize * 0.25f : 0.0f;
 	if (m_hasTarget
-		&& p.x == context.viewerPosition.x && p.y == context.viewerPosition.y && p.z == context.viewerPosition.z
+		&& m_plannedLod.keepDistantTerrain == context.keepDistantTerrain
+		&& (m_plannedLod.viewerPosition - context.viewerPosition).squaredLength() <= moveThreshold * moveThreshold
 		&& m_plannedLod.maxViewDistance == context.maxViewDistance
 		&& !m_meshCache->stitchRequirementsChanged(*m_octree, *m_sampler, GameMap::shared(), m_runtimeSeconds))
 	{
@@ -98,7 +101,7 @@ bool TerrainRuntime::updateTarget(const TerrainLodContext& context)
 	return true;
 }
 
-void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float deltaSeconds)
+void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float deltaSeconds, const vec3* focus)
 {
 	if (!m_octree || !m_octree->isValid() || !sceneRoot)
 	{
@@ -107,18 +110,22 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 
 	m_runtimeSeconds += std::max(deltaSeconds, 0.0f);
 
-	// 1. Octree traversal based on viewer position
+	// Orbit views need detail around the ground focus, with the eye height
+	// still controlling how far to refine when zooming out.
+	const vec3 anchor = focus ? vec3(focus->x, viewerPosition.y, focus->z) : viewerPosition;
 	if (m_lodViewerPositionFrozen && !m_hasFrozenLodViewerPosition)
 	{
-		m_frozenLodViewerPosition = viewerPosition;
+		m_frozenLodViewerPosition = anchor;
 		m_hasFrozenLodViewerPosition = true;
 	}
 	const vec3& lodViewerPosition = m_lodViewerPositionFrozen
 		? m_frozenLodViewerPosition
-		: viewerPosition;
+		: anchor;
+	const vec3& buildPosition = focus && !m_lodViewerPositionFrozen ? *focus : lodViewerPosition;
 	TerrainLodContext lodContext;
 	lodContext.viewerPosition = lodViewerPosition;
 	lodContext.maxViewDistance = m_viewDistance;
+	lodContext.keepDistantTerrain = focus != nullptr;
 	const bool targetChanged = updateTarget(lodContext);
 	const TerrainRenderSet& renderSet = m_octree->renderSet();
 	const bool firstBatch = m_activeRenderSet.empty();
@@ -142,8 +149,8 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 		TerrainMeshBuildCandidate candidate;
 		candidate.node = node;
 		candidate.seams = &seams;
-		const vec3 low = bounds.min() - lodViewerPosition;
-		const vec3 high = lodViewerPosition - bounds.max();
+		const vec3 low = bounds.min() - buildPosition;
+		const vec3 high = buildPosition - bounds.max();
 		candidate.distance = std::max({0.0f, low.x, high.x})
 			+ std::max({0.0f, low.y, high.y}) + std::max({0.0f, low.z, high.z});
 		candidate.sampleLodPower = node->region().sampleLodPower(m_octree->config().meshCellCount);

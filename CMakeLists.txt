@@ -32,6 +32,15 @@ if(BUILD_TESTING)
     add_test(NAME TinaTests COMMAND TinaTests)
     add_test(NAME TinaCliLegacyScript COMMAND TinaCli run "${CMAKE_CURRENT_SOURCE_DIR}/TinaTest/test.tina")
     set_tests_properties(TinaCliLegacyScript PROPERTIES PASS_REGULAR_EXPRESSION "120")
+    set(TINA_TEST_BYTECODE "${CMAKE_CURRENT_BINARY_DIR}/tina-test-$<CONFIG>.tinac")
+    add_test(NAME TinaCliCompileBytecode COMMAND TinaCli compile "${CMAKE_CURRENT_SOURCE_DIR}/TinaTest/test.tina"
+        -o "${TINA_TEST_BYTECODE}")
+    set_tests_properties(TinaCliCompileBytecode PROPERTIES FIXTURES_SETUP TinaBytecode)
+    add_test(NAME TinaCliRunBytecode COMMAND TinaCli run "${TINA_TEST_BYTECODE}")
+    set_tests_properties(TinaCliRunBytecode PROPERTIES FIXTURES_REQUIRED TinaBytecode PASS_REGULAR_EXPRESSION "120")
+    add_test(NAME TinaCliDisasmBytecode COMMAND TinaCli disasm "${TINA_TEST_BYTECODE}")
+    set_tests_properties(TinaCliDisasmBytecode PROPERTIES FIXTURES_REQUIRED TinaBytecode
+        PASS_REGULAR_EXPRESSION "call r[0-9]+, r[0-9]+, r[0-9]+, 2")
 endif()
 
 if(NOT CUBEENGINE_BUILD_CLIENT)

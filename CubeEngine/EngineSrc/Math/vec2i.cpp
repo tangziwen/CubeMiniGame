@@ -1,14 +1,13 @@
-#include "ivec2.h"
+#include "vec2i.h"
 namespace tzw
 {
-	
-	ivec2::ivec2(int theX, int theY)
+	vec2i::vec2i(int theX, int theY)
 	{
 		x = theX;
 		y = theY;
 	}
 
-	ivec2::ivec2()
+	vec2i::vec2i()
 	{
 		x = 0;
 		y = 0;

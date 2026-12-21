@@ -11,7 +11,9 @@ namespace tzw {
 TerrainLodDecision TerrainLodSelector::select(const TerrainOctreeNode& node, const TerrainOctreeConfig& config,
 	const TerrainLodContext& context) const
 {
-	if (!config.isValid() || !node.canRender())
+	const vec3i& min = node.region().voxelMin;
+	if (!config.isValid() || !node.canRender()
+		|| min.x >= config.domainSize.x || min.y >= config.domainSize.y || min.z >= config.domainSize.z)
 	{
 		return TerrainLodDecision::DelayLoad;
 	}
@@ -22,7 +24,7 @@ TerrainLodDecision TerrainLodSelector::select(const TerrainOctreeNode& node, con
 		const float maxViewDistanceSq = context.maxViewDistance * context.maxViewDistance;
 		if (worldBounds.distanceSquaredToPointXZ(context.viewerPosition) > maxViewDistanceSq)
 		{
-			return TerrainLodDecision::DelayLoad;
+			return context.keepDistantTerrain ? TerrainLodDecision::RenderSelf : TerrainLodDecision::DelayLoad;
 		}
 	}
 
@@ -61,13 +63,26 @@ int TerrainLodSelector::updateCompatibleRenderSet(TerrainOctree& octree, Terrain
 		refined = false;
 		for (TerrainOctreeNode* node : octree.renderSet().nodes())
 		{
-			const auto seams = makeTerrainMeshSeams(octree, octree.renderSet(), *node);
-			for (const auto& neighbor : seams.neighbors)
+			// The cut is 2:1 balanced. A fine leaf touches at most seven
+			// coarser neighbors across the outer faces of its parent.
+			const TerrainNodeKey key = node->key();
+			if (key.level < 2)
 			{
-				if (neighbor.key.level >= node->key().level)
+				continue;
+			}
+			for (int mask = 1; mask < 8; ++mask)
+			{
+				TerrainNodeKey adjacent = key.parent();
+				if (mask & 1) adjacent.x += (key.x & 1) ? 1 : -1;
+				if (mask & 2) adjacent.y += (key.y & 1) ? 1 : -1;
+				if (mask & 4) adjacent.z += (key.z & 1) ? 1 : -1;
+				const auto* coarse = octree.renderSet().findNode(adjacent);
+				if (!coarse)
 				{
 					continue;
 				}
+				const TerrainMeshNeighbor neighbor{adjacent, coarse->region(),
+					coarse->region().sampleStride(octree.config().meshCellCount)};
 				if (!cache.canStitch(*node, neighbor, octree.config(), sampler, map, currentTimeSeconds)
 					&& octree.refineRenderNode(neighbor.key, context))
 				{

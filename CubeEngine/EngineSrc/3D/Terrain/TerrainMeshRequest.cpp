@@ -41,16 +41,16 @@ TerrainMeshSeamSet makeTerrainMeshSeams(const TerrainOctree& octree,
 			face.mode = TerrainMeshSeamMode::Invalid;
 		}
 	}
-	const TerrainInt3 selfMin = node.region().voxelMin;
-	const TerrainInt3 selfMax = node.region().cellMaxExclusive();
+	const vec3i selfMin = node.region().voxelMin;
+	const vec3i selfMax = node.region().cellMaxExclusive();
 	for (TerrainOctreeNode* neighbor : renderSet.nodes())
 	{
 		if (!neighbor || neighbor == &node)
 		{
 			continue;
 		}
-		const TerrainInt3 otherMin = neighbor->region().voxelMin;
-		const TerrainInt3 otherMax = neighbor->region().cellMaxExclusive();
+		const vec3i otherMin = neighbor->region().voxelMin;
+		const vec3i otherMax = neighbor->region().cellMaxExclusive();
 		if (otherMax.x < selfMin.x || otherMin.x > selfMax.x
 			|| otherMax.y < selfMin.y || otherMin.y > selfMax.y
 			|| otherMax.z < selfMin.z || otherMin.z > selfMax.z)

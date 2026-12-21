@@ -546,6 +546,10 @@ vec3 GameMap::worldPosToVoxelPos(vec3 pos)
 
 float GameMap::getHeight(vec2 posXZ)
 {
+	if (m_mapType == MapType::Plain)
+	{
+		return maxHeight();
+	}
 	return getNoiseValue(posXZ.x, 0.0, posXZ.y) + 32.f;
 }
 

@@ -24,7 +24,7 @@ public:
 	~TerrainRuntime();
 
 	void init(const TerrainOctreeConfig& config);
-	void update(const vec3& viewerPosition, Node* sceneRoot, float deltaSeconds);
+	void update(const vec3& viewerPosition, Node* sceneRoot, float deltaSeconds, const vec3* focus = nullptr);
 	void clear();
 
 	TerrainOctree* octree() const;

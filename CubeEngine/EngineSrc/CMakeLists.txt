@@ -192,7 +192,6 @@ set(ENGINE_SOURCES
     Log/LogSystem.cpp
     Math/AABB.cpp
     Math/Frustum.cpp
-    Math/ivec2.cpp
     Math/Matrix44.cpp
     Math/Quaternion.cpp
     Math/Ray.cpp
@@ -200,6 +199,7 @@ set(ENGINE_SOURCES
     Math/t_Plane.cpp
     Math/t_Sphere.cpp
     Math/vec2.cpp
+    Math/vec2i.cpp
     Math/vec3.cpp
     Math/vec4.cpp
     Mesh/InstancedMesh.cpp
@@ -460,7 +460,6 @@ set(ENGINE_HEADERS
     Log/LogSystem.h
     Math/AABB.h
     Math/Frustum.h
-    Math/ivec2.h
     Math/Matrix44.h
     Math/Plane.h
     Math/Quaternion.h
@@ -468,7 +467,9 @@ set(ENGINE_HEADERS
     Math/Rect.h
     Math/t_Sphere.h
     Math/vec2.h
+    Math/vec2i.h
     Math/vec3.h
+    Math/vec3i.h
     Math/vec4.h
     Mesh/InstanceData.h
     Mesh/InstancedMesh.h

@@ -16,7 +16,7 @@ struct TerrainSampleBuffer
 	int sampleLodPower = -1;
 	int minPadding = 0;
 	int maxPadding = 0;
-	TerrainInt3 sampleOrigin;
+	vec3i sampleOrigin;
 	TerrainRegion region;
 
 	void clear();
@@ -28,10 +28,10 @@ class TerrainSampler
 {
 public:
 	TerrainSampler();
-	explicit TerrainSampler(const TerrainInt3& domainSize);
+	explicit TerrainSampler(const vec3i& domainSize);
 
-	void setDomainSize(const TerrainInt3& domainSize);
-	const TerrainInt3& domainSize() const;
+	void setDomainSize(const vec3i& domainSize);
+	const vec3i& domainSize() const;
 
 	bool sample(const TerrainMeshRequest& request, TerrainSampleBuffer& outBuffer) const;
 	bool sample(GameMap* map, const TerrainMeshRequest& request, TerrainSampleBuffer& outBuffer) const;
@@ -39,10 +39,10 @@ public:
 		const TerrainMeshNeighbor& neighbor) const;
 
 private:
-	bool isInDomain(const TerrainInt3& sample) const;
+	bool isInDomain(const vec3i& sample) const;
 	voxelInfo makeEmptyVoxel() const;
 
-	TerrainInt3 m_domainSize;
+	vec3i m_domainSize;
 };
 
 } // namespace tzw

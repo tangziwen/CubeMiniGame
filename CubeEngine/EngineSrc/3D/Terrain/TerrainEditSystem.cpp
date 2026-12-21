@@ -65,8 +65,8 @@ namespace
 		auto& bounds = result.affectedBounds;
 		if (!result.changed)
 		{
-			bounds.voxelMin = TerrainInt3(x, y, z);
-			bounds.voxelMaxExclusive = TerrainInt3(x + 1, y + 1, z + 1);
+			bounds.voxelMin = vec3i(x, y, z);
+			bounds.voxelMaxExclusive = vec3i(x + 1, y + 1, z + 1);
 		}
 		else
 		{
@@ -290,8 +290,8 @@ TerrainEditResult TerrainEditSystem::applyInternal(const TerrainEditOperation& o
 		const int centerY = static_cast<int>(std::floor(vy));
 		const int centerZ = static_cast<int>(std::floor(vz));
 		const int searchSize = static_cast<int>(std::ceil(operation.radiusWorld / blockSize)) + 1;
-		bounds.voxelMin = TerrainInt3(centerX - searchSize, centerY - searchSize, centerZ - searchSize);
-		bounds.voxelMaxExclusive = TerrainInt3(centerX + searchSize + 1, centerY + searchSize + 1, centerZ + searchSize + 1);
+		bounds.voxelMin = vec3i(centerX - searchSize, centerY - searchSize, centerZ - searchSize);
+		bounds.voxelMaxExclusive = vec3i(centerX + searchSize + 1, centerY + searchSize + 1, centerZ + searchSize + 1);
 	}
 
 	for (int x = std::max(0, bounds.voxelMin.x); x < std::min(bounds.voxelMaxExclusive.x, m_map->widthVoxels()); ++x)
@@ -364,12 +364,20 @@ bool TerrainEditSystem::surfaceHeightNear(vec3 position, float reach, float& hei
 	const int x = static_cast<int>(std::floor(p.x)), z = static_cast<int>(std::floor(p.z));
 	const float tx = p.x - x, tz = p.z - z;
 	const float range = reach / step + 2;
-	const float a = columnSurface(m_map, x, z, p.y, range);
-	const float b = columnSurface(m_map, x + 1, z, p.y, range);
-	const float c = columnSurface(m_map, x, z + 1, p.y, range);
-	const float d = columnSurface(m_map, x + 1, z + 1, p.y, range);
-	height = m_map->getMapOffset().y + step * lerpDensity(lerpDensity(a, b, tx), lerpDensity(c, d, tx), tz);
-	return std::isfinite(height);
+	// A missing surface returns NaN. Only sample columns with nonzero weight.
+	auto rowHeight = [&](int row)
+	{
+		const float a = columnSurface(m_map, x, row, p.y, range);
+		return tx == 0.f ? a : lerpDensity(a, columnSurface(m_map, x + 1, row, p.y, range), tx);
+	};
+	const float first = rowHeight(z);
+	const float surface = tz == 0.f ? first : lerpDensity(first, rowHeight(z + 1), tz);
+	if (!std::isfinite(surface))
+	{
+		return false;
+	}
+	height = m_map->getMapOffset().y + step * surface;
+	return true;
 }
 
 TerrainEditResult TerrainEditSystem::applySurfaceBrush(const TerrainSurfaceBrush& brush)

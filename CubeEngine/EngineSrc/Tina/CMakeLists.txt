@@ -1,4 +1,6 @@
 add_library(Tina STATIC
+    TinaBytecode.cpp
+    TinaBytecode.h
     TinaCompiler.cpp
     TinaCompiler.h
     TinaParser.cpp

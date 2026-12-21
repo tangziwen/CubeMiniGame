@@ -3,6 +3,7 @@
 #include "3D/Terrain/TerrainMesher.h"
 #include "3D/Terrain/TerrainNeighborResolver.h"
 #include "3D/Terrain/TerrainSampler.h"
+#include "Math/Ray.h"
 
 #include <algorithm>
 #include <array>
@@ -95,6 +96,48 @@ struct MapFixture
     }
 };
 
+void testTerrainTypes(MapFixture& fixture)
+{
+    GameMap* map = fixture.map;
+    const auto manifest = (fixture.directory / "terrain.json").string();
+    const auto pages = (fixture.directory / "pages.bin").string();
+    // Start without any edited pages so every column must come from the selected generator.
+    std::ofstream(manifest) << R"({"Version":2,"WidthVoxels":64,"HeightVoxels":64,"DepthVoxels":64,
+        "BlockSize":1,"PageSize":64,"PageCount":0,"PageOrder":"LinearPageIdAscending",
+        "MaxHeight":10,"MinHeight":3,"ProceduralSeed":2026})";
+    if (!map->unserializeTerrainSnapshot(manifest, pages))
+    {
+        expect(false, "Initialize procedural terrain");
+        return;
+    }
+    for (auto type : {GameMap::MapType::Plain, GameMap::MapType::Noise})
+    {
+        map->setMapType(type);
+        const bool plain = type == GameMap::MapType::Plain;
+        const float h = map->getHeight(vec2(0, 0));
+        expect(map->serializeTerrainSnapshot(manifest, pages), "Save a procedural world without edits");
+        map->setMapType(plain ? GameMap::MapType::Noise : GameMap::MapType::Plain);
+        map->setMaxHeight(5);
+        expect(map->unserializeTerrainSnapshot(manifest, pages), "Reload the current terrain format");
+        expect(map->getMapType() == type && map->proceduralSeed() == 2026 && map->maxHeight() == 10
+            && map->getHeight(vec2(0, 0)) == h, "Restore terrain generator and parameters");
+        bool varied = false;
+        for (int x : {5, 19, 32, 59})
+        {
+            const vec3 p = map->voxelToWorldPos(x, 0, 32);
+            const float height = map->getHeight(p.xz());
+            varied |= std::abs(height - h) > 0.001f;
+            expect(!plain || height == 10.f, "Plain world uses the configured constant height");
+            const int y = static_cast<int>(std::floor(height));
+            expect(map->sampleVoxelDensity(x, y, 32) < 128 && map->sampleVoxelDensity(x, y + 1, 32) >= 128,
+                "Generated voxel columns cross the selected surface");
+            expect(map->sampleVoxelDensity(x, y, 32) == map->sampleProceduralVoxel(x, y, 32).w,
+                "Cached and direct density samples agree");
+        }
+        expect(varied == !plain, "Only natural terrain varies across columns");
+    }
+}
+
 void testSurfaceBrushes(MapFixture& fixture)
 {
     fixture.fill([](int, int y, int) { return y <= 20 ? 0 : 255; });
@@ -102,6 +145,20 @@ void testSurfaceBrushes(MapFixture& fixture)
     TerrainEditSystem edits;
     edits.bind(map, nullptr, nullptr);
     const vec3 offset = map->getMapOffset();
+    float boundaryHeight = 0;
+    for (const vec3& p : {vec3(63, 20, 31.5f), vec3(12.5f, 20, 63), vec3(63, 20, 63)})
+    {
+        expect(edits.surfaceHeightNear(offset + p, 2.f, boundaryHeight) && boundaryHeight == offset.y + 20.5f,
+            "Height at the last column does not require a sample outside the map");
+    }
+    expect(!edits.surfaceHeightNear(offset + vec3(63.5f, 20, 32), 2.f, boundaryHeight),
+        "Do not extend the surface beyond the last column");
+    map->writeVoxelDensity(11, 20, 10, 255);
+    map->writeVoxelDensity(11, 19, 10, 255);
+    map->writeVoxelDensity(11, 18, 10, 255);
+    expect(edits.surfaceHeightNear(offset + vec3(10, 20.5f, 10), 0.5f, boundaryHeight)
+        && !edits.surfaceHeightNear(offset + vec3(10.5f, 20.5f, 10), 0.5f, boundaryHeight),
+        "Skip zero-weight neighbors without bridging gaps");
     TerrainSurfaceBrush brush;
     brush.centerWorld = offset + vec3(32.f, 20.5f, 32.f);
     brush.radius = 3.f;
@@ -109,7 +166,7 @@ void testSurfaceBrushes(MapFixture& fixture)
     auto height = [&](int x)
     {
         float h = 0.f;
-        expect(edits.surfaceHeightNear(offset + vec3(x, 20.5f, 32), 12.f, h), "Find the edited surface");
+        expect(edits.surfaceHeightNear(offset + vec3(static_cast<float>(x), 20.5f, 32), 12.f, h), "Find the edited surface");
         return h - offset.y;
     };
 
@@ -159,7 +216,7 @@ struct SeamFixture
 
     SeamFixture(GameMap* map, int face)
         : octree(TerrainOctreeConfig::fromVoxelDomain(64, 64, 64, 16, 1, map->getMapOffset()))
-        , sampler(TerrainInt3(64, 64, 64))
+        , sampler(vec3i(64, 64, 64))
     {
         int fine[3] = { 2, 2, 2 };
         int coarse[3] = { 1, 1, 1 };
@@ -182,20 +239,30 @@ using PointKey = std::array<int, 3>;
 using TriangleKey = std::array<PointKey, 3>;
 using EdgeKey = std::array<PointKey, 2>;
 
-int countOpenSeamEdges(SeamFixture& fixture, int axis)
+bool hitsGround(const Mesh& mesh, const vec3& origin)
+{
+    const Ray ray(origin, vec3(0, -1, 0));
+    for (size_t i = 0; i < mesh.m_indices.size(); i += 3)
+    {
+        const vec3& a = mesh.m_vertices[mesh.m_indices[i]].m_pos;
+        const vec3& b = mesh.m_vertices[mesh.m_indices[i+1]].m_pos;
+        const vec3& c = mesh.m_vertices[mesh.m_indices[i+2]].m_pos;
+        if (vec3::CrossProduct(b-a, c-a).y > 0 && ray.intersectTriangle(a, b, c))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+template<typename GetMesh>
+int countOpenSeamEdges(const TerrainRenderSet& cut, const vec3& offset, int axis, GetMesh getMesh)
 {
     std::set<TriangleKey> triangles;
-    TerrainMesher mesher;
-    const vec3 offset = fixture.octree.config().mapOffset;
-    for (TerrainOctreeNode* node : fixture.octree.renderSet().nodes())
+    for (TerrainOctreeNode* node : cut.nodes())
     {
-        const auto seams = makeTerrainMeshSeams(fixture.octree, fixture.octree.renderSet(), *node);
-        const auto request = makeTerrainMeshRequest(*node, fixture.octree.config(), 1, seams);
-        TerrainSampleBuffer buffer;
-        expect(fixture.sampler.sample(request, buffer), "Sample seam mesh");
-        auto result = mesher.build(request, buffer);
-        expect(result.state == TerrainMeshState::Ready, "Build CPU seam mesh");
-        Mesh& mesh = *result.mesh;
+        const auto handle = getMesh(node);
+        const Mesh& mesh = *handle;
         for (size_t i = 0; i < mesh.m_indices.size(); i += 3)
         {
             TriangleKey triangle;
@@ -236,6 +303,124 @@ int countOpenSeamEdges(SeamFixture& fixture, int axis)
         openCount += nearSeam ? 1 : 0;
     }
     return openCount;
+}
+
+int countOpenSeamEdges(SeamFixture& fixture, int axis)
+{
+    TerrainMesher mesher;
+    const auto& cut = fixture.octree.renderSet();
+    return countOpenSeamEdges(cut, fixture.octree.config().mapOffset, axis, [&](TerrainOctreeNode* node)
+    {
+        const auto seams = makeTerrainMeshSeams(fixture.octree, cut, *node);
+        const auto request = makeTerrainMeshRequest(*node, fixture.octree.config(), 1, seams);
+        TerrainSampleBuffer buffer;
+        expect(fixture.sampler.sample(request, buffer), "Sample seam mesh");
+        auto result = mesher.build(request, buffer);
+        expect(result.state == TerrainMeshState::Ready, "Build CPU seam mesh");
+        return std::move(result.mesh);
+    });
+}
+
+void testStreamingSeams(MapFixture& fixture)
+{
+    fixture.fill([](int, int y, int) { return y <= 40 ? 0 : 255; });
+    const auto config = TerrainOctreeConfig::fromVoxelDomain(64,64,64,16,1,fixture.map->getMapOffset());
+    TerrainOctree octree(config);
+    TerrainMeshCache cache;
+    TerrainSampler sampler(config.domainSize);
+    TerrainMesher mesher;
+    TerrainRenderSet active;
+    auto& target = octree.renderSet();
+    auto* left = octree.ensureNode(TerrainNodeKey(1,0,1,1));
+    auto* right = octree.ensureNode(TerrainNodeKey(1,1,1,1));
+    auto* front = octree.ensureNode(TerrainNodeKey(1,1,1,0));
+    auto* diagonal = octree.ensureNode(TerrainNodeKey(1,0,1,0));
+    target.addNode(left);
+    target.addNode(right);
+    target.addNode(front);
+    target.addNode(diagonal);
+    const TerrainRenderSet coarse = target;
+    auto build = [&](TerrainOctreeNode* node)
+    {
+        auto request = cache.makeRequest(*node, config, makeTerrainMeshSeams(octree, target, *node));
+        TerrainSampleBuffer buffer;
+        expect(sampler.sample(request, buffer), "Sample streaming mesh");
+        cache.markRequested(request);
+        expect(cache.storePending(request, mesher.build(request, buffer).mesh), "Stage streaming mesh");
+        node->setDirty(false);
+    };
+    auto publish = [&]
+    {
+        std::vector<TerrainMeshSeamSet> seams;
+        for (auto* node : target.nodes())
+        {
+            seams.push_back(makeTerrainMeshSeams(octree, target, *node));
+        }
+        cache.publishReadyMeshes(target, seams, active);
+        const int open = countOpenSeamEdges(active, config.mapOffset, 0, [&](TerrainOctreeNode* node)
+        {
+            return cache.find(node->key())->mesh.get();
+        });
+        if (open) std::cerr << "Streaming seam has " << open << " open edges\n";
+        expect(open == 0, "Every displayed frame must close the seam");
+        bool flatNormals = true;
+        int seamVertices = 0;
+        for (auto* node : active.nodes())
+        {
+            const auto& mesh = *cache.find(node->key())->mesh;
+            for (auto index : mesh.m_indices)
+            {
+                const auto& vertex = mesh.m_vertices[index];
+                const vec3 p = vertex.m_pos - config.mapOffset;
+                if (std::abs(p.x - 32) < 2 && p.z > 28 && p.z < 61)
+                {
+                    ++seamVertices;
+                    flatNormals &= (vertex.m_normal - vec3(0, 1, 0)).squaredLength() < 1e-8f;
+                }
+            }
+        }
+        expect(seamVertices > 0 && flatNormals, "The flat seam must stay lit uniformly during LOD handoffs");
+        for (float z = 29.125f; z < 61; z += 1.0f)
+        {
+            for (float x = 30.25f; x < 34; x += 0.5f)
+            {
+                const vec3 origin = config.mapOffset + vec3(x, 64, z);
+                expect(std::any_of(active.nodes().begin(), active.nodes().end(), [&](TerrainOctreeNode* node)
+                {
+                    return hitsGround(*cache.find(node->key())->mesh, origin);
+                }), "A top-down ray must hit front-facing ground throughout the handoff");
+            }
+        }
+        cache.releaseRetiredMeshes();
+    };
+    for (auto* node : coarse.nodes())
+    {
+        build(node);
+    }
+    publish();
+    expect(octree.refineRenderNode(right->key(), TerrainLodContext()), "Refine the right branch");
+    build(left);
+    publish();
+    build(front);
+    for (int i = 0; i < 8; ++i)
+    {
+        build(right->child(i));
+        publish();
+    }
+    expect(active.contains(right->key()), "Wait for the last diagonal seam in an L-shaped junction");
+    build(diagonal);
+    publish();
+    expect(active.size() == 11, "Publish the refined branch with its rebuilt neighbors");
+
+    target = coarse;
+    build(right);
+    publish();
+    build(front);
+    build(diagonal);
+    publish();
+    build(left);
+    publish();
+    expect(active.size() == coarse.size(), "Publish the coarser branch with its rebuilt neighbors");
 }
 
 void testCurvedSeams(MapFixture& mapFixture)
@@ -285,6 +470,29 @@ void testCompatiblePlane(MapFixture& mapFixture)
     }
 }
 
+void testZeroGradient(MapFixture& fixture)
+{
+    // Two opposite solid corners give a Surface Nets vertex at a stationary point.
+    fixture.fill([](int x, int y, int z)
+    {
+        return x == y && y == z && (x == 40 || x == 41) ? 0 : 255;
+    });
+    SeamFixture seam(fixture.map, 0);
+    const auto& config = seam.octree.config();
+    const auto request = makeTerrainMeshRequest(*seam.octree.ensureNode(seam.fineKey), config, 1, {});
+    TerrainSampleBuffer buffer;
+    expect(seam.sampler.sample(request, buffer), "Sample a cell with opposing crossings");
+    auto result = TerrainMesher().build(request, buffer);
+    const auto& vertices = result.mesh->m_vertices;
+    const vec3 center = config.mapOffset + vec3(40.5f);
+    auto it = std::find_if(vertices.begin(), vertices.end(), [&](const VertexData& vertex)
+    {
+        return (vertex.m_pos - center).squaredLength() < 1e-8f;
+    });
+    expect(it != vertices.end() && (it->m_normal - vec3(1, 0, 0)).squaredLength() < 1e-8f,
+        "A zero gradient falls back to the first outward crossing");
+}
+
 void testEditRechecksCompatibility(MapFixture& mapFixture)
 {
     mapFixture.fill([](int, int, int) { return static_cast<unsigned char>(255); });
@@ -297,8 +505,8 @@ void testEditRechecksCompatibility(MapFixture& mapFixture)
     };
     expect(update() == 0, "Empty seam is compatible before editing");
     TerrainEditBounds edit;
-    edit.voxelMin = TerrainInt3(31, 40, 40);
-    edit.voxelMaxExclusive = TerrainInt3(32, 41, 41);
+    edit.voxelMin = vec3i(31, 40, 40);
+    edit.voxelMaxExclusive = vec3i(32, 41, 41);
     auto write = [&](unsigned char density)
     {
         expect(mapFixture.map->writeVoxelDensity(31, 40, 40, density), "Edit seam fixture density");
@@ -310,7 +518,7 @@ void testEditRechecksCompatibility(MapFixture& mapFixture)
     auto cachedPair = [&] {
         return fixture.cache.find(fixture.fineKey)->stitchCompatibility.count(fixture.coarseKey) != 0;
     };
-    TerrainEditBounds interior{TerrainInt3(39,39,39), TerrainInt3(40,40,40)};
+    TerrainEditBounds interior{vec3i(39,39,39), vec3i(40,40,40)};
     fixture.cache.invalidateInBounds(interior, fixture.octree.config());
     expect(cachedPair() && !changed(), "An interior edit preserves the cached boundary check");
     fixture.cache.invalidateInBounds(edit, fixture.octree.config(), false);
@@ -351,8 +559,8 @@ void testEditFootprint()
                     int p[3] = {36 * stride, 36 * stride, 36 * stride};
                     p[axis] = side < 0 ? origin - 2 * stride - outside : end + 2 * stride + outside;
                     TerrainEditBounds edit;
-                    edit.voxelMin = TerrainInt3(p[0], p[1], p[2]);
-                    edit.voxelMaxExclusive = edit.voxelMin + TerrainInt3(1, 1, 1);
+                    edit.voxelMin = vec3i(p[0], p[1], p[2]);
+                    edit.voxelMaxExclusive = edit.voxelMin + vec3i(1, 1, 1);
                     for (auto state : { TerrainMeshState::Ready, TerrainMeshState::Empty })
                     {
                         auto& entry = cache.ensure(key);
@@ -382,6 +590,8 @@ void testMixedCut(MapFixture& fixture)
         {-2,1,1,0}, {-2,1,1,1}, {-2,1,1,6}, {-1,2,1,3} };
     for (const auto& plane : planes)
     {
+        const vec3 expectedNormal = vec3(static_cast<float>(plane[0]), static_cast<float>(plane[1]),
+            static_cast<float>(plane[2])).normalized();
         fixture.fill([&](int x, int y, int z)
         {
             return static_cast<unsigned char>(std::clamp(std::lround(127.5 + 16 *
@@ -390,7 +600,7 @@ void testMixedCut(MapFixture& fixture)
         for (int refinedChild = 0; refinedChild < 8; ++refinedChild)
         {
             TerrainOctree octree(config);
-            TerrainSampler sampler(TerrainInt3(64, 64, 64));
+            TerrainSampler sampler(vec3i(64, 64, 64));
             TerrainMesher mesher;
             for (int i = 0; i < 8; ++i)
             {
@@ -410,7 +620,7 @@ void testMixedCut(MapFixture& fixture)
             std::map<TriangleKey, int> triangles;
             std::map<EdgeKey, int> edges;
             std::map<EdgeKey, int> orientations;
-            int degenerate = 0, wrongWinding = 0;
+            int degenerate = 0, wrongWinding = 0, wrongNormals = 0;
             auto interior = [](const PointKey& p)
             {
                 return p[0] > 20000 && p[0] < 620000 && p[1] > 20000 && p[1] < 620000
@@ -435,10 +645,15 @@ void testMixedCut(MapFixture& fixture)
                     vec3 positions[3];
                     for (int j = 0; j < 3; ++j)
                     {
-                        positions[j] = mesh.m_vertices[mesh.m_indices[i+j]].m_pos - config.mapOffset;
+                        const auto& vertex = mesh.m_vertices[mesh.m_indices[i+j]];
+                        positions[j] = vertex.m_pos - config.mapOffset;
                         const vec3& p = positions[j];
                         triangle[j] = {static_cast<int>(std::lround(p.x * 10000)),
                             static_cast<int>(std::lround(p.y * 10000)), static_cast<int>(std::lround(p.z * 10000))};
+                        if (interior(triangle[j]) && (vertex.m_normal - expectedNormal).squaredLength() > 0.001f)
+                        {
+                            ++wrongNormals;
+                        }
                     }
                     if (interior(triangle[0]) && interior(triangle[1]) && interior(triangle[2]))
                     {
@@ -467,6 +682,7 @@ void testMixedCut(MapFixture& fixture)
                     ++triangles[triangle];
                 }
             }
+            expect(wrongNormals == 0, "Inclined and axis-aligned plane normals must point toward air");
             int duplicates = 0, open = 0, nonmanifold = 0, inconsistent = 0;
             for (const auto& pair : triangles)
             {
@@ -495,25 +711,19 @@ void testMixedCut(MapFixture& fixture)
     }
 }
 
-void testClosedCurvedCut(MapFixture& fixture)
+void checkClosedCuts(MapFixture& fixture, int size, const std::vector<int>& masks)
 {
-    fixture.fill([](int x, int y, int z)
+    for (int refinedMask : masks)
     {
-        const double dx = x - 31.3, dy = y - 30.7, dz = z - 31.8;
-        return static_cast<unsigned char>(std::clamp(std::lround(127.5 + 32 *
-            (std::sqrt(dx*dx + dy*dy + dz*dz) - 10.0)), 0l, 255l));
-    });
-    for (int refined = 0; refined < 8; ++refined)
-    {
-        const auto config = TerrainOctreeConfig::fromVoxelDomain(64,64,64,16,1,fixture.map->getMapOffset());
+        const auto config = TerrainOctreeConfig::fromVoxelDomain(size,size,size,size/4,1,fixture.map->getMapOffset());
         TerrainOctree octree(config);
         TerrainMeshCache cache;
-        TerrainSampler sampler(TerrainInt3(64,64,64));
+        TerrainSampler sampler(config.domainSize);
         TerrainMesher mesher;
         for (int i = 0; i < 8; ++i)
         {
             const auto key = TerrainNodeKey().child(i);
-            if (i == refined)
+            if (refinedMask & (1 << i))
             {
                 for (int j = 0; j < 8; ++j)
                 {
@@ -528,7 +738,19 @@ void testClosedCurvedCut(MapFixture& fixture)
         TerrainLodContext context;
         octree.lodSelector().updateCompatibleRenderSet(octree,cache,sampler,fixture.map,context);
         std::map<EdgeKey,int> edges;
+        std::map<EdgeKey,int> orientation;
+        std::map<PointKey, vec3> normals;
+        bool consistentNormals = true;
         std::set<TriangleKey> triangles;
+        std::vector<vec3> uncovered;
+        const float center = size * 0.5f;
+        for (float x = -1.875f; x < 2; x += 0.5f)
+        {
+            for (float z = -1.75f; z < 2; z += 0.5f)
+            {
+                uncovered.push_back(config.mapOffset + vec3(center+x, static_cast<float>(size), center+z));
+            }
+        }
         for (auto* node : octree.renderSet().nodes())
         {
             const auto request = makeTerrainMeshRequest(*node,config,1,
@@ -537,37 +759,75 @@ void testClosedCurvedCut(MapFixture& fixture)
             expect(sampler.sample(request,buffer), "Sample curved cut");
             auto result = mesher.build(request,buffer);
             const Mesh& mesh = *result.mesh;
+            uncovered.erase(std::remove_if(uncovered.begin(), uncovered.end(), [&](const vec3& origin)
+            {
+                return hitsGround(mesh, origin);
+            }), uncovered.end());
             for (size_t i=0;i<mesh.m_indices.size();i+=3)
             {
                 TriangleKey triangle;
                 for (int j=0;j<3;++j)
                 {
-                    const vec3 p=mesh.m_vertices[mesh.m_indices[i+j]].m_pos-config.mapOffset;
+                    const auto& vertex = mesh.m_vertices[mesh.m_indices[i+j]];
+                    const vec3 p = vertex.m_pos - config.mapOffset;
                     triangle[j]={static_cast<int>(std::lround(p.x*10000)),
                         static_cast<int>(std::lround(p.y*10000)),static_cast<int>(std::lround(p.z*10000))};
+                    const vec3& normal = normals.emplace(triangle[j], vertex.m_normal).first->second;
+                    consistentNormals &= std::abs(normal.squaredLength() - 1.f) < 0.001f
+                        && (normal - vertex.m_normal).squaredLength() < 1e-8f;
                 }
                 for (int j=0;j<3;++j)
                 {
                     EdgeKey edge={triangle[j],triangle[(j+1)%3]};
+                    const int direction = edge[0] < edge[1] ? 1 : -1;
                     std::sort(edge.begin(),edge.end());
                     ++edges[edge];
+                    orientation[edge] += direction;
                 }
                 std::sort(triangle.begin(),triangle.end());
                 expect(triangles.insert(triangle).second,"Curved cut must not emit duplicate triangles");
             }
         }
         expect(!triangles.empty(),"Curved cut must contain a surface");
+        expect(consistentNormals, "Shared vertices on a curved cut need identical unit normals");
+        expect(uncovered.empty(), "No top-down holes at a mixed LOD junction");
         int invalid=0;
         for (const auto& pair : edges)
         {
-            invalid += pair.second != 2;
+            invalid += pair.second != 2 || orientation[pair.first] != 0;
         }
         if (invalid)
         {
-            std::cerr << "Curved cut " << refined << " invalid edges: " << invalid << '\n';
+            std::cerr << "Refinement mask " << refinedMask << " invalid edges: " << invalid << '\n';
         }
         expect(invalid==0,"Entire closed curved cut must be watertight and manifold");
     }
+}
+
+void testClosedCurvedCut(MapFixture& fixture)
+{
+    fixture.fill([](int x, int y, int z)
+    {
+        const double dx = x - 31.3, dy = y - 30.7, dz = z - 31.8;
+        return static_cast<unsigned char>(std::clamp(std::lround(127.5 + 32 *
+            (std::sqrt(dx*dx + dy*dy + dz*dz) - 10.0)), 0l, 255l));
+    });
+    checkClosedCuts(fixture, 64, {1,2,4,8,16,32,64,128});
+
+    // A ledge crosses the coarse edge (8,8,8)..(8,8,10) twice. Both adjacent
+    // coarse cells still have vertices, so vertex existence alone is insufficient.
+    fixture.fill([](int x, int y, int z)
+    {
+        const bool ledge = x == 8 && y == 8 && z == 9;
+        const bool slope = x >= 3 && x <= 13 && z >= 3 && z <= 13 && y >= 3 && 2*y <= 15 + x - 8;
+        return ledge || slope ? 0 : 255;
+    });
+    std::vector<int> masks;
+    for (int mask = 0; mask < 256; ++mask)
+    {
+        masks.push_back(mask);
+    }
+    checkClosedCuts(fixture, 16, masks);
 }
 
 void testDiagonalCompatibility(MapFixture& fixture)
@@ -578,7 +838,7 @@ void testDiagonalCompatibility(MapFixture& fixture)
     {
         TerrainOctree octree(config);
         TerrainMeshCache cache;
-        TerrainSampler sampler(TerrainInt3(64,64,64));
+        TerrainSampler sampler(vec3i(64,64,64));
         const TerrainNodeKey fineKey(2,2,2,2);
         const TerrainNodeKey coarseKey(1,0,0,contactAxes==3?0:1);
         auto reset=[&]()
@@ -591,11 +851,11 @@ void testDiagonalCompatibility(MapFixture& fixture)
         TerrainLodContext context;
         expect(octree.lodSelector().updateCompatibleRenderSet(octree,cache,sampler,fixture.map,context)==0,
             "Empty diagonal contact is compatible");
-        const TerrainInt3 point(31,31,contactAxes==3?31:40);
+        const vec3i point(31,31,contactAxes==3?31:40);
         expect(fixture.map->writeVoxelDensity(point.x,point.y,point.z,0),"Write diagonal fine-only feature");
         TerrainEditBounds edit;
         edit.voxelMin=point;
-        edit.voxelMaxExclusive=point+TerrainInt3(1,1,1);
+        edit.voxelMaxExclusive=point+vec3i(1,1,1);
         cache.invalidateInBounds(edit,config);
         expect(octree.lodSelector().updateCompatibleRenderSet(octree,cache,sampler,fixture.map,context)>0,
             "A missing coarse dual vertex at an edge/corner must refine its owner");
@@ -698,6 +958,38 @@ void testAtomicMeshCommit()
     expect(cache.find(target.nodes()[0]->key())->pendingMesh == nullptr, "Editing must discard pending results");
 }
 
+void testOverviewCoverage()
+{
+    const auto config = TerrainOctreeConfig::fromVoxelDomain(512,128,512,16,1,vec3(0,0,0));
+    TerrainOctree octree(config);
+    TerrainLodContext context;
+    context.viewerPosition = vec3(64,200,64);
+    context.maxViewDistance = 200;
+    octree.update(context);
+    auto covers = [&](const vec3i& point)
+    {
+        const auto& nodes = octree.renderSet().nodes();
+        return std::any_of(nodes.begin(), nodes.end(), [&](TerrainOctreeNode* node)
+        {
+            return node->region().containsCell(point);
+        });
+    };
+    expect(!covers(vec3i(500,10,500)), "Distance-limited views may unload distant terrain");
+    context.keepDistantTerrain = true;
+    octree.update(context);
+    for (int x = 0; x < 512; x += 16)
+    {
+        for (int z = 0; z < 512; z += 16)
+        {
+            expect(covers(vec3i(x,10,z)), "Keep the ground covered throughout the overview");
+        }
+    }
+    for (auto* node : octree.renderSet().nodes())
+    {
+        expect(node->region().voxelMin.y < config.domainSize.y, "Skip octree padding above the map");
+    }
+}
+
 void testLocalHandoffs()
 {
     const auto config = TerrainOctreeConfig::fromVoxelDomain(128,128,128,16,1,vec3());
@@ -783,8 +1075,10 @@ int main()
 {
     tzw::EngineDef::isUseVulkan = true;
     MapFixture mapFixture;
+    testTerrainTypes(mapFixture);
     testCurvedSeams(mapFixture);
     testCompatiblePlane(mapFixture);
+    testZeroGradient(mapFixture);
     testEditRechecksCompatibility(mapFixture);
     testEditFootprint();
     testSurfaceBrushes(mapFixture);
@@ -793,6 +1087,8 @@ int main()
     testDiagonalCompatibility(mapFixture);
     testDiagonalBalance();
     testDiagonalSeamIdentity();
+    testStreamingSeams(mapFixture);
+    testOverviewCoverage();
     testAtomicMeshCommit();
     testLocalHandoffs();
     return failures == 0 ? 0 : 1;

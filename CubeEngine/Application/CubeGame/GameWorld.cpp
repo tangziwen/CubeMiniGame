@@ -38,6 +38,23 @@ namespace tzw {
 
 namespace
 {
+void initTerrainMap(const WorldInfo& world, int width, int depth, int height, float ratio)
+{
+	GameMapInitInfo info;
+	info.ratio = ratio;
+	info.widthVoxels = width;
+	info.depthVoxels = depth;
+	info.heightVoxels = height;
+	info.blockSize = BLOCK_SIZE;
+	info.proceduralSeed = world.m_proceduralSeed;
+	auto* map = GameMap::shared();
+	// The world option IDs and the snapshot's MapType enum have opposite ordering.
+	map->setMapType(world.m_terrainProceduralType == 0 ? GameMap::MapType::Plain : GameMap::MapType::Noise);
+	map->setMaxHeight(10);
+	map->setMinHeight(3);
+	map->init(info);
+}
+
 bool writeJsonFile(const std::filesystem::path& filePath, const rapidjson::Value& value)
 {
 	const std::string pathString = filePath.string();
@@ -102,14 +119,7 @@ void GameWorld::createWorld(Scene *scene, int widthVoxels, int depthVoxels, int 
     m_width = widthVoxels;
     m_depth = depthVoxels;
     m_height = heightVoxels;
-	GameMapInitInfo mapInfo;
-	mapInfo.ratio = ratio;
-	mapInfo.widthVoxels = widthVoxels;
-	mapInfo.depthVoxels = depthVoxels;
-	mapInfo.heightVoxels = heightVoxels;
-	mapInfo.blockSize = BLOCK_SIZE;
-	mapInfo.proceduralSeed = m_currWorldInfo.m_proceduralSeed;
-	GameMap::shared()->init(mapInfo);
+	initTerrainMap(m_currWorldInfo, widthVoxels, depthVoxels, heightVoxels, ratio);
 	CropSystem::shared()->initFromFile();
 
 	vec3 mapOffset = GameMap::shared()->getMapOffset();
@@ -132,14 +142,7 @@ void GameWorld::createWorldFromFile(Scene* scene, int widthVoxels, int depthVoxe
 	m_width = widthVoxels;
     m_depth = depthVoxels;
     m_height = heightVoxels;
-	GameMapInitInfo mapInfo;
-	mapInfo.ratio = ratio;
-	mapInfo.widthVoxels = widthVoxels;
-	mapInfo.depthVoxels = depthVoxels;
-	mapInfo.heightVoxels = heightVoxels;
-	mapInfo.blockSize = BLOCK_SIZE;
-	mapInfo.proceduralSeed = m_currWorldInfo.m_proceduralSeed;
-	GameMap::shared()->init(mapInfo);
+	initTerrainMap(m_currWorldInfo, widthVoxels, depthVoxels, heightVoxels, ratio);
 	CropSystem::shared()->initFromFile();
 	auto worldLocation = getWorldLocation();
 	const std::filesystem::path terrainManifestPath = worldLocation / "Terrain.json";
@@ -202,7 +205,10 @@ void GameWorld::onFrameUpdate(float delta)
 	{
 		Camera* viewCamera = m_scene->defaultCamera();
 		const vec3 viewerPosition = viewCamera ? viewCamera->getTransform().getTranslation() : m_player->getPos();
-		m_terrainRuntime->update(viewerPosition, m_mainRoot, delta);
+		EditorCamera* editor = m_player ? m_player->editorCamera() : nullptr;
+		const vec3* focus = editor && viewCamera == editor && editor->mode() == EditorCamera::Mode::CityBuilder
+			? &editor->focusPosition() : nullptr;
+		m_terrainRuntime->update(viewerPosition, m_mainRoot, delta, focus);
 	}
 	if (m_railSystem)
 	{
@@ -223,11 +229,6 @@ void GameWorld::startGame(WorldInfo worldInfo)
 	{
 		auto player = new CubePlayer(m_mainRoot);
 		GameWorld::shared()->setPlayer(player);
-		//m_mainRoot->addChild(player);
-			//init UI
-		GameMap::shared()->setMapType(GameMap::MapType::Noise);
-		GameMap::shared()->setMaxHeight(10);
-		GameMap::shared()->setMinHeight(3);
 		Tmisc::DurationBegin();
 		createWorld(g_GetCurrScene(), GAME_MAP_WIDTH_VOXELS, GAME_MAP_DEPTH_VOXELS, GAME_MAP_HEIGHT_VOXELS, 0.05);
 		tlog("init chunk cost : %d", Tmisc::DurationEnd());
@@ -258,11 +259,6 @@ void GameWorld::loadGame(std::string worldName)
 	{
 		auto player = new CubePlayer(m_mainRoot);
 		GameWorld::shared()->setPlayer(player);
-		//m_mainRoot->addChild(player);
-		//init UI
-		GameMap::shared()->setMapType(GameMap::MapType::Noise);
-		GameMap::shared()->setMaxHeight(10);
-		GameMap::shared()->setMinHeight(3);
 		createWorldFromFile(g_GetCurrScene(), GAME_MAP_WIDTH_VOXELS, GAME_MAP_DEPTH_VOXELS, GAME_MAP_HEIGHT_VOXELS, 0.05, "");
 		loadPlayerInfo();
 	}));

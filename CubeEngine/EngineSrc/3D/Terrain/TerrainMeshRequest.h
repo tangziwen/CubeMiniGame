@@ -72,7 +72,7 @@ struct TerrainMeshRequest
 
 	TerrainMeshSeamSet seams;
 	uint32_t seamSignature = 0;
-	TerrainInt3 domainSize;
+	vec3i domainSize;
 
 	bool isValid() const;
 };

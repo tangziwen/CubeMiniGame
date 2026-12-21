@@ -25,23 +25,30 @@ namespace {
 		return (a - b).squaredLength() <= 1e-8f;
 	}
 
-	const std::array<std::array<std::array<int, 3>, 2>, 12>& edgePairs()
+	// Corner index bits are x, y, z from least to most significant.
+	constexpr vec3i cellCorners[] = {
+		{0,0,0}, {1,0,0}, {0,1,0}, {1,1,0},
+		{0,0,1}, {1,0,1}, {0,1,1}, {1,1,1}
+	};
+	constexpr int cellEdges[][2] = {
+		{0,1}, {1,3}, {3,2}, {2,0},
+		{4,5}, {5,7}, {7,6}, {6,4},
+		{0,4}, {1,5}, {3,7}, {2,6}
+	};
+
+	vec3 cellNormal(const std::array<unsigned char, 8>& d, const vec3& p, const vec3& fallback)
 	{
-		static const std::array<std::array<std::array<int, 3>, 2>, 12> pairs = {{
-			{{{{0, 0, 0}}, {{1, 0, 0}}}},
-			{{{{1, 0, 0}}, {{1, 1, 0}}}},
-			{{{{1, 1, 0}}, {{0, 1, 0}}}},
-			{{{{0, 1, 0}}, {{0, 0, 0}}}},
-			{{{{0, 0, 1}}, {{1, 0, 1}}}},
-			{{{{1, 0, 1}}, {{1, 1, 1}}}},
-			{{{{1, 1, 1}}, {{0, 1, 1}}}},
-			{{{{0, 1, 1}}, {{0, 0, 1}}}},
-			{{{{0, 0, 0}}, {{0, 0, 1}}}},
-			{{{{1, 0, 0}}, {{1, 0, 1}}}},
-			{{{{1, 1, 0}}, {{1, 1, 1}}}},
-			{{{{0, 1, 0}}, {{0, 1, 1}}}}
-		}};
-		return pairs;
+		// Differentiate the owning cell's trilinear density at its dual vertex.
+		// Each derivative interpolates the four parallel edge differences.
+		auto bilerp = [](int a00, int a10, int a01, int a11, float u, float v)
+		{
+			return (a00 + (a10 - a00) * u) * (1 - v) + (a01 + (a11 - a01) * u) * v;
+		};
+		const vec3 gradient(
+			bilerp(d[1] - d[0], d[3] - d[2], d[5] - d[4], d[7] - d[6], p.y, p.z),
+			bilerp(d[2] - d[0], d[3] - d[1], d[6] - d[4], d[7] - d[5], p.x, p.z),
+			bilerp(d[4] - d[0], d[5] - d[1], d[6] - d[2], d[7] - d[3], p.x, p.y));
+		return safeNormalized(gradient, fallback);
 	}
 
 	VertexData makeVertexData(vec3 position, const voxelInfo& voxel)
@@ -178,8 +185,19 @@ void SurfaceNets::generate(Mesh* mesh, const voxelInfo* srcData,
 		return;
 	}
 
+	// Every emitted edge crosses the isosurface in this buffer, even when
+	// some of its incident vertices snap to coarse cells outside the halo.
+	const bool firstInside = srcData[0].w < config.isoLevel;
+	if (std::all_of(srcData, srcData + size * size * size, [&](const voxelInfo& voxel)
+	{
+		return (voxel.w < config.isoLevel) == firstInside;
+	}))
+	{
+		return;
+	}
+
 	GameMap* map = GameMap::shared();
-	auto density = [&](const TerrainInt3& point) -> unsigned char
+	auto density = [&](const vec3i& point) -> unsigned char
 	{
 		if (point.x < 0 || point.y < 0 || point.z < 0
 			|| point.x >= config.domainSize.x || point.y >= config.domainSize.y
@@ -187,11 +205,11 @@ void SurfaceNets::generate(Mesh* mesh, const voxelInfo* srcData,
 		{
 			return 255;
 		}
-		const TerrainInt3 delta = point - config.sampleOrigin;
+		const vec3i delta = point - config.sampleOrigin;
 		if (delta.x >= 0 && delta.y >= 0 && delta.z >= 0
 			&& delta.x % stride == 0 && delta.y % stride == 0 && delta.z % stride == 0)
 		{
-			const TerrainInt3 local(delta.x / stride, delta.y / stride, delta.z / stride);
+			const vec3i local = delta / stride;
 			if (local.x < size && local.y < size && local.z < size)
 			{
 				return getValue(srcData, size, local.x, local.y, local.z);
@@ -201,7 +219,7 @@ void SurfaceNets::generate(Mesh* mesh, const voxelInfo* srcData,
 	};
 
 	std::vector<CellVertex> cells(size * size * size);
-	std::map<std::array<int, 4>, int> vertices;
+	std::map<std::array<int, 4>, int> snappedVertices;
 	for (int x = first - 1; x <= end; ++x)
 	{
 		for (int y = first - 1; y <= end; ++y)
@@ -211,15 +229,18 @@ void SurfaceNets::generate(Mesh* mesh, const voxelInfo* srcData,
 				CellVertex& cell = cells[getIndex(x, y, z, size)];
 				cell.owner = config.nodeKey;
 				cell.stride = stride;
-				const TerrainInt3 point = config.sampleOrigin + TerrainInt3(x, y, z) * stride;
+				const vec3i point = config.sampleOrigin + vec3i(x, y, z) * stride;
 				// Snap only halo cells into their actual coarse owner; interior cells stay fine.
-				for (const TerrainMeshNeighbor& neighbor : config.seams.neighbors)
+				if (x < first || x == end || y < first || y == end || z < first || z == end)
 				{
-					if (neighbor.region.containsCell(point))
+					for (const TerrainMeshNeighbor& neighbor : config.seams.neighbors)
 					{
-						cell.owner = neighbor.key;
-						cell.stride = neighbor.sampleStride;
-						break;
+						if (neighbor.region.containsCell(point))
+						{
+							cell.owner = neighbor.key;
+							cell.stride = neighbor.sampleStride;
+							break;
+						}
 					}
 				}
 				// A finer incident cell owns the edge and will generate its sub-edges.
@@ -228,30 +249,55 @@ void SurfaceNets::generate(Mesh* mesh, const voxelInfo* srcData,
 					continue;
 				}
 				const int step = cell.stride;
-				const TerrainInt3 origin(
-					static_cast<int>(std::floor(static_cast<double>(point.x) / step)) * step,
-					static_cast<int>(std::floor(static_cast<double>(point.y) / step)) * step,
-					static_cast<int>(std::floor(static_cast<double>(point.z) / step)) * step);
-				const std::array<int, 4> key = { origin.x, origin.y, origin.z, step };
-				auto cached = vertices.find(key);
-				if (cached != vertices.end())
+				vec3i origin = point;
+				auto snapped = snappedVertices.end();
+				if (step > stride)
 				{
-					cell.index = cached->second;
+					// Cache empty coarse cells too, using -1 until a vertex is emitted.
+					origin = (point / step) * step;
+					auto [entry, inserted] = snappedVertices.try_emplace(
+						std::array<int, 4>{origin.x, origin.y, origin.z, step}, -1);
+					if (!inserted)
+					{
+						cell.index = entry->second;
+						continue;
+					}
+					snapped = entry;
+				}
+				std::array<unsigned char, 8> values;
+				int mask = 0;
+				for (int i = 0; i < 8; ++i)
+				{
+					const vec3i& corner = cellCorners[i];
+					values[i] = step == stride
+						? getValue(srcData, size, x + corner.x, y + corner.y, z + corner.z)
+						: density(origin + corner * step);
+					mask |= (values[i] < config.isoLevel) << i;
+				}
+				if (mask == 0 || mask == 255)
+				{
 					continue;
 				}
 
-				// Use global sample coordinates on both sides of a seam, so the same
-				// dual cell has identical positions regardless of the building chunk.
+				// Both the position and the normal belong to the same global cell,
+				// even when a fine chunk emits a copy of a coarse vertex.
 				vec3 sum(0, 0, 0);
+				vec3 fallback;
 				int count = 0;
-				for (const auto& edge : edgePairs())
+				for (const auto& edge : cellEdges)
 				{
-					const TerrainInt3 p = origin + TerrainInt3(edge[0][0], edge[0][1], edge[0][2]) * step;
-					const TerrainInt3 q = origin + TerrainInt3(edge[1][0], edge[1][1], edge[1][2]) * step;
-					const unsigned char v = density(p), w = density(q);
+					const unsigned char v = values[edge[0]], w = values[edge[1]];
 					if ((v < config.isoLevel) == (w < config.isoLevel))
 					{
 						continue;
+					}
+					const vec3i p = origin + cellCorners[edge[0]] * step;
+					const vec3i q = origin + cellCorners[edge[1]] * step;
+					if (count == 0)
+					{
+						// At a zero-gradient saddle use the first crossing toward air.
+						const vec3i axis = (cellCorners[edge[1]] - cellCorners[edge[0]]) * (w > v ? 1 : -1);
+						fallback = vec3(static_cast<float>(axis.x), static_cast<float>(axis.y), static_cast<float>(axis.z));
 					}
 					const float t = (static_cast<float>(config.isoLevel) - 0.5f - v) / (static_cast<float>(w) - v);
 					sum += vec3(static_cast<float>(p.x) + t * (q.x - p.x),
@@ -266,6 +312,8 @@ void SurfaceNets::generate(Mesh* mesh, const voxelInfo* srcData,
 					VertexData vertex = makeVertexData(position, map->sampleVoxel(
 						static_cast<int>(std::floor(center.x)), static_cast<int>(std::floor(center.y)),
 						static_cast<int>(std::floor(center.z))));
+					const vec3 cellMin(static_cast<float>(origin.x), static_cast<float>(origin.y), static_cast<float>(origin.z));
+					vertex.m_normal = cellNormal(values, (center - cellMin) / static_cast<float>(step), fallback);
 					if (config.debugLodVertexColorEnabled)
 					{
 						vertex.m_color = step > stride ? vec4(1, 1, 0, 1)
@@ -274,7 +322,10 @@ void SurfaceNets::generate(Mesh* mesh, const voxelInfo* srcData,
 					cell.index = static_cast<int>(mesh->getVerticesSize());
 					mesh->addVertex(vertex);
 				}
-				vertices.emplace(key, cell.index);
+				if (snapped != snappedVertices.end())
+				{
+					snapped->second = cell.index;
+				}
 			}
 		}
 	}
@@ -326,7 +377,6 @@ void SurfaceNets::generate(Mesh* mesh, const voxelInfo* srcData,
 			}
 		}
 	}
-	mesh->caclNormals();
 }
 
 } // namespace tzw

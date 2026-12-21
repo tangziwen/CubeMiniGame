@@ -143,13 +143,13 @@ void TerrainOctree::markDirtyInBoundsRecursive(TerrainOctreeNode* node, const Te
 	const int stride = node->region().sampleStride(m_config.meshCellCount);
 	const int s = std::max(stride, 1);
 
-	const TerrainInt3 cellMax = node->region().cellMaxExclusive();
+	const vec3i cellMax = node->region().cellMaxExclusive();
 	// Stitching reads coarse corners two strides away, including the positive endpoint.
-	const TerrainInt3 paddedMin(
+	const vec3i paddedMin(
 		node->region().voxelMin.x - 2 * s,
 		node->region().voxelMin.y - 2 * s,
 		node->region().voxelMin.z - 2 * s);
-	const TerrainInt3 paddedMax(
+	const vec3i paddedMax(
 		cellMax.x + 2 * s + 1,
 		cellMax.y + 2 * s + 1,
 		cellMax.z + 2 * s + 1);
@@ -254,16 +254,16 @@ TerrainOctreeNode* TerrainOctree::findFirstUnbalancedRenderNode() const
 	// leaves within 2:1 so the sampling and edit-invalidation footprints agree.
 	for (TerrainOctreeNode* node : m_renderSet.nodes())
 	{
-		const TerrainInt3 min = node->region().voxelMin;
-		const TerrainInt3 max = node->region().cellMaxExclusive();
+		const vec3i min = node->region().voxelMin;
+		const vec3i max = node->region().cellMaxExclusive();
 		for (TerrainOctreeNode* other : m_renderSet.nodes())
 		{
 			if (other->key().level <= node->key().level + 1)
 			{
 				continue;
 			}
-			const TerrainInt3 otherMin = other->region().voxelMin;
-			const TerrainInt3 otherMax = other->region().cellMaxExclusive();
+			const vec3i otherMin = other->region().voxelMin;
+			const vec3i otherMax = other->region().cellMaxExclusive();
 			if (otherMax.x >= min.x && otherMin.x <= max.x
 				&& otherMax.y >= min.y && otherMin.y <= max.y
 				&& otherMax.z >= min.z && otherMin.z <= max.z)
