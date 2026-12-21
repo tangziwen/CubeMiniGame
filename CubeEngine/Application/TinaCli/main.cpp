@@ -29,7 +29,7 @@ std::string operatorName(TokenType token)
     }
 }
 
-void dumpString(std::string_view text)
+void dumpString(const std::string& text)
 {
     constexpr char HEX[] = "0123456789abcdef";
     std::cout << '"';
@@ -176,7 +176,7 @@ void dumpProgram(const TinaProgram& program)
         std::cout << '\n';
     }
     std::cout << "entries\n";
-    std::vector<std::pair<std::string_view, size_t>> entries(program.m_entries.begin(), program.m_entries.end());
+    std::vector<std::pair<std::string, size_t>> entries(program.m_entries.begin(), program.m_entries.end());
     std::sort(entries.begin(), entries.end());
     for (const auto& entry : entries)
     {
@@ -186,8 +186,8 @@ void dumpProgram(const TinaProgram& program)
     }
     for (size_t index = 0; index < program.m_functions.size(); ++index)
     {
-        const auto& function = program.m_functions[index];
-        const auto end = index + 1 < program.m_functions.size() ? program.m_functions[index + 1].m_entryAddr
+        const TinaFunctionInfo& function = program.m_functions[index];
+        const size_t end = index + 1 < program.m_functions.size() ? program.m_functions[index + 1].m_entryAddr
                                                                : program.m_cmdList.size();
         std::cout << "function[" << index << "] ";
         dumpString(function.m_name);
@@ -253,7 +253,7 @@ int main(int argc, char* argv[])
 
         const bool readBytecode = disassemble ||
             (run && (isTinaBytecode(source) || std::filesystem::path(sourceName).extension() == ".tinac"));
-        const auto program = readBytecode ? unserializeTinaProgram(source) : TinaCompiler().compile(source, evaluate);
+        const TinaProgram program = readBytecode ? unserializeTinaProgram(source) : TinaCompiler().compile(source, evaluate);
         if (writeBytecode)
         {
             std::ofstream output(argv[4], std::ios::binary);
@@ -268,7 +268,7 @@ int main(int argc, char* argv[])
             dumpProgram(program);
         if (evaluate || run)
         {
-            const auto result = TinaRunTime().execute(&program, namedEntry ? argv[4] : "");
+            const TinaVal result = TinaRunTime().execute(&program, namedEntry ? argv[4] : "");
             if (evaluate || result.m_type != TinaValType::NIL)
                 std::cout << result.toStr() << '\n';
         }

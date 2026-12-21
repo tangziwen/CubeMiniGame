@@ -99,8 +99,8 @@ struct MapFixture
 void testTerrainTypes(MapFixture& fixture)
 {
     GameMap* map = fixture.map;
-    const auto manifest = (fixture.directory / "terrain.json").string();
-    const auto pages = (fixture.directory / "pages.bin").string();
+    const std::string manifest = (fixture.directory / "terrain.json").string();
+    const std::string pages = (fixture.directory / "pages.bin").string();
     // Start without any edited pages so every column must come from the selected generator.
     std::ofstream(manifest) << R"({"Version":2,"WidthVoxels":64,"HeightVoxels":64,"DepthVoxels":64,
         "BlockSize":1,"PageSize":64,"PageCount":0,"PageOrder":"LinearPageIdAscending",
@@ -110,7 +110,7 @@ void testTerrainTypes(MapFixture& fixture)
         expect(false, "Initialize procedural terrain");
         return;
     }
-    for (auto type : {GameMap::MapType::Plain, GameMap::MapType::Noise})
+    for (GameMap::MapType type : {GameMap::MapType::Plain, GameMap::MapType::Noise})
     {
         map->setMapType(type);
         const bool plain = type == GameMap::MapType::Plain;
@@ -255,27 +255,24 @@ bool hitsGround(const Mesh& mesh, const vec3& origin)
     return false;
 }
 
-template<typename GetMesh>
-int countOpenSeamEdges(const TerrainRenderSet& cut, const vec3& offset, int axis, GetMesh getMesh)
+void addMeshTriangles(const Mesh& mesh, const vec3& offset, std::set<TriangleKey>& triangles)
 {
-    std::set<TriangleKey> triangles;
-    for (TerrainOctreeNode* node : cut.nodes())
+    for (size_t i = 0; i < mesh.m_indices.size(); i += 3)
     {
-        const auto handle = getMesh(node);
-        const Mesh& mesh = *handle;
-        for (size_t i = 0; i < mesh.m_indices.size(); i += 3)
+        TriangleKey triangle;
+        for (int j = 0; j < 3; ++j)
         {
-            TriangleKey triangle;
-            for (int j = 0; j < 3; ++j)
-            {
-                const vec3 p = mesh.m_vertices[mesh.m_indices[i + j]].m_pos - offset;
-                triangle[j] = { static_cast<int>(std::lround(p.x * 10000)),
-                    static_cast<int>(std::lround(p.y * 10000)), static_cast<int>(std::lround(p.z * 10000)) };
-            }
-            std::sort(triangle.begin(), triangle.end());
-            triangles.insert(triangle);
+            const vec3 p = mesh.m_vertices[mesh.m_indices[i + j]].m_pos - offset;
+            triangle[j] = { static_cast<int>(std::lround(p.x * 10000)),
+                static_cast<int>(std::lround(p.y * 10000)), static_cast<int>(std::lround(p.z * 10000)) };
         }
+        std::sort(triangle.begin(), triangle.end());
+        triangles.insert(triangle);
     }
+}
+
+int countOpenSeamEdges(const std::set<TriangleKey>& triangles, int axis)
+{
     std::map<EdgeKey, int> edges;
     for (const auto& triangle : triangles)
     {
@@ -308,33 +305,36 @@ int countOpenSeamEdges(const TerrainRenderSet& cut, const vec3& offset, int axis
 int countOpenSeamEdges(SeamFixture& fixture, int axis)
 {
     TerrainMesher mesher;
-    const auto& cut = fixture.octree.renderSet();
-    return countOpenSeamEdges(cut, fixture.octree.config().mapOffset, axis, [&](TerrainOctreeNode* node)
+    const TerrainRenderSet& cut = fixture.octree.renderSet();
+    std::set<TriangleKey> triangles;
+    for (TerrainOctreeNode* node : cut.nodes())
     {
-        const auto seams = makeTerrainMeshSeams(fixture.octree, cut, *node);
-        const auto request = makeTerrainMeshRequest(*node, fixture.octree.config(), 1, seams);
+        const TerrainMeshSeamSet seams = makeTerrainMeshSeams(fixture.octree, cut, *node);
+        const TerrainMeshRequest request = makeTerrainMeshRequest(*node, fixture.octree.config(), 1, seams);
         TerrainSampleBuffer buffer;
         expect(fixture.sampler.sample(request, buffer), "Sample seam mesh");
-        auto result = mesher.build(request, buffer);
+        TerrainMeshBuildResult result = mesher.build(request, buffer);
         expect(result.state == TerrainMeshState::Ready, "Build CPU seam mesh");
-        return std::move(result.mesh);
-    });
+        if (result.mesh)
+            addMeshTriangles(*result.mesh, fixture.octree.config().mapOffset, triangles);
+    }
+    return countOpenSeamEdges(triangles, axis);
 }
 
 void testStreamingSeams(MapFixture& fixture)
 {
     fixture.fill([](int, int y, int) { return y <= 40 ? 0 : 255; });
-    const auto config = TerrainOctreeConfig::fromVoxelDomain(64,64,64,16,1,fixture.map->getMapOffset());
+    const TerrainOctreeConfig config = TerrainOctreeConfig::fromVoxelDomain(64,64,64,16,1,fixture.map->getMapOffset());
     TerrainOctree octree(config);
     TerrainMeshCache cache;
     TerrainSampler sampler(config.domainSize);
     TerrainMesher mesher;
     TerrainRenderSet active;
-    auto& target = octree.renderSet();
-    auto* left = octree.ensureNode(TerrainNodeKey(1,0,1,1));
-    auto* right = octree.ensureNode(TerrainNodeKey(1,1,1,1));
-    auto* front = octree.ensureNode(TerrainNodeKey(1,1,1,0));
-    auto* diagonal = octree.ensureNode(TerrainNodeKey(1,0,1,0));
+    TerrainRenderSet& target = octree.renderSet();
+    TerrainOctreeNode* left = octree.ensureNode(TerrainNodeKey(1,0,1,1));
+    TerrainOctreeNode* right = octree.ensureNode(TerrainNodeKey(1,1,1,1));
+    TerrainOctreeNode* front = octree.ensureNode(TerrainNodeKey(1,1,1,0));
+    TerrainOctreeNode* diagonal = octree.ensureNode(TerrainNodeKey(1,0,1,0));
     target.addNode(left);
     target.addNode(right);
     target.addNode(front);
@@ -342,7 +342,7 @@ void testStreamingSeams(MapFixture& fixture)
     const TerrainRenderSet coarse = target;
     auto build = [&](TerrainOctreeNode* node)
     {
-        auto request = cache.makeRequest(*node, config, makeTerrainMeshSeams(octree, target, *node));
+        TerrainMeshRequest request = cache.makeRequest(*node, config, makeTerrainMeshSeams(octree, target, *node));
         TerrainSampleBuffer buffer;
         expect(sampler.sample(request, buffer), "Sample streaming mesh");
         cache.markRequested(request);
@@ -352,25 +352,25 @@ void testStreamingSeams(MapFixture& fixture)
     auto publish = [&]
     {
         std::vector<TerrainMeshSeamSet> seams;
-        for (auto* node : target.nodes())
+        for (TerrainOctreeNode* node : target.nodes())
         {
             seams.push_back(makeTerrainMeshSeams(octree, target, *node));
         }
         cache.publishReadyMeshes(target, seams, active);
-        const int open = countOpenSeamEdges(active, config.mapOffset, 0, [&](TerrainOctreeNode* node)
-        {
-            return cache.find(node->key())->mesh.get();
-        });
+        std::set<TriangleKey> triangles;
+        for (TerrainOctreeNode* node : active.nodes())
+            addMeshTriangles(*cache.find(node->key())->mesh, config.mapOffset, triangles);
+        const int open = countOpenSeamEdges(triangles, 0);
         if (open) std::cerr << "Streaming seam has " << open << " open edges\n";
         expect(open == 0, "Every displayed frame must close the seam");
         bool flatNormals = true;
         int seamVertices = 0;
-        for (auto* node : active.nodes())
+        for (TerrainOctreeNode* node : active.nodes())
         {
-            const auto& mesh = *cache.find(node->key())->mesh;
-            for (auto index : mesh.m_indices)
+            const Mesh& mesh = *cache.find(node->key())->mesh;
+            for (short_u index : mesh.m_indices)
             {
-                const auto& vertex = mesh.m_vertices[index];
+                const VertexData& vertex = mesh.m_vertices[index];
                 const vec3 p = vertex.m_pos - config.mapOffset;
                 if (std::abs(p.x - 32) < 2 && p.z > 28 && p.z < 61)
                 {
@@ -393,7 +393,7 @@ void testStreamingSeams(MapFixture& fixture)
         }
         cache.releaseRetiredMeshes();
     };
-    for (auto* node : coarse.nodes())
+    for (TerrainOctreeNode* node : coarse.nodes())
     {
         build(node);
     }
@@ -478,12 +478,12 @@ void testZeroGradient(MapFixture& fixture)
         return x == y && y == z && (x == 40 || x == 41) ? 0 : 255;
     });
     SeamFixture seam(fixture.map, 0);
-    const auto& config = seam.octree.config();
-    const auto request = makeTerrainMeshRequest(*seam.octree.ensureNode(seam.fineKey), config, 1, {});
+    const TerrainOctreeConfig& config = seam.octree.config();
+    const TerrainMeshRequest request = makeTerrainMeshRequest(*seam.octree.ensureNode(seam.fineKey), config, 1, {});
     TerrainSampleBuffer buffer;
     expect(seam.sampler.sample(request, buffer), "Sample a cell with opposing crossings");
-    auto result = TerrainMesher().build(request, buffer);
-    const auto& vertices = result.mesh->m_vertices;
+    TerrainMeshBuildResult result = TerrainMesher().build(request, buffer);
+    const std::vector<VertexData>& vertices = result.mesh->m_vertices;
     const vec3 center = config.mapOffset + vec3(40.5f);
     auto it = std::find_if(vertices.begin(), vertices.end(), [&](const VertexData& vertex)
     {
@@ -645,7 +645,7 @@ void testMixedCut(MapFixture& fixture)
                     vec3 positions[3];
                     for (int j = 0; j < 3; ++j)
                     {
-                        const auto& vertex = mesh.m_vertices[mesh.m_indices[i+j]];
+                        const VertexData& vertex = mesh.m_vertices[mesh.m_indices[i+j]];
                         positions[j] = vertex.m_pos - config.mapOffset;
                         const vec3& p = positions[j];
                         triangle[j] = {static_cast<int>(std::lround(p.x * 10000)),
@@ -715,7 +715,7 @@ void checkClosedCuts(MapFixture& fixture, int size, const std::vector<int>& mask
 {
     for (int refinedMask : masks)
     {
-        const auto config = TerrainOctreeConfig::fromVoxelDomain(size,size,size,size/4,1,fixture.map->getMapOffset());
+        const TerrainOctreeConfig config = TerrainOctreeConfig::fromVoxelDomain(size,size,size,size/4,1,fixture.map->getMapOffset());
         TerrainOctree octree(config);
         TerrainMeshCache cache;
         TerrainSampler sampler(config.domainSize);
@@ -768,7 +768,7 @@ void checkClosedCuts(MapFixture& fixture, int size, const std::vector<int>& mask
                 TriangleKey triangle;
                 for (int j=0;j<3;++j)
                 {
-                    const auto& vertex = mesh.m_vertices[mesh.m_indices[i+j]];
+                    const VertexData& vertex = mesh.m_vertices[mesh.m_indices[i+j]];
                     const vec3 p = vertex.m_pos - config.mapOffset;
                     triangle[j]={static_cast<int>(std::lround(p.x*10000)),
                         static_cast<int>(std::lround(p.y*10000)),static_cast<int>(std::lround(p.z*10000))};
@@ -960,7 +960,7 @@ void testAtomicMeshCommit()
 
 void testOverviewCoverage()
 {
-    const auto config = TerrainOctreeConfig::fromVoxelDomain(512,128,512,16,1,vec3(0,0,0));
+    const TerrainOctreeConfig config = TerrainOctreeConfig::fromVoxelDomain(512,128,512,16,1,vec3(0,0,0));
     TerrainOctree octree(config);
     TerrainLodContext context;
     context.viewerPosition = vec3(64,200,64);
@@ -984,7 +984,7 @@ void testOverviewCoverage()
             expect(covers(vec3i(x,10,z)), "Keep the ground covered throughout the overview");
         }
     }
-    for (auto* node : octree.renderSet().nodes())
+    for (TerrainOctreeNode* node : octree.renderSet().nodes())
     {
         expect(node->region().voxelMin.y < config.domainSize.y, "Skip octree padding above the map");
     }

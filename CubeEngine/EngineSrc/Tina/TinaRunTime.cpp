@@ -16,7 +16,7 @@ size_t elementIndex(const TinaVal& array, const TinaVal& subscript, TinaSourceLo
         throw TinaError(location, "subscript requires an array");
     if (subscript.m_type != TinaValType::INT)
         throw TinaError(location, "array index must be an integer");
-    const auto index = subscript.m_data.m_valI;
+    const int64_t index = subscript.m_data.m_valI;
     if (index < 0 || static_cast<uint64_t>(index) >= array.m_array->size())
         throw TinaError(location, "array index " + std::to_string(index) + " is out of bounds");
     return static_cast<size_t>(index);
@@ -32,13 +32,13 @@ size_t functionAt(const TinaProgram& program, size_t instruction)
 
 struct TinaRunTime::Globals
 {
-    explicit Globals(size_t count) : values(std::make_shared<TinaStorage>(TinaAddressRegion::GLOBAL)), bound(count)
+    explicit Globals(size_t count) : m_values(std::make_shared<TinaStorage>(TinaAddressRegion::GLOBAL)), m_bound(count)
     {
-        values->resize(count);
+        m_values->resize(count);
     }
 
-    std::shared_ptr<TinaStorage> values;
-    std::vector<bool> bound;
+    std::shared_ptr<TinaStorage> m_values;
+    std::vector<bool> m_bound;
 };
 
 TinaRunTime::TinaRunTime(Output output) : m_output(std::move(output))
@@ -56,18 +56,18 @@ TinaVal TinaRunTime::execute(const TinaProgram* program, const std::string& func
     Globals globals(program->m_globalNames.size());
     for (size_t slot = 0; slot < program->m_globalNames.size(); ++slot)
     {
-        const auto& name = program->m_globalNames[slot];
+        const std::string& name = program->m_globalNames[slot];
         const auto input = inputs.find(name);
         if (input != inputs.end())
-            (*globals.values)[slot] = input->second;
+            (*globals.m_values)[slot] = input->second;
         else
         {
             const auto function = program->m_entries.find(name);
             if (function == program->m_entries.end())
                 continue;
-            (*globals.values)[slot] = TinaVal::makeFunction(function->second);
+            (*globals.m_values)[slot] = TinaVal::makeFunction(function->second);
         }
-        globals.bound[slot] = true;
+        globals.m_bound[slot] = true;
     }
 
     auto entry = program->m_entries.end();
@@ -89,11 +89,11 @@ TinaVal TinaRunTime::execute(const TinaProgram* program, const std::string& func
 TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globals& globals,
                          TinaExecutionState* state) const
 {
-    const auto& entry = program.m_functions.at(functionIndex);
+    const TinaFunctionInfo& entry = program.m_functions.at(functionIndex);
     if (entry.m_argCount != 0)
         throw TinaError({}, "'" + entry.m_name + "' expects " + std::to_string(entry.m_argCount) + " arguments, got 0");
 
-    const auto stack = std::make_shared<TinaStorage>(TinaAddressRegion::STACK);
+    const std::shared_ptr<TinaStorage> stack = std::make_shared<TinaStorage>(TinaAddressRegion::STACK);
     std::vector<TinaVal> registers(entry.m_registerCount);
     size_t pc = entry.m_entryAddr;
     size_t registerBase = 0;
@@ -112,11 +112,11 @@ TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globa
 
     const auto callSite = [&](size_t base)
     {
-        const auto& address = (*stack)[base - 1];
+        const TinaVal& address = (*stack)[base - 1];
         if (address.m_type != TinaValType::REF || address.addressRegion() != TinaAddressRegion::CODE ||
             address.addressIndex() == 0 || address.addressIndex() > program.m_cmdList.size())
             throw TinaError({}, "invalid Tina return address");
-        const auto site = static_cast<size_t>(address.addressIndex() - 1);
+        const size_t site = static_cast<size_t>(address.addressIndex() - 1);
         if (program.m_cmdList[site].m_type != ILCommandType::CALL)
             throw TinaError({}, "return address does not follow a call");
         return site;
@@ -125,7 +125,7 @@ TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globa
     const auto callerBase = [&](size_t header, size_t caller)
     {
         const auto extra = extraCallerSlots.find(header);
-        const auto temporaryCount = extra == extraCallerSlots.end() ? 0 : extra->second;
+        const size_t temporaryCount = extra == extraCallerSlots.end() ? 0 : extra->second;
         return header - program.m_functions[caller].m_varCount - temporaryCount;
     };
 
@@ -133,7 +133,7 @@ TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globa
     {
         while (pc < program.m_cmdList.size())
         {
-            const auto& cmd = program.m_cmdList[pc++];
+            const ILCmd& cmd = program.m_cmdList[pc++];
             const auto reg = [&](size_t index) -> TinaVal&
             {
                 if (index >= registers.size() - registerBase)
@@ -145,16 +145,16 @@ TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globa
                 switch (cmd.m_targetKind)
                 {
                 case ILLocationKind::GLOBAL:
-                    if (!writing && !globals.bound.at(cmd.m_B))
+                    if (!writing && !globals.m_bound.at(cmd.m_B))
                         throw TinaError(cmd.m_location, "global '" + program.m_globalNames.at(cmd.m_B) + "' has no value");
-                    return {globals.values, cmd.m_B};
+                    return {globals.m_values, cmd.m_B};
                 case ILLocationKind::LOCAL:
                     if (cmd.m_B == 0 || cmd.m_B > stack->size() - dataBase)
                         throw TinaError(cmd.m_location, "stack offset is out of bounds");
                     return {stack, stack->size() - cmd.m_B};
                 case ILLocationKind::ELEMENT:
                 {
-                    const auto& array = reg(cmd.m_B);
+                    const TinaVal& array = reg(cmd.m_B);
                     return {array.m_array, elementIndex(array, reg(cmd.m_C), cmd.m_location)};
                 }
                 case ILLocationKind::INDIRECT:
@@ -171,10 +171,10 @@ TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globa
                 break;
             case ILCommandType::MOV:
             {
-                auto value = cmd.m_B == TINA_SP_REGISTER ? stack->stackPointer() : reg(cmd.m_B);
+                TinaVal value = cmd.m_B == TINA_SP_REGISTER ? stack->stackPointer() : reg(cmd.m_B);
                 if (cmd.m_A == TINA_SP_REGISTER)
                 {
-                    const auto size = stack->stackPosition(value, cmd.m_location);
+                    const size_t size = stack->stackPosition(value, cmd.m_location);
                     if (size < dataBase + program.m_functions[functionIndex].m_varCount)
                         throw TinaError(cmd.m_location, "SP is below the current frame's data");
                     resizeStack(size);
@@ -189,15 +189,15 @@ TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globa
             case ILCommandType::STORE:
                 operandLocation(true).value() = reg(cmd.m_A);
                 if (cmd.m_targetKind == ILLocationKind::GLOBAL)
-                    globals.bound[cmd.m_B] = true;
+                    globals.m_bound[cmd.m_B] = true;
                 break;
             case ILCommandType::CHECK_LOCATION:
                 operandLocation();
                 break;
             case ILCommandType::ADDRESS_OF:
             {
-                const auto slot = operandLocation();
-                reg(cmd.m_A) = slot.storage->addressOf(slot.index);
+                const TinaStorage::Location slot = operandLocation();
+                reg(cmd.m_A) = slot.m_storage->addressOf(slot.m_index);
                 break;
             }
             case ILCommandType::CLEAR_REGS:
@@ -244,18 +244,18 @@ TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globa
                 break;
             case ILCommandType::CALL:
             {
-                const auto& callee = reg(cmd.m_B);
+                const TinaVal& callee = reg(cmd.m_B);
                 if (callee.m_type != TinaValType::FUNC_PTR || callee.m_data.m_funcIndex >= program.m_functions.size())
                     throw TinaError(cmd.m_location, "expected a function");
-                const auto target = callee.m_data.m_funcIndex;
-                const auto& function = program.m_functions[target];
+                const size_t target = callee.m_data.m_funcIndex;
+                const TinaFunctionInfo& function = program.m_functions[target];
                 if (cmd.m_D != function.m_argCount)
                     throw TinaError(cmd.m_location, "'" + function.m_name + "' expects " +
                                     std::to_string(function.m_argCount) + " arguments, got " + std::to_string(cmd.m_D));
                 if (depth >= MAX_CALL_DEPTH)
                     throw TinaError(cmd.m_location, "maximum Tina call depth exceeded");
-                const auto header = stack->size();
-                const auto extra = header - dataBase - program.m_functions[functionIndex].m_varCount;
+                const size_t header = stack->size();
+                const size_t extra = header - dataBase - program.m_functions[functionIndex].m_varCount;
                 if (extra)
                     extraCallerSlots.emplace(header, extra);
                 if (function.m_varCount >= stack->maxSize() - header || function.m_varCount < cmd.m_D)
@@ -264,7 +264,7 @@ TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globa
                 (*stack)[header] = TinaVal::makeReference(TinaAddressRegion::CODE, pc);
                 for (size_t i = 0; i < cmd.m_D; ++i)
                     (*stack)[header + 1 + i] = reg(cmd.m_C + i);
-                const auto nextRegisters = registers.size();
+                const size_t nextRegisters = registers.size();
                 registers.resize(nextRegisters + function.m_registerCount);
                 dataBase = header + 1;
                 registerBase = nextRegisters;
@@ -279,17 +279,17 @@ TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globa
             case ILCommandType::RET:
             case ILCommandType::RET_NIL:
             {
-                auto result = cmd.m_type == ILCommandType::RET ? reg(cmd.m_A) : TinaVal{};
+                TinaVal result = cmd.m_type == ILCommandType::RET ? reg(cmd.m_A) : TinaVal{};
                 if (depth == 1)
                 {
                     resizeStack(0);
                     return result;
                 }
                 // The sole header slot is the return PC. Its CALL identifies both the caller and destination register.
-                const auto site = callSite(dataBase);
+                const size_t site = callSite(dataBase);
                 functionIndex = functionAt(program, site);
-                const auto& caller = program.m_functions[functionIndex];
-                const auto header = dataBase - 1;
+                const TinaFunctionInfo& caller = program.m_functions[functionIndex];
+                const size_t header = dataBase - 1;
                 dataBase = callerBase(header, functionIndex);
                 extraCallerSlots.erase(header);
                 resizeStack(header);
@@ -308,8 +308,8 @@ TinaVal TinaRunTime::run(const TinaProgram& program, size_t functionIndex, Globa
     {
         while (dataBase != 0)
         {
-            const auto site = callSite(dataBase);
-            const auto caller = functionAt(program, site);
+            const size_t site = callSite(dataBase);
+            const size_t caller = functionAt(program, site);
             error.m_callStack.emplace_back(program.m_functions[caller].m_name, program.m_cmdList[site].m_location);
             dataBase = callerBase(dataBase - 1, caller);
         }

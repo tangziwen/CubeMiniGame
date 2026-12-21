@@ -89,8 +89,8 @@ bool TinaVal::operator==(const TinaVal& other) const
 
 namespace
 {
-constexpr auto MAX_INT = std::numeric_limits<int64_t>::max();
-constexpr auto MIN_INT = std::numeric_limits<int64_t>::min();
+constexpr int64_t MAX_INT = std::numeric_limits<int64_t>::max();
+constexpr int64_t MIN_INT = std::numeric_limits<int64_t>::min();
 
 bool isNumber(const TinaVal& value)
 {
@@ -113,7 +113,7 @@ std::string formatValue(const TinaVal& value, std::unordered_set<const TinaArray
     case TinaValType::FLOAT:
     {
         char buffer[64];
-        const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value.m_data.m_valF);
+        const std::to_chars_result result = std::to_chars(buffer, buffer + sizeof(buffer), value.m_data.m_valF);
         std::string text(buffer, result.ptr);
         if (text.find_first_of(".eE") == std::string::npos)
             text += ".0";
@@ -125,7 +125,7 @@ std::string formatValue(const TinaVal& value, std::unordered_set<const TinaArray
         return value.m_string;
     case TinaValType::ARRAY:
     {
-        const auto* array = value.m_array.get();
+        const TinaArray* array = value.m_array.get();
         if (!array)
             return "nil";
         if (!ancestors.insert(array).second)
@@ -151,8 +151,20 @@ std::string formatValue(const TinaVal& value, std::unordered_set<const TinaArray
     return "nil";
 }
 
-template <typename Number>
-bool compare(TokenType op, Number left, Number right)
+bool compare(TokenType op, int64_t left, int64_t right)
+{
+    switch (op)
+	{
+    case TokenType::TOKEN_TYPE_OP_EQUAL: return left == right;
+    case TokenType::TOKEN_TYPE_OP_NOT_EQUAL: return left != right;
+    case TokenType::TOKEN_TYPE_OP_LESS: return left < right;
+    case TokenType::TOKEN_TYPE_OP_LESS_OR_EQUAL: return left <= right;
+    case TokenType::TOKEN_TYPE_OP_GREATER: return left > right;
+    default: return left >= right;
+    }
+}
+
+bool compare(TokenType op, double left, double right)
 {
     switch (op)
 	{
@@ -224,18 +236,18 @@ std::string TinaVal::toStr() const
 
 TinaVal valReadNumber(const std::string& text, TinaSourceLocation location)
 {
-    const auto end = text.data() + text.size();
+    const char* end = text.data() + text.size();
     if (text.find_first_of(".eE") == std::string::npos)
 	{
         int64_t value;
-        const auto result = std::from_chars(text.data(), end, value);
+        const std::from_chars_result result = std::from_chars(text.data(), end, value);
         if (result.ec == std::errc() && result.ptr == end)
             return value;
         throw TinaError(location, "invalid or out-of-range integer literal");
     }
 
     double value;
-    const auto result = std::from_chars(text.data(), end, value);
+    const std::from_chars_result result = std::from_chars(text.data(), end, value);
     if (result.ec == std::errc() && result.ptr == end)
         return value;
     throw TinaError(location, "invalid or out-of-range floating-point literal");

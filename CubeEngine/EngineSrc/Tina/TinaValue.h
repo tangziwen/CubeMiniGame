@@ -78,9 +78,9 @@ private:
     friend class TinaRunTime;
     struct Location
     {
-        std::shared_ptr<TinaStorage> storage;
-        size_t index;
-        TinaVal& value() const { return (*storage)[index]; }
+        std::shared_ptr<TinaStorage> m_storage;
+        size_t m_index;
+        TinaVal& value() const { return (*m_storage)[m_index]; }
     };
 
     static Location resolve(const TinaVal& reference, TinaSourceLocation location);

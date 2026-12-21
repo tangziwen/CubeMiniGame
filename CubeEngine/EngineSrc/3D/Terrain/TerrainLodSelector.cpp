@@ -76,7 +76,7 @@ int TerrainLodSelector::updateCompatibleRenderSet(TerrainOctree& octree, Terrain
 				if (mask & 1) adjacent.x += (key.x & 1) ? 1 : -1;
 				if (mask & 2) adjacent.y += (key.y & 1) ? 1 : -1;
 				if (mask & 4) adjacent.z += (key.z & 1) ? 1 : -1;
-				const auto* coarse = octree.renderSet().findNode(adjacent);
+				const TerrainOctreeNode* coarse = octree.renderSet().findNode(adjacent);
 				if (!coarse)
 				{
 					continue;

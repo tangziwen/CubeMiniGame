@@ -46,7 +46,7 @@ void TinaParser::parse(std::vector<TokenInfo> tokens, bool expressionOnly)
 	m_tokenPos = 0;
     m_groupDepth = 0;
     skipSeparators();
-    auto root = createNode(TinaASTNodeType::SEQUENCE, current());
+    Node root = createNode(TinaASTNodeType::SEQUENCE, current());
     if (expressionOnly)
     {
         root->m_children.push_back(parseExpression());
@@ -71,9 +71,9 @@ TinaASTNode* TinaParser::getRoot() const
 	return m_root;
 }
 
-TinaParser::Node TinaParser::createNode(TinaASTNodeType type, TokenInfo op)
+TinaParser::Node TinaParser::createNode(TinaASTNodeType type, const TokenInfo& op)
 {
-    m_nodes.push_back(std::make_unique<TinaASTNode>(type, std::move(op)));
+    m_nodes.push_back(std::make_unique<TinaASTNode>(type, op));
     return m_nodes.back().get();
 }
 
@@ -87,9 +87,9 @@ TinaParser::Node TinaParser::parseStatement()
     case TokenType::TOKEN_TYPE_IF:
     case TokenType::TOKEN_TYPE_WHILE:
     {
-        auto keyword = take();
-        const auto type = keyword.m_tokenType == TokenType::TOKEN_TYPE_IF ? TinaASTNodeType::IF : TinaASTNodeType::WHILE;
-        auto node = createNode(type, std::move(keyword));
+        const TokenInfo& keyword = take();
+        const TinaASTNodeType type = keyword.m_tokenType == TokenType::TOKEN_TYPE_IF ? TinaASTNodeType::IF : TinaASTNodeType::WHILE;
+        Node node = createNode(type, keyword);
         skipNewlines();
         ++m_groupDepth;
         expect(TokenType::TOKEN_TYPE_LEFT_PARENTHESES, "expected '(' before condition");
@@ -107,9 +107,9 @@ TinaParser::Node TinaParser::parseStatement()
     case TokenType::TOKEN_TYPE_PRINT:
     case TokenType::TOKEN_TYPE_RETURN:
     {
-        auto keyword = take();
-        const auto type = keyword.m_tokenType == TokenType::TOKEN_TYPE_PRINT ? TinaASTNodeType::PRINT : TinaASTNodeType::RETURN;
-        auto node = createNode(type, std::move(keyword));
+        const TokenInfo& keyword = take();
+        const TinaASTNodeType type = keyword.m_tokenType == TokenType::TOKEN_TYPE_PRINT ? TinaASTNodeType::PRINT : TinaASTNodeType::RETURN;
+        Node node = createNode(type, keyword);
         if (type == TinaASTNodeType::PRINT || !atStatementEnd())
             node->m_children.push_back(parseExpression());
         finishStatement();
@@ -118,9 +118,9 @@ TinaParser::Node TinaParser::parseStatement()
     case TokenType::TOKEN_TYPE_BREAK:
     case TokenType::TOKEN_TYPE_CONTINUE:
 	{
-        auto keyword = take();
-        const auto type = keyword.m_tokenType == TokenType::TOKEN_TYPE_BREAK ? TinaASTNodeType::BREAK : TinaASTNodeType::CONTINUE;
-        auto node = createNode(type, std::move(keyword));
+        const TokenInfo& keyword = take();
+        const TinaASTNodeType type = keyword.m_tokenType == TokenType::TOKEN_TYPE_BREAK ? TinaASTNodeType::BREAK : TinaASTNodeType::CONTINUE;
+        Node node = createNode(type, keyword);
         finishStatement();
         return node;
     }
@@ -128,7 +128,7 @@ TinaParser::Node TinaParser::parseStatement()
         return createNode(TinaASTNodeType::SEQUENCE, take());
     default:
     {
-        auto expression = parseExpression();
+        Node expression = parseExpression();
         finishStatement();
         return expression;
     }
@@ -137,7 +137,7 @@ TinaParser::Node TinaParser::parseStatement()
 
 TinaParser::Node TinaParser::parseBlock()
 {
-    auto node = createNode(TinaASTNodeType::SEQUENCE, take());
+    Node node = createNode(TinaASTNodeType::SEQUENCE, take());
     skipSeparators();
     while (current().m_tokenType != TokenType::TOKEN_TYPE_RIGHT_BRACE)
 	{
@@ -153,10 +153,10 @@ TinaParser::Node TinaParser::parseBlock()
 TinaParser::Node TinaParser::parseFunction()
 {
     take();
-    auto node = createNode(TinaASTNodeType::FUNC_DEF,
+    Node node = createNode(TinaASTNodeType::FUNC_DEF,
         expect(TokenType::TOKEN_TYPE_IDENTIFIER, "expected function name"));
     ++m_groupDepth;
-    auto params = createNode(TinaASTNodeType::FUNC_PARAMETER_LIST,
+    Node params = createNode(TinaASTNodeType::FUNC_PARAMETER_LIST,
         expect(TokenType::TOKEN_TYPE_LEFT_PARENTHESES, "expected '(' after function name"));
     if (current().m_tokenType != TokenType::TOKEN_TYPE_RIGHT_PARENTHESES)
     {
@@ -176,11 +176,11 @@ TinaParser::Node TinaParser::parseFunction()
 
 TinaParser::Node TinaParser::parseDeclaration()
 {
-    auto node = createNode(TinaASTNodeType::VAR_DECLARE, take());
+    Node node = createNode(TinaASTNodeType::VAR_DECLARE, take());
     do
 	{
         skipNewlines();
-        auto binding = createNode(TinaASTNodeType::BINDING,
+        Node binding = createNode(TinaASTNodeType::BINDING,
             expect(TokenType::TOKEN_TYPE_IDENTIFIER, "expected variable name after 'var'"));
         if (match(TokenType::TOKEN_TYPE_OP_ASSIGN))
         {
@@ -196,15 +196,15 @@ TinaParser::Node TinaParser::parseDeclaration()
 
 TinaParser::Node TinaParser::parseExpression(int minPrecedence)
 {
-    auto left = parseUnary();
+    Node left = parseUnary();
     for (int level = precedence(current().m_tokenType); level >= minPrecedence; level = precedence(current().m_tokenType))
 	{
-        auto op = take();
+        const TokenInfo& op = take();
         const bool assignment = level == precedence(TokenType::TOKEN_TYPE_OP_ASSIGN);
         if (assignment && !left->isLValue())
             throw TinaError(op.m_location, "expected a variable, array element or dereference on the left of assignment");
 
-        auto node = createNode(TinaASTNodeType::BINARY, std::move(op));
+        Node node = createNode(TinaASTNodeType::BINARY, op);
         node->m_children.push_back(left);
         skipNewlines();
         node->m_children.push_back(parseExpression(assignment ? level : level + 1));
@@ -215,13 +215,13 @@ TinaParser::Node TinaParser::parseExpression(int minPrecedence)
 
 TinaParser::Node TinaParser::parseUnary()
 {
-    const auto type = current().m_tokenType;
+    const TokenType type = current().m_tokenType;
     if (type == TokenType::TOKEN_TYPE_OP_MINUS || type == TokenType::TOKEN_TYPE_OP_NOT ||
         type == TokenType::TOKEN_TYPE_OP_ADDRESS_OF || type == TokenType::TOKEN_TYPE_OP_MULTIPLY)
 	{
-        auto node = createNode(TinaASTNodeType::UNARY, take());
+        Node node = createNode(TinaASTNodeType::UNARY, take());
         skipNewlines();
-        const auto operand = parseUnary();
+        const Node operand = parseUnary();
         if (type == TokenType::TOKEN_TYPE_OP_ADDRESS_OF && !operand->isLValue())
             throw TinaError(node->m_op.m_location, "expected a variable, array element or dereference after '&'");
         node->m_children.push_back(operand);
@@ -232,12 +232,12 @@ TinaParser::Node TinaParser::parseUnary()
 
 TinaParser::Node TinaParser::parsePostfix()
 {
-    auto base = parsePrimary();
+    Node base = parsePrimary();
     while (current().m_tokenType == TokenType::TOKEN_TYPE_LEFT_SQUARE_BRACKET || current().m_tokenType == TokenType::TOKEN_TYPE_LEFT_PARENTHESES)
     {
         const bool subscript = current().m_tokenType == TokenType::TOKEN_TYPE_LEFT_SQUARE_BRACKET;
         ++m_groupDepth;
-        auto node = createNode(subscript ? TinaASTNodeType::INDEX : TinaASTNodeType::CALL, take());
+        Node node = createNode(subscript ? TinaASTNodeType::INDEX : TinaASTNodeType::CALL, take());
         node->m_children.push_back(base);
         if (subscript)
 		{
@@ -266,7 +266,7 @@ TinaParser::Node TinaParser::parsePrimary()
     {
         ++m_groupDepth;
         take();
-        auto expression = parseExpression();
+        Node expression = parseExpression();
         --m_groupDepth;
         expect(TokenType::TOKEN_TYPE_RIGHT_PARENTHESES, "expected ')' after expression");
         return expression;
@@ -274,7 +274,7 @@ TinaParser::Node TinaParser::parsePrimary()
     case TokenType::TOKEN_TYPE_LEFT_SQUARE_BRACKET:
     {
         ++m_groupDepth;
-        auto array = createNode(TinaASTNodeType::ARRAY, take());
+        Node array = createNode(TinaASTNodeType::ARRAY, take());
         parseArguments(*array, TokenType::TOKEN_TYPE_RIGHT_SQUARE_BRACKET);
         return array;
     }
@@ -300,9 +300,9 @@ const TokenInfo& TinaParser::current() const
     return m_tokenList[m_tokenPos];
 }
 
-TokenInfo TinaParser::take()
+const TokenInfo& TinaParser::take()
 {
-    auto token = current();
+    const TokenInfo& token = current();
     if (token.m_tokenType != TokenType::TOKEN_TYPE_FINISHED)
         ++m_tokenPos;
     if (m_groupDepth != 0)
@@ -318,7 +318,7 @@ bool TinaParser::match(TokenType type)
     return true;
 }
 
-TokenInfo TinaParser::expect(TokenType type, const char* message)
+const TokenInfo& TinaParser::expect(TokenType type, const char* message)
 {
     if (current().m_tokenType != type)
         throw TinaError(current().m_location, message);
@@ -327,7 +327,7 @@ TokenInfo TinaParser::expect(TokenType type, const char* message)
 
 bool TinaParser::atStatementEnd() const
 {
-    const auto type = current().m_tokenType;
+    const TokenType type = current().m_tokenType;
     return type == TokenType::TOKEN_TYPE_FINISHED || type == TokenType::TOKEN_TYPE_RIGHT_BRACE ||
            type == TokenType::TOKEN_TYPE_SEMICOLON || type == TokenType::TOKEN_TYPE_NEWLINE;
 }

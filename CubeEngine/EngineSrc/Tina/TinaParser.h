@@ -12,7 +12,7 @@ enum class TinaASTNodeType
 
 struct TinaASTNode
 {
-    TinaASTNode(TinaASTNodeType type, TokenInfo op) : m_type(type), m_op(std::move(op)) {}
+    TinaASTNode(TinaASTNodeType type, const TokenInfo& op) : m_type(type), m_op(op) {}
 
     bool isLValue() const
     {
@@ -78,7 +78,7 @@ public:
 
 private:
     using Node = TinaASTNode*;
-    Node createNode(TinaASTNodeType type, TokenInfo op);
+    Node createNode(TinaASTNodeType type, const TokenInfo& op);
     Node parseStatement();
     Node parseBlock();
     Node parseFunction();
@@ -90,9 +90,9 @@ private:
     void parseArguments(TinaASTNode& node, TokenType closing);
 
     const TokenInfo& current() const;
-    TokenInfo take();
+    const TokenInfo& take();
     bool match(TokenType type);
-    TokenInfo expect(TokenType type, const char* message);
+    const TokenInfo& expect(TokenType type, const char* message);
     bool atStatementEnd() const;
     void finishStatement();
     void skipNewlines();

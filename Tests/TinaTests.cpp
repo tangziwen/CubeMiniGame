@@ -17,7 +17,7 @@ void require(bool condition, const char* message)
 
 void testBytecode(TinaCompiler& compiler, TinaRunTime& runtime)
 {
-    const auto original = compiler.compile(R"Tina(
+    const TinaProgram original = compiler.compile(R"Tina(
 var bias = -7
 function add(n) { return n + bias }
 function apply(f, n) { return f(n) }
@@ -25,13 +25,13 @@ function main() { return [apply(add, amount), "add", 1.25, true, false] }
 )Tina");
     std::ostringstream output;
     serializeTinaProgram(original, output);
-    auto bytes = output.str();
+    std::string bytes = output.str();
     require(isTinaBytecode(bytes) && !isTinaBytecode("var x = 1"), "bytecode header detection");
-    const auto addName = bytes.find("add");
+    const size_t addName = bytes.find("add");
     require(addName != std::string::npos && bytes.find("add", addName + 3) == std::string::npos,
             "identifier and string literal share one bytecode string");
 
-    const auto restored = unserializeTinaProgram(bytes);
+    const TinaProgram restored = unserializeTinaProgram(bytes);
     std::ostringstream rewritten;
     serializeTinaProgram(restored, rewritten);
     require(rewritten.str() == bytes, "deserialized TinaProgram preserves every encoded field");
@@ -45,7 +45,7 @@ function main() { return [apply(add, amount), "add", 1.25, true, false] }
     {
         try
         {
-            unserializeTinaProgram(std::string_view(bytes).substr(0, size));
+            unserializeTinaProgram(bytes.substr(0, size));
             throw std::runtime_error("truncated bytecode loaded successfully");
         }
         catch (const TinaError&)
@@ -56,36 +56,36 @@ function main() { return [apply(add, amount), "add", 1.25, true, false] }
 
 void testAddressLifetime(TinaCompiler& compiler, TinaRunTime& runtime)
 {
-    const auto sample = compiler.compile("var a = 5; var b = &a; (*b) = 100; [a, *b, b == &a]");
+    const TinaProgram sample = compiler.compile("var a = 5; var b = &a; (*b) = 100; [a, *b, b == &a]");
     require(sample.m_globalNames == std::vector<std::string>{"a", "b"} &&
                 runtime.execute(&sample).toStr() == "[100, 100, true]", "numeric global slots and indirect write");
 
-    const auto pack = compiler.compile("var x = 5, values = [6]; [&x, values, &values[0], &values[0]]");
-    auto result = runtime.execute(&pack);
-    const auto globalRef = (*result.m_array)[0];
-    const auto elementRef = (*result.m_array)[2];
+    const TinaProgram pack = compiler.compile("var x = 5, values = [6]; [&x, values, &values[0], &values[0]]");
+    TinaVal result = runtime.execute(&pack);
+    const TinaVal globalRef = (*result.m_array)[0];
+    const TinaVal elementRef = (*result.m_array)[2];
     require(globalRef.m_type == TinaValType::REF && globalRef.addressRegion() == TinaAddressRegion::GLOBAL &&
                 globalRef.toStr() == "<expired reference>", "global address expires when execute returns");
     require(elementRef.m_type == TinaValType::REF && elementRef.addressRegion() == TinaAddressRegion::ARRAY_ELEMENT &&
                 elementRef == (*result.m_array)[3], "array element has one stable address");
     require(!((*runtime.execute(&pack).m_array)[0] == globalRef), "reused global slot gets a fresh address");
 
-    const auto update = compiler.compile("*p = 9; [items[0], p == &items[0]]");
+    const TinaProgram update = compiler.compile("*p = 9; [items[0], p == &items[0]]");
     require(TinaRunTime().execute(&update, {}, {{"p", elementRef}, {"items", (*result.m_array)[1]}}).toStr() ==
                 "[9, true]", "live element address survives execution and runtime boundaries");
     result = TinaVal{};
     require(elementRef.toStr() == "<expired reference>", "numeric addresses do not keep an array alive");
 
-    const auto indirect = compiler.compile("var a = 1, b = &a, c = &b; **c = 7; [a, *b, **c]");
+    const TinaProgram indirect = compiler.compile("var a = 1, b = &a, c = &b; **c = 7; [a, *b, **c]");
     require(runtime.execute(&indirect).toStr() == "[7, 7, 7]", "each indirect operand follows exactly one address");
-    const auto sharedGlobals = compiler.compile("var x = 4, p = &x; function main() { *p += 1; return x }");
+    const TinaProgram sharedGlobals = compiler.compile("var x = 4, p = &x; function main() { *p += 1; return x }");
     require(runtime.execute(&sharedGlobals, "main") == TinaVal{5}, "top-level and named entry share global addresses");
 
     const std::string setup = "var a = 0\nfunction setup() { a = [7]; return &a[0] }\nvar p = setup()\n";
-    for (const auto* discarded : {"", "a\n", "if (a == a) { a }\n",
+    for (const char* discarded : {"", "a\n", "if (a == a) { a }\n",
                                   "var i = 0; while (i < 1 and a == a) { i += 1; continue }\n"})
     {
-        const auto program = compiler.compile(setup + discarded + "a = 0; *p");
+        const TinaProgram program = compiler.compile(setup + discarded + "a = 0; *p");
         try
         {
             runtime.execute(&program);
@@ -96,12 +96,12 @@ void testAddressLifetime(TinaCompiler& compiler, TinaRunTime& runtime)
             require(std::string(error.what()) == "cannot dereference an expired reference", "temporary lifetime");
         }
     }
-    const auto alias = compiler.compile(setup + "var keep = a; a = 0; *p");
+    const TinaProgram alias = compiler.compile(setup + "var keep = a; a = 0; *p");
     require(runtime.execute(&alias) == TinaVal{7}, "a named owner keeps the array alive");
 
     std::string output;
     TinaRunTime observing([&](const std::string& line) { output += line; });
-    const auto invalidLeft = compiler.compile("function rhs() { print 12; return 3 }\n*42 = rhs()");
+    const TinaProgram invalidLeft = compiler.compile("function rhs() { print 12; return 3 }\n*42 = rhs()");
     try
     {
         observing.execute(&invalidLeft);
@@ -116,7 +116,7 @@ void testAddressLifetime(TinaCompiler& compiler, TinaRunTime& runtime)
 
 void testDynamicStack(TinaCompiler& compiler, TinaRunTime& runtime)
 {
-    auto popped = compiler.compile("3", true);
+    TinaProgram popped = compiler.compile("3", true);
     popped.m_functions[0].m_registerCount = 2;
     ILCmd address{ILCommandType::ADDRESS_OF, {}, 1, 1};
     address.m_targetKind = ILLocationKind::LOCAL;
@@ -140,16 +140,16 @@ void testDynamicStack(TinaCompiler& compiler, TinaRunTime& runtime)
                 "regrowing the same physical stack does not revive a popped address");
     }
 
-    auto nested = compiler.compile("function outer(x) { return inner(x) }\nfunction inner(x) { return x }\nouter(8)");
-    const auto inner = nested.m_entries.at("inner");
-    const auto outerEntry = nested.m_functions[nested.m_entries.at("outer")].m_entryAddr;
+    TinaProgram nested = compiler.compile("function outer(x) { return inner(x) }\nfunction inner(x) { return x }\nouter(8)");
+    const size_t inner = nested.m_entries.at("inner");
+    const size_t outerEntry = nested.m_functions[nested.m_entries.at("outer")].m_entryAddr;
     const auto outerCall = std::find_if(nested.m_cmdList.begin() + outerEntry, nested.m_cmdList.end(),
         [](const ILCmd& cmd) { return cmd.m_type == ILCommandType::CALL; });
     nested.m_cmdList.insert(outerCall, {ILCommandType::ADD_SP, {}, 3});
     ++nested.m_functions[inner].m_entryAddr;
     require(runtime.execute(&nested) == TinaVal{8}, "RET drops outstanding temporary slots in one unwind");
 
-    const auto recursion = compiler.compile(R"Tina(
+    const TinaProgram recursion = compiler.compile(R"Tina(
 function walk(n, previous)
 {
     if (n == 0) { *previous = 20; return &n != previous }
@@ -187,13 +187,13 @@ int main()
         require(evaluate("true or false and (1 / 0 == 0)") == TinaVal{true}, "or short-circuit and precedence");
         require(evaluate("false or true and 1 == 1.0") == TinaVal{true}, "mixed equality and logical precedence");
 
-        const auto formula = compiler.compile("Dmg = 20\r\nDmg *\r\n (attackPower // multiplier\r\n )", false);
+        const TinaProgram formula = compiler.compile("Dmg = 20\r\nDmg *\r\n (attackPower // multiplier\r\n )", false);
         require(runtime.execute(&formula, {}, {{"attackPower", 1.25}}) == TinaVal{25.0}, "formula input");
         require(runtime.execute(&formula, {}, {{"attackPower", 1.5}}) == TinaVal{30.0}, "repeated formula evaluation");
         require(execute(compiler.compile("a = 4; a += 4\na -= 2\na *= 2\na /= 5")) ==
                     TinaVal{int64_t{2}}, "compound assignments and statement separators");
 
-        const auto declarations = compiler.compile(R"Tina(
+        const TinaProgram declarations = compiler.compile(R"Tina(
 value = 10
 var bonus = 2
 function adjust(delta)
@@ -207,7 +207,7 @@ function adjust(delta)
         require(runtime.execute(&declarations).toStr() == "[8, 10, 5]",
                 "top-level declarations, global writes, and local shadowing");
 
-        for (auto source : {"function assign() { missing = 1 }\nassign()",
+        for (const char* source : {"function assign() { missing = 1 }\nassign()",
                             "var missing\nfunction read() { return missing }\nread()",
                             "if (false) { missing = 1 }\nfunction add() { missing += 1 }\nadd()"})
         {
@@ -223,7 +223,7 @@ function adjust(delta)
             }
         }
 
-        const auto indexedWrite = compiler.compile(R"Tina(
+        const TinaProgram indexedWrite = compiler.compile(R"Tina(
 array = [[10, 20], [30]]
 original = array
 calls = 0
@@ -249,7 +249,7 @@ base()[0][index()] += rhs(5)
         require(runtime.execute(&indexedWrite).toStr() == "[25, 200, 11]",
                 "evaluate the array and index once, capture the old value before the RHS");
 
-        const auto references = compiler.compile(R"Tina(
+        const TinaProgram references = compiler.compile(R"Tina(
 var a = 5, b = &a, copy = b, c = 10
 *b = 6
 b = &c
@@ -259,7 +259,7 @@ b = &c
         require(execute(references).toStr() == "[6, true, true, 12, 12, true]",
                 "references copy, rebind, compare by target, and use normal unary precedence");
 
-        const auto referenceArgument = compiler.compile(R"Tina(
+        const TinaProgram referenceArgument = compiler.compile(R"Tina(
 function update(p)
 {
     var extra = 3
@@ -275,7 +275,7 @@ caller(7)
 )Tina");
         require(execute(referenceArgument).toStr() == "[3]", "reference to a live parameter survives a nested call");
 
-        const auto referenceTarget = compiler.compile(R"Tina(
+        const TinaProgram referenceTarget = compiler.compile(R"Tina(
 var array = [10, 20], original = array, calls = 0
 function index()
 {
@@ -295,7 +295,7 @@ function rhs()
         require(execute(referenceTarget).toStr() == "[13, 40, 40, 1]",
                 "element address and compound assignment target each resolve once");
 
-        const auto referenceCode = compiler.compile(R"Tina(
+        const TinaProgram referenceCode = compiler.compile(R"Tina(
 var global = 1
 var globalRef = &global
 function modify()
@@ -312,7 +312,7 @@ modify()
         std::vector<ILLocationKind> addressKinds;
         std::vector<ILCommandType> indirectAccess;
         std::vector<size_t> indirectOperands;
-        for (const auto& command : referenceCode.m_cmdList)
+        for (const ILCmd& command : referenceCode.m_cmdList)
         {
             if (command.m_type == ILCommandType::ADDRESS_OF)
             {
@@ -360,7 +360,7 @@ modify()
             }
         }
 
-        const auto functionCase = compiler.compile(R"Tina(
+        const TinaProgram functionCase = compiler.compile(R"Tina(
 function sum(count)
 {
     if (count <= 0)
@@ -386,7 +386,7 @@ function main()
         TinaRunTime printing([&](const std::string& line) { output = line; });
         require(printing.execute(&functionCase) == TinaVal{int64_t{3}} && output == "6", "function calls and output sink");
 
-        const auto stackCase = compiler.compile(R"Tina(
+        const TinaProgram stackCase = compiler.compile(R"Tina(
 function callee(arg)
 {
     var local = arg
@@ -409,18 +409,18 @@ caller(7)
                     observedStackPointers == std::vector<size_t>{6, 3} && state.getStackPointer() == 0,
                 "SP includes one return PC per nested call and returns to zero");
 
-        auto stackRegister = compiler.compile("3", true);
+        TinaProgram stackRegister = compiler.compile("3", true);
         stackRegister.m_cmdList = {
             {ILCommandType::MOV, {}, 0, TINA_SP_REGISTER},
             {ILCommandType::ADD_SP, {}, 3},
             {ILCommandType::MOV, {}, TINA_SP_REGISTER, 0},
             {ILCommandType::RET, {}, 0}
         };
-        const auto savedSP = execute(stackRegister);
+        const TinaVal savedSP = execute(stackRegister);
         require(savedSP.m_type == TinaValType::REF && savedSP.addressRegion() == TinaAddressRegion::STACK &&
                     savedSP.toStr() == "<expired reference>", "SP is a stack-region reference scoped to its execution");
 
-        auto stackRelative = compiler.compile("3", true);
+        TinaProgram stackRelative = compiler.compile("3", true);
         ILCmd storeAtTop{ILCommandType::STORE, {}, 0, 1};
         storeAtTop.m_targetKind = ILLocationKind::LOCAL;
         ILCmd loadBelowTop{ILCommandType::LOAD, {}, 0, 2};

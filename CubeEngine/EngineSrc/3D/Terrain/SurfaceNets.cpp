@@ -36,14 +36,15 @@ namespace {
 		{0,4}, {1,5}, {3,7}, {2,6}
 	};
 
+	float bilerp(int a00, int a10, int a01, int a11, float u, float v)
+	{
+		return (a00 + (a10 - a00) * u) * (1 - v) + (a01 + (a11 - a01) * u) * v;
+	}
+
 	vec3 cellNormal(const std::array<unsigned char, 8>& d, const vec3& p, const vec3& fallback)
 	{
 		// Differentiate the owning cell's trilinear density at its dual vertex.
 		// Each derivative interpolates the four parallel edge differences.
-		auto bilerp = [](int a00, int a10, int a01, int a11, float u, float v)
-		{
-			return (a00 + (a10 - a00) * u) * (1 - v) + (a01 + (a11 - a01) * u) * v;
-		};
 		const vec3 gradient(
 			bilerp(d[1] - d[0], d[3] - d[2], d[5] - d[4], d[7] - d[6], p.y, p.z),
 			bilerp(d[2] - d[0], d[3] - d[1], d[6] - d[4], d[7] - d[5], p.x, p.z),

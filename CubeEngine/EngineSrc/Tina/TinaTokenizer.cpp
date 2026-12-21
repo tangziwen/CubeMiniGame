@@ -5,6 +5,19 @@
 
 namespace tzw
 {
+namespace
+{
+bool isDigit(char ch)
+{
+    return ch >= '0' && ch <= '9';
+}
+
+bool isLetter(char ch)
+{
+    return std::isalpha(static_cast<unsigned char>(ch)) || ch == '_';
+}
+}
+
 void TinaTokenizer::loadStr(const std::string& source)
 {
     m_source = source;
@@ -41,13 +54,11 @@ std::vector<TokenInfo> TinaTokenizer::getTokenList() const
         ++location.m_line;
         location.m_column = 1;
     };
-    auto digit = [](char ch) { return ch >= '0' && ch <= '9'; };
-    auto letter = [](char ch) { return std::isalpha(static_cast<unsigned char>(ch)) || ch == '_'; };
 
     while (position < m_source.size())
 	{
-        const auto start = location;
-        const auto begin = position;
+        const TinaSourceLocation start = location;
+        const size_t begin = position;
         const char ch = peek();
         if (ch == '\r' || ch == '\n')
         {
@@ -82,27 +93,27 @@ std::vector<TokenInfo> TinaTokenizer::getTokenList() const
             advance();
             continue;
         }
-        if (letter(ch))
+        if (isLetter(ch))
         {
             do
             {
                 advance();
             }
-            while (letter(peek()) || digit(peek()));
-            const auto word = m_source.substr(begin, position - begin);
+            while (isLetter(peek()) || isDigit(peek()));
+            const std::string word = m_source.substr(begin, position - begin);
             const auto keyword = keywords.find(word);
             tokens.push_back({keyword == keywords.end() ? TokenType::TOKEN_TYPE_IDENTIFIER : keyword->second,
                               start, word});
             continue;
         }
-        if (digit(ch) || (ch == '.' && digit(peek(1))))
+        if (isDigit(ch) || (ch == '.' && isDigit(peek(1))))
         {
-            while (digit(peek()))
+            while (isDigit(peek()))
                 advance();
             if (peek() == '.')
             {
                 advance();
-                while (digit(peek()))
+                while (isDigit(peek()))
                     advance();
             }
             if (peek() == 'e' || peek() == 'E')
@@ -110,9 +121,9 @@ std::vector<TokenInfo> TinaTokenizer::getTokenList() const
                 advance();
                 if (peek() == '+' || peek() == '-')
                     advance();
-                if (!digit(peek()))
+                if (!isDigit(peek()))
                     throw TinaError(start, "expected digits in number exponent");
-                while (digit(peek()))
+                while (isDigit(peek()))
                     advance();
             }
             tokens.push_back({TokenType::TOKEN_TYPE_NUM, start, m_source.substr(begin, position - begin)});
@@ -121,7 +132,7 @@ std::vector<TokenInfo> TinaTokenizer::getTokenList() const
         if (ch == '"')
         {
             advance();
-            const auto startString = position;
+            const size_t startString = position;
             while (peek() != '"')
             {
                 if (position == m_source.size())
@@ -131,9 +142,8 @@ std::vector<TokenInfo> TinaTokenizer::getTokenList() const
                 else
                     advance();
             }
-            auto value = m_source.substr(startString, position - startString);
+            tokens.push_back({TokenType::TOKEN_TYPE_STR, start, m_source.substr(startString, position - startString)});
             advance();
-            tokens.push_back({TokenType::TOKEN_TYPE_STR, start, std::move(value)});
             continue;
         }
 

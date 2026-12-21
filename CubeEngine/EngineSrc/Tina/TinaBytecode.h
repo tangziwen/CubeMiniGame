@@ -2,11 +2,11 @@
 #include "TinaCompiler.h"
 
 #include <iosfwd>
-#include <string_view>
+#include <string>
 
 namespace tzw
 {
-bool isTinaBytecode(std::string_view bytes);
+bool isTinaBytecode(const std::string& bytes);
 void serializeTinaProgram(const TinaProgram& program, std::ostream& output);
-TinaProgram unserializeTinaProgram(std::string_view bytes);
+TinaProgram unserializeTinaProgram(const std::string& bytes);
 }

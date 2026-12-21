@@ -74,7 +74,7 @@ void TerrainRuntime::resetStreaming()
 
 bool TerrainRuntime::updateTarget(const TerrainLodContext& context)
 {
-	const auto& config = m_octree->config();
+	const TerrainOctreeConfig& config = m_octree->config();
 	const float moveThreshold = context.keepDistantTerrain && !m_lodViewerPositionFrozen
 		? config.leafCellSize * config.blockSize * 0.25f : 0.0f;
 	if (m_hasTarget
