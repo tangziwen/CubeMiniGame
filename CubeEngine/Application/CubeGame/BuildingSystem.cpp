@@ -835,7 +835,13 @@ namespace tzw
 		
 		
 		rapidjson::StringBuffer buffer;
-		auto file = fopen(filePath.c_str(), "w");
+		FILE* file = nullptr;
+		const std::filesystem::path path = Engine::shared()->getRootDir() / std::filesystem::u8path(filePath);
+		if (_wfopen_s(&file, path.c_str(), L"w") != 0)
+		{
+			tlogError("Cannot save vehicle to %s", path.u8string().c_str());
+			return;
+		}
 		char writeBuffer[65536];
 		rapidjson::FileWriteStream stream(file, writeBuffer, sizeof(writeBuffer));
 		rapidjson::PrettyWriter<rapidjson::FileWriteStream> writer(stream);

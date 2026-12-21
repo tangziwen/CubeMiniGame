@@ -69,7 +69,7 @@ namespace tzw
 	GUIFileBrowser::GUIFileBrowser(): m_isOpen(false),m_callBack(nullptr)
 	{
 		m_currSelected = "";
-		refreshDir("./Res/Vehicles/");
+		refreshDir((Engine::shared()->getRootDir() / "Data/PlayerData/Vehicles/").generic_u8string());
 	}
 
 	void GUIFileBrowser::refreshDir(std::string dir)

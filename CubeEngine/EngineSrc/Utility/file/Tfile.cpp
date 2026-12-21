@@ -2,6 +2,7 @@
 #include "../log/Log.h"
 #include "string.h"
 #include <algorithm>
+#include <cctype>
 #include <direct.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -20,123 +21,102 @@ Tfile *Tfile::shared()
 Data Tfile::getData(std::string filename, bool forString)
 {
     if (filename.empty())
-      {
-          return Data::Null;
-      }
-      Data ret;
-      unsigned char* buffer = nullptr;
-      size_t size = 0;
-      size_t readsize = 0;
-      const char* mode = nullptr;
-      if (forString)
-          mode = "rt";
-      else
-          mode = "rb";
+        return Data::Null;
 
-	//search the file
-	for(const auto& searchPath :m_searchPath)
-	{
-		std::string realFileName = searchPath + filename;
-
-		
-          // Read the file from hardware
-		FILE *fp = fopen(realFileName.c_str (), mode);	
-		if(!fp)
-		{
-			continue;
-		}
-		fseek(fp,0,SEEK_END);
-		size = ftell(fp);
-		fseek(fp,0,SEEK_SET);
-		if (forString)
-		{
-		  buffer = (unsigned char*)malloc(sizeof(unsigned char) * (size + 1));
-		  buffer[size] = '\0';
-		}
-		else
-		{
-		  buffer = (unsigned char*)malloc(sizeof(unsigned char) * size);
-		}
-		readsize = fread(buffer, sizeof(unsigned char), size, fp);
-		fclose(fp);
-		if (forString && readsize < size)
-		{
-		  buffer[readsize] = '\0';
-		}
-
-		if(buffer && readsize)
-		{
-		  ret.fastSet(buffer, readsize);
-			return ret;
-		}
-	}
-
-
-	char tmp[256];
-	auto theList = {"png", "jpg", "tga"};
-	findPreFix(filename.c_str(), tmp);
-	std::string preFix = tmp;
-	auto found = preFix.find("UITexture");
-	bool hasChangeForDDS = false;
-	if(found == std::string::npos)
-	{	
-		//有cook版本的文件
-		if(std::find(theList.begin(), theList.end(), getExtension(filename))!= theList.end())
-		{
-			filename = getFileNameWithOutExtension(filename) +".dds";
-			hasChangeForDDS = true;
-		}
-	}
-	//search the zip
-	for(const auto& zipData : m_searchZip)
+    Data data;
+    if (!findFile(filename, &data, forString))
     {
-		struct zip_t *zip = zipData.second;
-		if(zip)
-		{
-			if(zip_entry_open(zip, filename.c_str()) == 0)
-			{
-				void * buf = nullptr;
-
-		       readsize = zip_entry_size(zip);
-				if(forString)
-				{
-					buf = malloc(sizeof(char) *(readsize + 1));
-				}else
-				{
-					buf = malloc(sizeof(char) * readsize);	
-				}
-		        auto size_loaded = zip_entry_noallocread(zip, buf, readsize);
-				
-				if (size_loaded == -1)
-				{
-					abort();
-				}
-				buffer = static_cast<unsigned char*>(buf);
-				if(forString)
-				{
-					//use the real size
-					buffer[size_loaded] = '\0';
-				}
-				zip_entry_close(zip);
-				ret.fastSet(buffer, readsize);
-			}
-    		if(buffer)
-    		{
-   				if(hasChangeForDDS)
-				{
-					ret.mangledForDDS = true;
-				}
-    			return ret;
-    		}
-		}
-
+        tlogError("Bad file :Get data from file %s failed", filename.c_str());
+        abort();
     }
-	if (nullptr == buffer || 0 == readsize)
-	{
-		tlogError("Bad file :Get data from file %s failed", filename.c_str());
-		abort();
-	}
-	return ret;
+    return data;
+}
+
+namespace
+{
+bool readLooseFile(const std::filesystem::path& filePath, Data* data, bool forString)
+{
+    FILE* fp = nullptr;
+    if (_wfopen_s(&fp, filePath.c_str(), forString ? L"rt" : L"rb") != 0)
+        return false;
+
+    if (data)
+    {
+        fseek(fp, 0, SEEK_END);
+        const size_t size = ftell(fp);
+        fseek(fp, 0, SEEK_SET);
+        unsigned char* buffer = (unsigned char*)malloc(size + (forString ? 1 : 0));
+        const size_t readSize = fread(buffer, sizeof(unsigned char), size, fp);
+        if (forString)
+            buffer[readSize] = '\0';
+        data->fastSet(buffer, readSize);
+    }
+    fclose(fp);
+    return true;
+}
+
+bool readPackageFile(zip_t* zip, const std::string& filename, Data* data, bool forString)
+{
+    if (zip_entry_open(zip, filename.c_str()) != 0)
+        return false;
+
+    if (data)
+    {
+        const size_t size = zip_entry_size(zip);
+        unsigned char* buffer = (unsigned char*)malloc(size + (forString ? 1 : 0));
+        const ssize_t readSize = zip_entry_noallocread(zip, buffer, size);
+        if (readSize < 0)
+        {
+            zip_entry_close(zip);
+            free(buffer);
+            tlogError("Cannot read %s from package", filename.c_str());
+            abort();
+        }
+        if (forString)
+            buffer[readSize] = '\0';
+        data->fastSet(buffer, readSize);
+    }
+    zip_entry_close(zip);
+    return true;
+}
+}
+
+bool Tfile::findFile(const std::string& filename, Data* data, bool forString)
+{
+    const std::filesystem::path filePath = std::filesystem::u8path(filename);
+    if (filePath.is_absolute())
+        return readLooseFile(filePath, data, forString);
+
+    std::string cooked;
+    std::string extension = getExtension(filename);
+    for (char& c : extension)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if ((extension == "png" || extension == "jpg" || extension == "tga") &&
+        ("/" + filePath.generic_u8string()).find("/UITexture/") == std::string::npos)
+        cooked = getFileNameWithOutExtension(filename) + ".dds";
+
+    // Cooking and packaging are independent. Try both names before the next search path.
+    for (const SearchPath& path : m_searchPaths)
+    {
+        if (path.m_zip)
+        {
+            if (readPackageFile(path.m_zip, filename, data, forString))
+                return true;
+            if (cooked.empty() || !readPackageFile(path.m_zip, cooked, data, forString))
+                continue;
+        }
+        else
+        {
+            if (readLooseFile(std::filesystem::u8path(path.m_path + filename), data, forString))
+                return true;
+            if (cooked.empty() || !readLooseFile(std::filesystem::u8path(path.m_path + cooked), data, forString))
+                continue;
+        }
+        if (data)
+            data->mangledForDDS = true;
+        return true;
+    }
+    return false;
 }
 
 std::string Tfile::fullPathFromRelativeFile(const std::string &filename, const std::string &relativeFile)
@@ -177,9 +157,24 @@ std::string Tfile::guessFileType(std::string filePath)
     return std::string(tmp);
 }
 
-void Tfile::addSearchPath(std::string searchPath)
+void Tfile::clearSearchPaths()
 {
-    m_searchPath.push_back (searchPath);
+    for (const SearchPath& path : m_searchPaths)
+    {
+        if (path.m_zip)
+            zip_close(path.m_zip);
+    }
+    m_searchPaths.clear();
+}
+
+void Tfile::addSearchPath(const std::string& searchPath)
+{
+    if (searchPath.empty())
+        return;
+
+    m_searchPaths.push_back({searchPath, nullptr});
+    if (searchPath.back() != '/' && searchPath.back() != '\\')
+        m_searchPaths.back().m_path += '/';
 }
 
 std::string Tfile::getReleativePath(std::string filePath)
@@ -207,13 +202,12 @@ std::string Tfile::getFolder(std::string filePath)
 std::vector<std::string> Tfile::getAbsolutlyFilePath(std::string filePath)
 {
     std::vector<std::string> result;
-    for(int i =0;i<m_searchPath.size();i++)
+    for (const SearchPath& path : m_searchPaths)
     {
-        auto str = m_searchPath[i];
-        str.append (filePath);
-        result.push_back (str);
+        if (!path.m_zip)
+            result.push_back(path.m_path + filePath);
     }
-	return result;
+    return result;
 }
 
 std::string Tfile::toAbsFilePath(std::string filePath, std::string workingCpy)
@@ -226,11 +220,24 @@ std::string Tfile::toAbsFilePath(std::string filePath, std::string workingCpy)
 	return workingCpy;
 }
 
-void Tfile::addSearchZip(std::string zipPath)
+void Tfile::addSearchZip(const std::string& zipPath)
 {
-	struct zip_t *zip = zip_open(zipPath.c_str(), 0, 'r');
-	m_searchZip[zipPath] = zip;
-	
+    // The bundled miniz uses fopen_s for the archive path, not a UTF-8 Windows API.
+    std::string nativePath;
+    try
+    {
+        nativePath = std::filesystem::u8path(zipPath).string();
+    }
+    catch (const std::system_error&)
+    {
+        tlogError("Cannot represent package path in the system code page: %s", zipPath.c_str());
+        return;
+    }
+    zip_t* zip = zip_open(nativePath.c_str(), 0, 'r');
+    if (zip)
+        m_searchPaths.push_back({zipPath, zip});
+    else
+        tlog("Asset package unavailable: %s", zipPath.c_str());
 }
 
 std::string Tfile::getExtension(std::string path)
@@ -266,43 +273,7 @@ std::string Tfile::getFileNameWithOutExtension(std::string path)
 
 bool Tfile::isExist(std::string path)
 {
-	for(const auto& searchPath :m_searchPath)
-	{
-		 if(std::filesystem::exists(searchPath + path))
-			 return true;
-	}
-	bool isZipFind = false;
-	char tmp[256];
-	auto theList = {"png", "jpg", "tga"};
-	findPreFix(path.c_str(), tmp);
-	std::string preFix = tmp;
-	auto found = preFix.find("UITexture");
-	bool hasChangeForDDS = false;
-	if(found == std::string::npos)
-	{	
-		//有cook版本的文件
-		if(std::find(theList.begin(), theList.end(), getExtension(path))!= theList.end())
-		{
-			path = getFileNameWithOutExtension(path) +".dds";
-			hasChangeForDDS = true;
-		}
-	}
-	//search the zip
-	for(const auto& zipData : m_searchZip)
-    {
-		struct zip_t *zip = zipData.second;
-		if(zip)
-		{
-			if(zip_entry_open(zip, path.c_str()) == 0)
-			{
-				isZipFind = true;
-				zip_entry_close(zip);
-				break;
-			}
-		}
-
-    }
-	return isZipFind;
+    return !path.empty() && findFile(path, nullptr, false);
 }
 
 rapidjson::Document Tfile::getJsonObject(std::string filePath)
@@ -328,11 +299,7 @@ Tfile::Tfile()
 
 Tfile::~Tfile()
 {
-	for(const auto& zip :m_searchZip)
-	{
-		zip_close(zip.second);
-	}
-	m_searchZip.clear();
+    clearSearchPaths();
 }
 
 

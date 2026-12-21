@@ -42,26 +42,13 @@ namespace tzw
 			abort();
 		}
 		auto& items = doc["Mods"];
-		PyRun_SimpleString("import sys");
-		char libEntry_py[1024];
-		sprintf(libEntry_py, "Data/Lib/");
-		std::string libStr = "sys.path.append('" + std::string(libEntry_py) + "')";
-		PyRun_SimpleString(libStr.c_str());
+		const std::filesystem::path dataDir = Engine::shared()->getRootDir() / "Data";
+		py::list searchPaths = py::module::import("sys").attr("path");
+		searchPaths.append((dataDir / "Lib").u8string());
 		for (unsigned int i = 0; i < items.Size(); i++)
 		{
-			auto& item = items[i];
-
-			char scriptEntryName_py[1024];
-			sprintf(scriptEntryName_py,
-			        "%s%s%s",
-			        "Data/Module/",
-			        item["Name"].GetString(),
-			        "/Script/");
-			//Set the path
-			std::string path = scriptEntryName_py;
-			PyRun_SimpleString("import sys");
-			std::string str = "sys.path.append('" + path + "')";
-			PyRun_SimpleString(str.c_str());
+			const std::filesystem::path name = std::filesystem::u8path(items[i]["Name"].GetString());
+			searchPaths.append((dataDir / "Module" / name / "Script").u8string());
 		    auto pName = PyUnicode_DecodeFSDefault("tzw");
 		    /* Error checking of pName left out */
 

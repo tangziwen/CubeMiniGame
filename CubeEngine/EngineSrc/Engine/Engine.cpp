@@ -1,4 +1,6 @@
 #include "Engine.h"
+#include "EngineConfig.h"
+#include "Base/TranslationMgr.h"
 #include "../Scene/SceneMgr.h"
 #include "../Texture/TextureMgr.h"
 #include "../Game/ConsolePanel.h"
@@ -11,19 +13,12 @@
 #include <windows.h>
 #include "ScriptPy/ScriptPyMgr.h"
 #include "2D/IMGUISystem.h"
-#include <rapidjson/rapidjson.h>
 #define CLOCKS_TO_MS(c) int((c * 1.0f)/CLOCKS_PER_SEC * 1000 + 0.5f)
 #include "Collision/PhysicsMgr.h"
 #include "Utility/log/Log.h"
 #include "BackEnd/RenderBackEnd.h"
 #include "Utility/file/Tfile.h"
-#include "rapidjson/document.h"
-
-
 #include "Base/uuid4.h"
-#include "rapidjson/stringbuffer.h"
-#include "rapidjson/filewritestream.h"
-#include "rapidjson/prettywriter.h"
 #include "Base/TimerMgr.h"
 #include "DebugSystem.h"
 #include "BackEnd/VkRenderBackEnd.h"
@@ -34,6 +29,48 @@
 #include "Scene/SceneCuller.h"
 #include "Utility/math/TbaseMath.h"
 namespace tzw {
+
+namespace
+{
+std::filesystem::path findRootDir()
+{
+    std::wstring executable(512, L'\0');
+    for (;;)
+    {
+        const DWORD length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
+        if (!length)
+        {
+            tlogError("Cannot locate executable (Windows error %lu)", GetLastError());
+            return {};
+        }
+        if (length < executable.size())
+        {
+            executable.resize(length);
+            break;
+        }
+        executable.resize(executable.size() * 2);
+    }
+
+    std::filesystem::path dir = std::filesystem::path(executable).parent_path();
+    for (;;)
+    {
+        const std::filesystem::path configPath = dir / EngineConfig::FILE_NAME;
+        std::error_code error;
+        if (std::filesystem::is_regular_file(configPath, error))
+            return dir;
+        if (error && error != std::errc::no_such_file_or_directory)
+        {
+            tlogError("Cannot check %s: %s", configPath.u8string().c_str(), error.message().c_str());
+            return {};
+        }
+        if (dir == dir.parent_path())
+            break;
+        dir = dir.parent_path();
+    }
+    tlogError("Cannot find %s above %s", EngineConfig::FILE_NAME, std::filesystem::path(executable).u8string().c_str());
+    return {};
+}
+}
 
 Engine * Engine::m_instance = nullptr;
 
@@ -106,10 +143,7 @@ void Engine::refreshCursorMode()
 
 std::string Engine::getWorkingDirectory()
 {
-	int length = 32;
-	char str[32];
-	GetCurrentDirectory(length,str);
-	return str;
+    return std::filesystem::current_path().u8string();
 }
 
 int Engine::getMouseButton(int mouseButton)
@@ -123,86 +157,54 @@ int Engine::windowMouseButton(int button) const
     return m_winBackEnd->getMouseButton(button);
 }
 
-void Engine::loadConfig()
+bool Engine::loadConfig(const std::filesystem::path& rootDir)
 {
-	rapidjson::Document doc;
+    std::filesystem::path root = rootDir.empty() ? m_rootDir : std::filesystem::absolute(rootDir).lexically_normal();
+    if (root.empty())
+        root = findRootDir();
 
-	auto data = Tfile::shared()->getData("config.json",true);
-	doc.Parse<rapidjson::kParseDefaultFlags>(data.getString().c_str());
-	if (doc.HasParseError())
-	{
-			tlog("[error] get json data err! %s %d offset %d",
-				"config.json",
-				doc.GetParseError(),
-				doc.GetErrorOffset());
-		return;
-	}
-	auto width = doc["width"].GetInt();
-	auto height = doc["height"].GetInt();
-	m_configuredSize = vec2(width, height);
-	m_windowWidth = width;
-	m_windowHeight = height;
-	if (doc.HasMember("ShadowEnable") && doc["ShadowEnable"].IsBool())
-		GraphicsRenderer::shared()->renderSettings().setShadowsEnabled(doc["ShadowEnable"].GetBool());
-	auto enable3D = doc["3DEnable"].GetBool();
-	auto enable2D = doc["2DEnable"].GetBool();
-	//RenderBackEnd::shared()->setIsCheckGL(doc["IsGraphicsDebugCheck"].GetBool());
-	VKRenderBackEnd::shared()->setIsEnableValidation(doc["IsGraphicsDebugCheck"].GetBool());
-	m_windowMode = doc["IsFullScreen"].GetBool() ? WindowMode::Fullscreen : WindowMode::Windowed;
-    if (doc.HasMember("BorderlessFullscreen") && doc["BorderlessFullscreen"].IsBool() && doc["BorderlessFullscreen"].GetBool())
-        m_windowMode = WindowMode::Borderless;
+    EngineConfig config;
+    if (root.empty() || !config.unserialize(root))
+        return false;
 
-	// TranslationMgr::shared()->load(doc["Language"].GetString()); 
+    m_rootDir = root;
+    Tfile* files = Tfile::shared();
+    files->clearSearchPaths();
+    for (const AssetSearchPath& path : config.m_searchPaths)
+    {
+        const std::string fullPath = (m_rootDir / std::filesystem::u8path(path.m_path)).lexically_normal().generic_u8string();
+        if (path.m_type == AssetPathType::Package)
+            files->addSearchZip(fullPath);
+        else
+            files->addSearchPath(fullPath);
+    }
+
+    m_configuredSize = vec2(config.m_width, config.m_height);
+    m_windowWidth = config.m_width;
+    m_windowHeight = config.m_height;
+    m_windowMode = config.m_windowMode;
+    GraphicsRenderer::shared()->renderSettings() = config.m_renderSettings;
+    VKRenderBackEnd::shared()->setIsEnableValidation(config.m_isGraphicsDebugCheck);
+
+    if (files->isExist("Translation/" + config.m_language + ".json"))
+        TranslationMgr::shared()->load(config.m_language);
+    else
+        tlogError("Cannot find Translation/%s.json for Localization.Language", config.m_language.c_str());
+    return true;
 }
 
 void Engine::saveConfig()
 {
-	rapidjson::Document doc;
+    if (m_rootDir.empty())
+        return;
 
-	auto data = Tfile::shared()->getData("config.json",true);
-	doc.Parse<rapidjson::kParseDefaultFlags>(data.getString().c_str());
-	if (doc.HasParseError())
-	{
-			tlog("[error] get json data err! %s %d offset %d",
-				"config.json",
-				doc.GetParseError(),
-				doc.GetErrorOffset());
-		return;
-	}
-	doc["width"].SetInt(m_configuredSize.x);
-	doc["height"].SetInt(m_configuredSize.y);
-
-	/*
-	doc["3DEnable"].SetBool(Renderer::shared()->enable3DRender());
-	doc["2DEnable"].SetBool(Renderer::shared()->enableGUIRender());
-
-	doc["SkyEnable"].SetBool(Renderer::shared()->isSkyEnable());
-	doc["FogEnable"].SetBool(Renderer::shared()->isFogEnable());
-	doc["SSAOEnable"].SetBool(Renderer::shared()->isSsaoEnable());
-	doc["BloomEnable"].SetBool(Renderer::shared()->isBloomEnable());
-	doc["HDREnable"].SetBool(Renderer::shared()->isHdrEnable());
-	doc["AAEnable"].SetBool(Renderer::shared()->isAaEnable());
-	*/
-	if (!doc.HasMember("ShadowEnable"))
-		doc.AddMember("ShadowEnable", true, doc.GetAllocator());
-	doc["ShadowEnable"].SetBool(GraphicsRenderer::shared()->renderSettings().shadowsEnabled());
-	doc["IsGraphicsDebugCheck"].SetBool(RenderBackEnd::shared()->isCheckGL());
-	
-	doc["IsFullScreen"].SetBool(isIsFullScreen());
-    if (!doc.HasMember("BorderlessFullscreen"))
-        doc.AddMember("BorderlessFullscreen", false, doc.GetAllocator());
-    doc["BorderlessFullscreen"].SetBool(m_windowMode == WindowMode::Borderless);
-
-	auto thestr = TranslationMgr::shared()->getCurrLanguage();
-	doc["Language"].SetString(rapidjson::StringRef(thestr));
-	rapidjson::StringBuffer buffer;
-	auto file = fopen("config.json", "w");
-	char writeBuffer[65536];
-	rapidjson::FileWriteStream stream(file, writeBuffer, sizeof(writeBuffer));
-	rapidjson::PrettyWriter<rapidjson::FileWriteStream> writer(stream);
-	writer.SetIndent('\t', 1);
-	doc.Accept(writer);
-	fclose(file);
+    EngineConfig config;
+    config.m_width = int(m_configuredSize.x);
+    config.m_height = int(m_configuredSize.y);
+    config.m_windowMode = m_windowMode;
+    config.m_renderSettings = GraphicsRenderer::shared()->renderSettings();
+    config.m_language = TranslationMgr::shared()->getCurrLanguage();
+    config.serializeOptions(m_rootDir);
 }
 
 void Engine::changeScreenSetting(int w, int h, bool fullscreen)
@@ -258,11 +260,6 @@ void Engine::resetVerticesIndicesCount()
 {
     m_verticesCount = 0;
     m_indicesCount = 0;
-}
-
-std::string Engine::getFilePath(std::string path)
-{
-    return "./Res/" + path;
 }
 
 int Engine::getApplyRenderTime() const
@@ -398,7 +395,6 @@ int Engine::run(int argc, char *argv[], AppEntry * delegate)
     shared()->setDelegate(delegate);
 
 	
-	shared()->loadConfig();
 	shared()->m_winBackEnd = WindowBackEndMgr::shared()->getWindowBackEnd(TZW_WINDOW_GLFW);
 	shared()->m_winBackEnd->prepare(shared()->windowWidth(), shared()->windowHeight(), shared()->m_windowMode);
 	shared()->m_winBackEnd->run();
@@ -436,14 +432,11 @@ LONG ApplicationCrashHandler(EXCEPTION_POINTERS *pException)
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
-void Engine::preSetting()
+bool Engine::preSetting(const std::filesystem::path& rootDir)
 {
 	TbaseMath::initRandomEngine();
-	Tfile::shared()->addSearchPath("./Asset/");
-	Tfile::shared()->addSearchPath("./");
-	Tfile::shared()->addSearchZip("Asset.pkg");
-
 	SetUnhandledExceptionFilter((LPTOP_LEVEL_EXCEPTION_FILTER)ApplicationCrashHandler);
+	return shared()->loadConfig(rootDir);
 }
 } // namespace tzw
 

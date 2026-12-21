@@ -182,7 +182,6 @@ namespace tzw
 	  //
 	    py::class_<Engine>(m, "Engine")
 			BIND_SINGLETON_PY(Engine)
-			BIND_FUNC_PY(Engine, getFilePath)
 			BIND_FUNC_PY(Engine, winSize)
 			BIND_FUNC_PY(Engine, setUnlimitedCursor);
 		 

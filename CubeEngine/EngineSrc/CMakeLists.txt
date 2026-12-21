@@ -165,6 +165,7 @@ set(ENGINE_SOURCES
     Engine/AppEntry.cpp
     Engine/DebugSystem.cpp
     Engine/Engine.cpp
+    Engine/EngineConfig.cpp
     Engine/EngineDef.cpp
     Engine/WorkerThreadSystem.cpp
     Event/Event.cpp
@@ -432,6 +433,7 @@ set(ENGINE_HEADERS
     Engine/AppEntry.h
     Engine/DebugSystem.h
     Engine/Engine.h
+    Engine/EngineConfig.h
     Engine/EngineDef.h
     Engine/WorkerThreadSystem.h
     Event/Event.h

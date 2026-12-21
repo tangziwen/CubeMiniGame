@@ -1,4 +1,5 @@
 #include "LoadWorldUI.h"
+#include "Engine/Engine.h"
 #include <algorithm>
 #include <filesystem>
 
@@ -8,7 +9,8 @@ void LoadWorldUI::prepare()
 {
     m_worlds.clear();
     std::error_code error;
-    for (std::filesystem::directory_iterator it("Data/PlayerData/Save", error), end; !error && it != end;
+    const std::filesystem::path saveDir = Engine::shared()->getRootDir() / "Data/PlayerData/Save";
+    for (std::filesystem::directory_iterator it(saveDir, error), end; !error && it != end;
          it.increment(error))
         if (it->is_directory(error) && std::filesystem::is_regular_file(it->path() / "meta.json", error))
             m_worlds.push_back(it->path().filename().u8string());

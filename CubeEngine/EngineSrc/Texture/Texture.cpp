@@ -59,19 +59,6 @@ namespace tzw
 
 	Texture::Texture(std::string filePath, char faceMode[6]):m_filePath(filePath)
 	{
-		/*
-		std::string resultFilePath = Engine::shared()->getFilePath(filePath);
-		this->m_textureId = SOIL_load_OGL_single_cubemap(
-			resultFilePath.c_str(), faceMode, SOIL_LOAD_AUTO, 0, SOIL_FLAG_MIPMAPS | SOIL_FLAG_INVERT_Y);
-		m_type = RenderFlag::TextureType::TextureCubeMap;
-		if (!m_textureId)
-		{
-			tlog("texture create failed, no such file %s %s\n", filePath.c_str(), SOIL_last_result());
-			abort();
-		}
-		initData();
-		m_isLoaded = true;
-		*/
 	}
 
 	Texture::Texture(unsigned char* rawData, int w, int h,ImageFormat format, bool needFlipY):m_filePath("rawData")
@@ -138,23 +125,6 @@ namespace tzw
 
 	void Texture::loadAsync(std::string filePath, std::function<void(Texture*)> onFinish)
 	{
-		/*
-		std::string resultFilePath = Engine::shared()->getFilePath(filePath);
-
-		auto finishCB = [this,onFinish]
-		{
-			m_textureId = SOIL_create_OGL_texture(m_imgData, &m_width, &m_height, m_channel, 0, SOIL_FLAG_INVERT_Y);
-			m_isLoaded = true;
-			onFinish(this);
-		};
-		auto doCB = [=]
-		{
-			m_channel = 0;
-			m_imgData = SOIL_load_image(resultFilePath.c_str(), &m_width, &m_height, &m_channel, SOIL_LOAD_AUTO);
-		};
-		m_type = RenderFlag::TextureType::Texture2D;
-		WorkerThreadSystem::shared()->pushOrder(WorkerJob(doCB, finishCB));
-		*/
 	}
 
 	DeviceTexture *

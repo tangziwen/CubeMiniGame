@@ -69,6 +69,20 @@ add_subdirectory(CubeEngine/Application)
 # ------------------------------------------------------------------------------
 add_executable(${CUBE_CLIENT_TARGET} CubeEngine/main.cpp)
 
+if(WIN32)
+    # Client and engine tests share the preset's per-configuration output directory.
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/RuntimeDlls.txt" CUBE_RUNTIME_DLLS)
+    list(TRANSFORM CUBE_RUNTIME_DLLS PREPEND "${CUBEENGINE_LIBVC_DIR}/")
+    set(CUBE_RUNTIME_DIR "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
+    add_custom_target(CubeRuntimeDlls
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CUBE_RUNTIME_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CUBE_RUNTIME_DLLS} "${CUBE_RUNTIME_DIR}"
+        DEPENDS ${CUBE_RUNTIME_DLLS}
+        VERBATIM
+    )
+    add_dependencies(CubeEngine CubeRuntimeDlls)
+endif()
+
 set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT ${CUBE_CLIENT_TARGET})
 
 target_compile_features(${CUBE_CLIENT_TARGET} PRIVATE cxx_std_17)
@@ -95,6 +109,15 @@ if(MSVC)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(AssetSearchPathTests Tests/AssetSearchPathTests.cpp)
+    target_link_libraries(AssetSearchPathTests PRIVATE CubeEngine)
+    if(MSVC)
+        target_compile_options(AssetSearchPathTests PRIVATE /utf-8)
+    endif()
+    add_test(NAME AssetSearchPathTests COMMAND AssetSearchPathTests)
+    add_test(NAME ProjectAssetPaths COMMAND AssetSearchPathTests
+        "MatLibs/ModelPBR.matdef" "VulkanShaders/TSAA_f.glsl")
+
     add_executable(GUILayoutTests Tests/GUILayoutTests.cpp)
     target_compile_features(GUILayoutTests PRIVATE cxx_std_17)
     target_link_libraries(GUILayoutTests PRIVATE CubeEngine)
@@ -136,4 +159,9 @@ if(BUILD_TESTING)
         target_compile_options(TSAATests PRIVATE /utf-8)
     endif()
     add_test(NAME TSAATests COMMAND TSAATests "${CMAKE_CURRENT_SOURCE_DIR}/Asset/VulkanShaders/TSAA_f.glsl")
+
+    if(WIN32)
+        set_tests_properties(AssetSearchPathTests BuilderInteractionTests TerrainSeamTests ModelMaterialTests
+            PROPERTIES ENVIRONMENT "TMP=${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
 endif()

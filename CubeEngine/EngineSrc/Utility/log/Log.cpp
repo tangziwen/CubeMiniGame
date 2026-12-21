@@ -3,6 +3,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include "Game/ConsolePanel.h"
+#include "Engine/Engine.h"
 #include <ctime>
 
 namespace tzw
@@ -10,7 +11,7 @@ namespace tzw
 	static FILE * fileHandle;
 	void initLogSystem()
 	{
-		fileHandle = fopen("./log.txt","w+");
+		_wfopen_s(&fileHandle, (Engine::shared()->getRootDir() / "log.txt").c_str(), L"w+");
 	}
 
 	void tlog(const char * pattern, ...)

@@ -1,4 +1,5 @@
 #include "VehicleBroswer.h"
+#include "Engine/Engine.h"
 #include "BuildingSystem.h"
 #include "GameUISystem.h"
 #include <algorithm>
@@ -11,10 +12,11 @@ void VehicleBroswer::open()
 }
 void VehicleBroswer::refreshDir(std::string dir)
 {
-    m_dir = std::move(dir);
+    const std::filesystem::path folder = Engine::shared()->getRootDir() / std::filesystem::u8path(dir);
+    m_dir = folder.generic_u8string();
     m_files.clear();
     std::error_code error;
-    for (std::filesystem::directory_iterator it(m_dir, error), end; !error && it != end; it.increment(error))
+    for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
         if (it->is_regular_file(error))
             m_files.push_back(it->path().filename().u8string());
     std::sort(m_files.begin(), m_files.end());

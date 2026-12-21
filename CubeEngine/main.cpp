@@ -2,7 +2,7 @@
 #include "Application/GameEntry.h"
 #include <rapidjson/rapidjson.h>
 #include <iostream>
-#include <string_view>
+#include <cstring>
 #include <time.h>
 #include <windows.h>
 #include <DbgHelp.h>
@@ -42,12 +42,23 @@ extern "C"
 
 int main(int argc, char *argv[]) 
 {
-    Engine::preSetting();
-	std::vector<void * > test_list = {};
-	printf("%d",  test_list.size());
-
     bool enableEditor = false;
+    std::filesystem::path rootDir;
     for (int i = 1; i < argc; ++i)
-        if (std::string_view(argv[i]) == "--editor") enableEditor = true;
+    {
+        if (std::strcmp(argv[i], "--editor") == 0)
+            enableEditor = true;
+        else if (std::strcmp(argv[i], "--root-dir") == 0)
+        {
+            if (++i == argc || !argv[i][0])
+            {
+                std::cerr << "Expected a directory after --root-dir\n";
+                return 1;
+            }
+            rootDir = argv[i];
+        }
+    }
+    if (!Engine::preSetting(rootDir))
+        return 1;
     return Engine::run(argc, argv, new GameEntry(enableEditor));
 }

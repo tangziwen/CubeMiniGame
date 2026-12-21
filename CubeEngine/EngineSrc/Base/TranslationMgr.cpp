@@ -33,7 +33,8 @@ namespace tzw
 		rapidjson::Document doc;
 		doc.SetObject();
 		rapidjson::StringBuffer buffer;
-		std::string filePath = "./Translation_" + m_languageName + ".json";
+		const std::filesystem::path filePath = Engine::shared()->getRootDir() /
+			std::filesystem::u8path("Translation_" + m_languageName + ".json");
 		rapidjson::Value stringList(rapidjson::kArrayType);
 		for(const auto& val : m_currDict)
 		{
@@ -43,7 +44,9 @@ namespace tzw
 			stringList.PushBack(theStringItem, doc.GetAllocator());
 		}
 		doc.AddMember("stringList", stringList, doc.GetAllocator());
-		auto file = fopen(filePath.c_str(), "w");
+		FILE* file = nullptr;
+		if (_wfopen_s(&file, filePath.c_str(), L"w") != 0)
+			return;
 		char writeBuffer[65536];
 		rapidjson::FileWriteStream stream(file, writeBuffer, sizeof(writeBuffer));
 		rapidjson::PrettyWriter<rapidjson::FileWriteStream> writer(stream);

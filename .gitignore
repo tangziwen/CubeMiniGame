@@ -168,7 +168,25 @@ CubeEngine.pro.user
 *.a
 /nsight_profiler.cfg
 /nsight_profiler.cfg
-/Res/Models/dragon.tzw
 
 # Project-specific directories
 .kilo/
+
+# Keep resource definitions and tools in Git. Art lives in ../CubeMiniGameAssets.
+/CubeMiniGameAssets/
+/Asset/**
+!/Asset/**/
+!/Asset/**/*.glsl
+!/Asset/**/*.vs
+!/Asset/**/*.fs
+!/Asset/**/*.matdef
+!/Asset/**/*.json
+!/Asset/**/*.py
+!/Asset/**/*.md
+!/Asset/MatLibs/ReadMe.txt
+!/Asset/PTM/data/Tech/CommonTech.txt
+!/Asset/RL/GenerateLogic.txt
+/asset.pkg
+/Shipping/
+/Shipping.tmp-*/
+/Asset_cook/

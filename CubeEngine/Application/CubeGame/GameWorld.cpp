@@ -19,6 +19,7 @@
 #include "rapidjson/filewritestream.h"
 #include "rapidjson/prettywriter.h"
 #include "Utility/file/Tfile.h"
+#include "Engine/Engine.h"
 #include "Engine/WorkerThreadSystem.h"
 #include "Shader/ShaderMgr.h"
 #include <filesystem>
@@ -47,7 +48,7 @@ void initTerrainMap(const WorldInfo& world, int width, int depth, int height, fl
 	info.heightVoxels = height;
 	info.blockSize = BLOCK_SIZE;
 	info.proceduralSeed = world.m_proceduralSeed;
-	auto* map = GameMap::shared();
+	GameMap* map = GameMap::shared();
 	// The world option IDs and the snapshot's MapType enum have opposite ordering.
 	map->setMapType(world.m_terrainProceduralType == 0 ? GameMap::MapType::Plain : GameMap::MapType::Noise);
 	map->setMaxHeight(10);
@@ -166,7 +167,7 @@ void GameWorld::createWorldFromFile(Scene* scene, int widthVoxels, int depthVoxe
 	const std::filesystem::path railPath = worldLocation / "Rail.json";
 	if (std::filesystem::exists(railPath))
 	{
-		auto railDoc = Tfile::shared()->getJsonObject(railPath.string());
+		rapidjson::Document railDoc = Tfile::shared()->getJsonObject(railPath.u8string());
 		if (!m_railSystem->unserialize(railDoc))
 		{
 			tlog("[error] failed to load rail data %s", railPath.string().c_str());
@@ -249,10 +250,10 @@ void GameWorld::startGame(WorldInfo worldInfo)
 
 void GameWorld::loadGame(std::string worldName)
 {
-	std::filesystem::path saveDir = "Data/PlayerData/Save/";
+	const std::filesystem::path saveDir = Engine::shared()->getRootDir() / "Data/PlayerData/Save";
 	;
 	//load world Meta info
-	m_currWorldInfo.load((saveDir/ worldName / "meta.json").string());
+	m_currWorldInfo.load((saveDir / std::filesystem::u8path(worldName) / "meta.json").u8string());
 	prepare();
 	WorkerThreadSystem::shared()->pushMainThreadOrderWithLoading("Init Map",
 		WorkerJob([&]()
@@ -266,7 +267,7 @@ void GameWorld::loadGame(std::string worldName)
 	WorkerThreadSystem::shared()->pushMainThreadOrder(WorkerJob([=]()
 	{
 		std::filesystem::path staticObjPath =  this->getWorldLocation() / "StaticObj.json";
-		auto doc = Tfile::shared()->getJsonObject(staticObjPath.string());
+		rapidjson::Document doc = Tfile::shared()->getJsonObject(staticObjPath.u8string());
 		//load Static IslandList
 		BuildingSystem::shared()->loadStatic(doc);
 		if (doc.HasMember("Vegetation") && !m_vegetation->unserialize(doc["Vegetation"]))
@@ -429,7 +430,7 @@ void GameWorld::loadPlayerInfo()
 {
 	std::filesystem::path worldLocation = getWorldLocation();
 	auto filePath = worldLocation / "player.json";
-	auto doc = Tfile::shared()->getJsonObject(filePath.string());
+	rapidjson::Document doc = Tfile::shared()->getJsonObject(filePath.u8string());
 	m_player->setPos(JsonUtility::shared()->getV3(doc["PlayerPos"]));
 	m_player->setRotateQ(JsonUtility::shared()->getV4(doc["PlayerRot"]));
 	const float distance = doc.HasMember("BuilderFocusDistance") && doc["BuilderFocusDistance"].IsNumber()
@@ -439,10 +440,7 @@ void GameWorld::loadPlayerInfo()
 
 std::filesystem::path GameWorld::getWorldLocation()
 {
-	std::filesystem::path prefix ="./Data/PlayerData/Save/";
-	std::filesystem::path worldLocation = prefix;
-	worldLocation.append(m_currWorldInfo.m_gameName);
-	return worldLocation;
+	return Engine::shared()->getRootDir() / "Data/PlayerData/Save" / std::filesystem::u8path(m_currWorldInfo.m_gameName);
 }
 
 void GameWorld::prepare()

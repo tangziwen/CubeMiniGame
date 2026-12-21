@@ -14,7 +14,7 @@ WorldSystem::WorldSystem()
 
 void WorldSystem::generate()
 {
-	auto playerModel = Model::create("./Res/chr_man.tzw");
+	auto playerModel = Model::create("Models/chr_man.tzw");
 	g_GetCurrScene()->addNode(playerModel);
 	playerModel->setScale(vec3(0.2, 0.2,0.2));
 	playerModel->setPos(0,0, -10);

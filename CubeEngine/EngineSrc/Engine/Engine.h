@@ -2,6 +2,7 @@
 #define TZW_ENGINEINFO_H
 
 #include "AppEntry.h"
+#include <filesystem>
 #include <string>
 #include "EngineSrc/Math/vec2.h"
 #include "../BackEnd/WindowBackEndMgr.h"
@@ -16,7 +17,7 @@ public:
     float windowWidth() const;
     void setWindowSize(float w, float h);
     static int run(int argc, char *argv[],AppEntry * delegate);
-	static void preSetting();
+    static bool preSetting(const std::filesystem::path& rootDir = {});
     float windowHeight() const;
     AppEntry *delegate() const;
     void setDelegate(AppEntry *delegate);
@@ -42,7 +43,6 @@ public:
     void resetDrawCallCount();
     void increaseVerticesIndicesCount(int v,int i);
     void resetVerticesIndicesCount();
-    std::string getFilePath(std::string path);
     int getApplyRenderTime() const;
     int getLogicUpdateTime() const;
     int getIndicesCount() const;
@@ -52,8 +52,9 @@ public:
 	void setClearColor(float r, float g, float b);
 	void setUnlimitedCursor(bool enable);
 	std::string getWorkingDirectory();
+    const std::filesystem::path& getRootDir() const { return m_rootDir; }
 	int getMouseButton(int mouseButton);
-	void loadConfig();
+    bool loadConfig(const std::filesystem::path& rootDir = {});
 	void saveConfig();
 	void changeScreenSetting(int w, int h, WindowMode mode);
     void changeScreenSetting(int w, int h, bool fullscreen);
@@ -76,6 +77,7 @@ private:
     int m_logicUpdateTime{};
     int m_applyRenderTime{};
     Engine();
+    std::filesystem::path m_rootDir;
     float m_deltaTime{};
     float m_windowWidth{};
     float m_windowHeight{};

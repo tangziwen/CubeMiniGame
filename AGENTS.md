@@ -19,6 +19,7 @@
 
 - 引擎层导航入口：`Doc/EngineCodeMap/README.md`。
 - Gameplay/编辑器意图入口：`Doc/GameplayIntent/README.md`。
+- 查找资产时读取根目录 `EngineConfig.json` 的 `Asset.SearchPaths`，按顺序查找散文件或包内文件。相对路径以配置所在目录为基准。仓库内 `Asset/` 存放 Shader、共享材质定义和配置，模型、配套的 `.matList`、贴图和字体默认在仓库外的 `../CubeMiniGameAssets/Asset/`。仅搜索仓库会漏掉这些文件。
 - 修改 `CubeEngine/Application/CubeGame` 下 gameplay/编辑器相关语义前，至少先阅读 `Doc/GameplayIntent/GameplayDesign.md`；涉及具体领域时，再阅读对应细分设计文档。
 - 需要确认实现时，用 `rg` 搜索源码中的文件名、模块名或功能关键词作为入口。
 

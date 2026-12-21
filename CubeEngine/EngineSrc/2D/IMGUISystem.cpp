@@ -12,6 +12,7 @@
 #include "imnodes.h"
 #include "ScriptPy/ScriptPyMgr.h"
 #include "BackEnd/RenderBackEnd.h"
+#include "Utility/file/Tfile.h"
 
 namespace tzw
 {
@@ -373,6 +374,8 @@ namespace tzw
 		ImGui::CreateContext();
 		imnodes::Initialize();
 		ImGuiIO& io = ImGui::GetIO();
+		static const std::string iniPath = (Engine::shared()->getRootDir() / "imgui.ini").u8string();
+		io.IniFilename = iniPath.c_str();
 		io.KeyMap[ImGuiKey_Tab] = TZW_KEY_TAB;                     // Keyboard mapping. ImGui will use those indices to peek into the io.KeyDown[] array.
 		io.KeyMap[ImGuiKey_LeftArrow] = TZW_KEY_LEFT;
 		io.KeyMap[ImGuiKey_RightArrow] = TZW_KEY_RIGHT;
@@ -405,23 +408,14 @@ namespace tzw
 		}
 		
 		ImGui::StyleColorsLight();
-		ImGuiStyle& style = ImGui::GetStyle();
-		// Load Fonts
-		// - If no fonts are loaded, dear imgui will use the default font. You can also load multiple fonts and use ImGui::PushFont()/PopFont() to select them. 
-		// - AddFontFromFileTTF() will return the ImFont* so you can store it if you need to select the font among multiple. 
-		// - If the file cannot be loaded, the function will return NULL. Please handle those errors in your application (e.g. use an assertion, or display an error and quit).
-		// - The fonts will be rasterized at a given size (w/ oversampling) and stored into a texture when calling ImFontAtlas::Build()/GetTexDataAsXXXX(), which ImGui_ImplXXXX_NewFrame below will call.
-		// - Read 'extra_fonts/README.txt' for more instructions and details.
-		// - Remember that in C/C++ if you want to include a backslash \ in a string literal you need to write a double backslash \\ !
-		//io.Fonts->AddFontDefault();
-		//io.Fonts->AddFontFromFileTTF("./Res/font/Roboto-Medium.ttf", 16.0f);
-		//io.Fonts->AddFontFromFileTTF("./Res/font/Cousine-Regular.ttf", 15.0f);
-		//io.Fonts->AddFontFromFileTTF("./Res/font/DroidSans.ttf", 16.0f);
-		//io.Fonts->AddFontFromFileTTF("./Res/font/ProggyTiny.ttf", 10.0f);
-
-		m_fontSmall = io.Fonts->AddFontFromFileTTF("./Res/Fonts\\NotoSansCJK-Medium.ttc", 14.0f, NULL, io.Fonts->GetGlyphRangesChineseFull());
-		m_fontNormal = io.Fonts->AddFontFromFileTTF("./Res/Fonts\\NotoSansCJK-Medium.ttc", 16.0f, NULL, io.Fonts->GetGlyphRangesChineseFull());
-		m_fontLarge = io.Fonts->AddFontFromFileTTF("./Res/Fonts\\NotoSansCJK-Medium.ttc", 22.0f, NULL, io.Fonts->GetGlyphRangesChineseFull());
+		Data fontData = Tfile::shared()->getData("Fonts/NotoSansCJK-Medium.ttc", false);
+		ImFontConfig fontConfig;
+		fontConfig.FontDataOwnedByAtlas = false;
+		const int fontSize = int(fontData.getSize());
+		const ImWchar* ranges = io.Fonts->GetGlyphRangesChineseFull();
+		m_fontSmall = io.Fonts->AddFontFromMemoryTTF(fontData.getBytes(), fontSize, 14.0f, &fontConfig, ranges);
+		m_fontNormal = io.Fonts->AddFontFromMemoryTTF(fontData.getBytes(), fontSize, 16.0f, &fontConfig, ranges);
+		m_fontLarge = io.Fonts->AddFontFromMemoryTTF(fontData.getBytes(), fontSize, 22.0f, &fontConfig, ranges);
 		IM_ASSERT(m_fontSmall != NULL);
 		IM_ASSERT(m_fontNormal != NULL);
 		IM_ASSERT(m_fontLarge != NULL);

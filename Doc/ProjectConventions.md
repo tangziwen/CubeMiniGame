@@ -18,8 +18,8 @@
 
 ## Runtime Flow
 
-1. `main()` 调用 `Engine::preSetting()` 完成基础路径、随机数、崩溃处理等预设置。
-2. `Engine::run()` 设置应用入口，加载配置，创建窗口后端并进入窗口主循环。
+1. `main()` 调用 `Engine::preSetting()`，优先使用 `--root-dir` 指定的目录，否则从 exe 所在目录逐级向上找 `EngineConfig.json`。配置必须包含 `"Engine": "CubeEngine"`。通过 `Engine::getRootDir()` 获取根目录，进程工作目录保持不变。相对资源搜索路径在注册时按根目录解析。
+2. `Engine::run()` 设置应用入口，创建窗口后端并进入窗口主循环。
 3. 启动阶段初始化日志、渲染信息、场景、资源、脚本、GUI、音频等核心系统。
 4. 每帧更新逻辑、事件、物理、脚本/业务入口和场景遍历。
 5. 渲染阶段由 `GraphicsRenderer` 等高层渲染系统组织提交，最终交给当前渲染后端执行。
