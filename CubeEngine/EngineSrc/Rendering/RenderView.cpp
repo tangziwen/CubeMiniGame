@@ -53,6 +53,13 @@ void RenderView::addSubmitDrawPass(DrawPassTypeMask drawPassMask)
 	m_submitDrawPassMask |= drawPassMask;
 }
 
+void RenderView::collectFrame(DrawableFrame& frame)
+{
+    m_renderQueue.setDrawableFrame(&frame);
+    collect();
+    m_renderQueue.setDrawableFrame(nullptr);
+}
+
 void RenderView::clearQueue()
 {
 	m_renderQueue.clearCommands();
@@ -69,6 +76,8 @@ void RenderView::applyCameraToCommands(Camera* camera)
 
 void RenderView::applyMatricesToCommands(const Matrix44& viewMatrix, const Matrix44& projectMatrix)
 {
+    m_frameView = viewMatrix;
+    m_frameProjection = projectMatrix;
 	for(auto& command : m_renderQueue.getList())
 	{
 		command.m_transInfo.m_viewMatrix = viewMatrix;

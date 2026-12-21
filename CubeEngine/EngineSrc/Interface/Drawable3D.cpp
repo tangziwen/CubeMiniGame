@@ -158,38 +158,8 @@ DrawPassTypeMask Drawable3D::getDrawPassMask(MaterialBinding* materialHint) cons
 
 DrawPassTypeMask Drawable3D::getDrawPassForRequest(MaterialBinding* materialHint, DrawPassTypeMask requestedDrawPassMask) const
 {
-	if(requestedDrawPassMask == DrawPassType::Unset
-		|| requestedDrawPassMask == DrawPassType::All)
-	{
-		return getDrawPassMask(materialHint);
-	}
-
-	const bool shadowOnlyRequest = (requestedDrawPassMask & ~DrawPassType::Shadow) == 0;
-	if(shadowOnlyRequest)
-	{
-		return isCastShadow()
-			? DrawPassType::Shadow
-			: DrawPassType::Unset;
-	}
-
-	const DrawPassTypeMask explicitDrawPass = m_drawPassMask;
-	if(explicitDrawPass != DrawPassType::Unset)
-	{
-		const DrawPassTypeMask explicitMatch = explicitDrawPass & requestedDrawPassMask;
-		if(explicitMatch != 0)
-		{
-			return explicitMatch;
-		}
-
-	}
-
-	DrawPassTypeMask materialDrawPass = materialHint ? materialHint->getMaterial()->getDrawPassType()
-		: DrawPassType::GBuffer;
-	if(materialDrawPass == DrawPassType::Unset)
-	{
-		materialDrawPass = DrawPassType::GBuffer;
-	}
-	return materialDrawPass & requestedDrawPassMask;
+    const DrawPassTypeMask materialMask = materialHint ? materialHint->getMaterial()->getDrawPassType() : DrawPassType::Unset;
+    return g_ResolveDrawPass(m_drawPassMask, materialMask, isCastShadow(), requestedDrawPassMask);
 }
 
 void Drawable3D::setOutlineEnabled(bool enabled)

@@ -1,4 +1,5 @@
 #include "VkRenderBackEnd.h"
+#include "DeviceCommandList.h"
 
 #include <algorithm>
 #include <assert.h>
@@ -1109,6 +1110,7 @@ void VKRenderBackEnd::createTextureImage()
 
 VkCommandBuffer VKRenderBackEnd::beginSingleTimeCommands()
 {
+    waitForFrameResources();
     VkCommandBufferAllocateInfo allocInfo{};
     allocInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
     allocInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
@@ -1235,8 +1237,25 @@ bool VKRenderBackEnd::recreateSwapChain()
     return true;
 }
 
+bool VKRenderBackEnd::executeCommandList(const DeviceCommandList& list)
+{
+    if (!list.isReady()) return false;
+    auto* command = static_cast<DeviceRenderCommandVK*>(getGeneralCommandBuffer());
+    m_renderPath->prepare(command);
+    command->startRecord();
+    if (!command->executeCommandList(list)) return false;
+    command->endRecord();
+    endFrame(m_renderPath);
+
+    // One frame owns the mutable device buffers until its fence signals.
+    VkFence fence = imagesInFlight[m_imageIndex];
+    VK_CHECK_RESULT(vkWaitForFences(m_device, 1, &fence, VK_TRUE, UINT64_MAX));
+    return true;
+}
+
 void VKRenderBackEnd::waitForRenderIdle()
 {
+    waitForFrameResources();
     VK_CHECK_RESULT(vkDeviceWaitIdle(m_device));
 }
 
@@ -1268,20 +1287,14 @@ FrameStatus VKRenderBackEnd::prepareFrame()
 
 void VKRenderBackEnd::endFrame(RenderPath * renderPath)
 {
-    std::vector<VkCommandBuffer> commandList = {};
-    /*for(auto stage : renderPath->getStages())
-    {
-        commandList.emplace_back( static_cast<DeviceRenderStageVK *>(stage)->getCommand());
-    }*/
-    commandList.push_back( static_cast<DeviceRenderCommandVK *>( renderPath->getCmd())->getVK());
-
+    VkCommandBuffer command = static_cast<DeviceRenderCommandVK*>(renderPath->getCmd())->getVK();
     imagesInFlight[m_imageIndex] = inFlightFences[currentFrame];
 
 
     VkSubmitInfo submitInfo = {};
     submitInfo.sType                = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    submitInfo.commandBufferCount   = commandList.size();
-    submitInfo.pCommandBuffers      = commandList.data();
+    submitInfo.commandBufferCount   = 1;
+    submitInfo.pCommandBuffers      = &command;
 
 
     VkSemaphore waitSemaphores[] = {imageAvailableSemaphores[currentFrame]};
@@ -1295,7 +1308,7 @@ void VKRenderBackEnd::endFrame(RenderPath * renderPath)
     submitInfo.signalSemaphoreCount = 1;
     submitInfo.pSignalSemaphores = signalSemaphores;
 
-    vkResetFences(m_device, 1, &inFlightFences[currentFrame]);
+    VK_CHECK_RESULT(vkResetFences(m_device, 1, &inFlightFences[currentFrame]));
     
     VkResult res = vkQueueSubmit(m_queue, 1, &submitInfo, inFlightFences[currentFrame]);    
     CHECK_VULKAN_ERROR("vkQueueSubmit error %d\n", res);

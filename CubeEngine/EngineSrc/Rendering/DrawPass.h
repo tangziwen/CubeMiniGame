@@ -20,6 +20,8 @@ enum DrawPassType : uint32_t
 
 using DrawPassTypeMask = uint32_t;
 
+DrawPassTypeMask g_ResolveDrawPass(DrawPassTypeMask explicitMask, DrawPassTypeMask materialMask,
+    bool castShadow, DrawPassTypeMask requestedMask);
 DrawPassType parseDrawPassType(const std::string& name, DrawPassType defaultType);
 const char* drawPassTypeToString(DrawPassType type);
 }

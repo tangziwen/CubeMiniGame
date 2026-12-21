@@ -27,6 +27,7 @@ public:
 
 	virtual void init() = 0;
 	virtual void collect() = 0;
+    void collectFrame(DrawableFrame& frame);
 	virtual RenderGraphNode buildRenderGraph() = 0;
 
 protected:
@@ -40,6 +41,8 @@ protected:
 	int m_viewIndex;
 	Camera* m_camera;
 	RenderQueue m_renderQueue;
+    Matrix44 m_frameView;
+    Matrix44 m_frameProjection;
 	DrawPassTypeMask m_submitDrawPassMask;
 	RenderGraph& m_renderGraph;
 };

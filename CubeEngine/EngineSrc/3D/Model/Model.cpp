@@ -2,6 +2,7 @@
 #include <stdexcept>
 
 #include "ModelLoader.h"
+#include "Rendering/DrawableProxy.h"
 #include "../../Scene/SceneMgr.h"
 #include "Utility/misc/Tmisc.h"
 namespace tzw {
@@ -40,41 +41,56 @@ void Model::setUpCommand(RenderCommand& command)
 
 void Model::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
 {
-	if(getIsVisible())
-	{
-		if(m_currPose == -1)
-		{
-		    for(auto mesh : m_meshList)
-		    {
-				auto mat = getMat(mesh->getMatIndex());
-				const DrawPassTypeMask drawPass = getDrawPassForRequest(mat, drawPassMask);
-				if(drawPass == DrawPassType::Unset)
-				{
-					continue;
-				}
-		        RenderCommand command(mesh,mat, this, drawPass);
-    			setUpCommand(command);
-		        setUpTransFormation(command.m_transInfo);
-		        queues->addRenderCommand(command, requirementArg);
-		    }
-		}else
-		{
-		    for(auto mesh : m_extraMeshList[m_currPose])
-		    {
-		        auto tech = getMat(mesh->getMatIndex());
-				const DrawPassTypeMask drawPass = getDrawPassForRequest(tech, drawPassMask);
-				if(drawPass == DrawPassType::Unset)
-				{
-					continue;
-				}
-		        RenderCommand command(mesh,tech, this, drawPass);
-    			setUpCommand(command);
-		        setUpTransFormation(command.m_transInfo);
-		        queues->addRenderCommand(command, requirementArg);
-		    }
-		}
-
+    if (!getIsVisible()) return;
+    if (auto* frame = queues->drawableFrame())
+    {
+        submitProxy(*frame, *queues, drawPassMask);
+        return;
     }
+
+    const auto& meshes = m_currPose == -1 ? m_meshList : m_extraMeshList.at(m_currPose);
+    for (Mesh* mesh : meshes)
+    {
+        MaterialBinding* material = getMat(mesh->getMatIndex());
+        const DrawPassTypeMask pass = getDrawPassForRequest(material, drawPassMask);
+        if (pass == DrawPassType::Unset) continue;
+        RenderCommand command(mesh, material, this, pass);
+        setUpCommand(command);
+        queues->addRenderCommand(command, requirementArg);
+    }
+}
+
+void Model::submitProxy(DrawableFrame& frame, RenderQueue& queue, DrawPassTypeMask requestedMask)
+{
+    if (!m_drawableProxy) m_drawableProxy = std::make_shared<DrawableProxy>();
+    auto entry = frame.visible.try_emplace(m_drawableProxy.get());
+    DrawableFrameData& data = entry.first->second;
+    if (entry.second)
+    {
+        data.proxy = m_drawableProxy;
+        data.world = getTransform();
+        data.tint = m_color;
+        data.outlineColor = m_outlineColor;
+        data.outlineEnabled = m_outlineEnabled;
+        data.drawPassMask = m_drawPassMask;
+        data.castShadow = m_castShadow;
+        if (m_proxyDirty)
+        {
+            const auto& meshes = m_currPose == -1 ? m_meshList : m_extraMeshList.at(m_currPose);
+            DrawableFrame::Update& update = frame.updates.emplace_back();
+            update.proxy = m_drawableProxy;
+            update.sections.reserve(meshes.size());
+            for (Mesh* mesh : meshes)
+            {
+                const int slot = static_cast<int>(mesh->getMatIndex());
+                const auto owner = m_slotInstances.find(slot);
+                update.sections.push_back({mesh, getMat(slot),
+                    owner == m_slotInstances.end() ? nullptr : owner->second.instance});
+            }
+            m_proxyDirty = false;
+        }
+    }
+    queue.addProxyDraw(data, requestedMask);
 }
 
 Mesh * Model::getMesh(int id)
@@ -116,6 +132,7 @@ void Model::setSlotMaterial(int index, MaterialBinding* material)
     else
         m_slotInstances.erase(index);
     slot = material;
+    m_proxyDirty = true;
 }
 
 MaterialInstance* Model::getOrCreateMaterialInstance(int index)
@@ -128,6 +145,7 @@ MaterialInstance* Model::getOrCreateMaterialInstance(int index)
     auto* instance = source ? source->clone() : MaterialInstance::createFromMaterial(binding->getMaterial());
     m_slotInstances[index] = {std::shared_ptr<MaterialInstance>(instance), true};
     m_materialSlots[index] = instance;
+    m_proxyDirty = true;
     return instance;
 }
 
@@ -144,6 +162,7 @@ std::vector<Mesh*> Model::getMeshList()
 void Model::setMeshList(std::vector<Mesh*> newMeshList)
 {
 	m_meshList = newMeshList;
+    m_proxyDirty = true;
 }
 
 int Model::addExtraMeshList(std::vector<Mesh*> newMeshList)
@@ -169,6 +188,8 @@ int Model::getCurrPose() const
 
 void Model::setCurrPose(const int currPose)
 {
+    if (m_currPose == currPose) return;
 	m_currPose = currPose;
+    m_proxyDirty = true;
 }
 } // namespace tzw

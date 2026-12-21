@@ -21,6 +21,7 @@
 namespace tzw
 {
 class Camera;
+struct RenderViewData;
 class DeviceBuffer;
 class DeviceDescriptor;
 class DeviceFrameBuffer;
@@ -239,6 +240,7 @@ struct RenderGraphRasterPassDesc
 	MaterialInstance* material = nullptr;
 	RenderQueue* sceneQueue = nullptr;
 	Camera* camera = nullptr;
+	const RenderViewData* viewData = nullptr;
 	VertexLayout vertexLayout;
 	bool dynamicScissor = false;
 	std::vector<RenderGraphResourceAccess> resourceAccesses;
@@ -258,6 +260,7 @@ public:
 	RenderPath* renderPath() const;
 	RenderQueue* sceneQueue() const;
 	Camera* camera() const;
+	const RenderViewData* viewData() const;
 	const RenderGraphPassDesc* pass() const;
 	const RenderGraphResource* resource(RenderGraphResourceHandle handle) const;
 	DeviceFrameBuffer* targetFrameBuffer() const;
@@ -348,6 +351,7 @@ private:
 	DeviceRenderStage* compiledStage = nullptr;
 	RenderQueue* sceneQueue = nullptr;
 	Camera* camera = nullptr;
+	const RenderViewData* viewData = nullptr;
 	std::shared_ptr<const RenderGraphIndexedDrawData> indexedDrawData;
 	DeviceBuffer* vertexBuffer = nullptr;
 	DeviceBuffer* indexBuffer = nullptr;

@@ -257,6 +257,18 @@ void SceneView::initRenderGraphMaterials()
 
 RenderGraphNode SceneView::buildRenderGraph()
 {
+    renderQueue()->resolveProxyDraws(m_frameView, m_frameProjection);
+    m_outlinePass.collect(renderQueue());
+    m_wireframeQueue.clearCommands();
+    if (m_wireframeMaterial)
+    {
+        renderQueue()->dispatch(&m_wireframeQueue, DrawPassType::DebugLayer);
+        for (auto& command : m_wireframeQueue.getList())
+        {
+            command.setMat(m_wireframeMaterial);
+            command.setDrawPassMask(DrawPassType::DebugLayer);
+        }
+    }
 	RenderSettings defaultSettings;
 	const auto& settings = m_renderSettings ? *m_renderSettings : defaultSettings;
 	m_outputTexture = nullptr;
@@ -294,6 +306,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 	RenderGraphRasterPassDesc gBufferPass;
 	gBufferPass.camera = camera();
+	gBufferPass.viewData = &m_viewData;
 	gBufferPass.name = "GBufferPass";
 	gBufferPass.frameBufferResource = m_gBufferFrameBufferResource;
 	gBufferPass.drawPassMask = DrawPassType::GBuffer;
@@ -313,6 +326,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 	RenderGraphRasterPassDesc deferredLightingPass;
 	deferredLightingPass.camera = camera();
+	deferredLightingPass.viewData = &m_viewData;
 	deferredLightingPass.name = "Deferred Sun Lighting Stage";
 	deferredLightingPass.frameBufferResource = m_sceneFrameBufferResource;
 	deferredLightingPass.material = m_directLightMat;
@@ -337,6 +351,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 	RenderGraphRasterPassDesc pointLightingPass;
 	pointLightingPass.camera = camera();
+	pointLightingPass.viewData = &m_viewData;
 	pointLightingPass.name = "Deferred Point Light Stage";
 	pointLightingPass.attachments = sceneLoadAttachments;
 	pointLightingPass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
@@ -357,6 +372,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 	RenderGraphRasterPassDesc afterDepthClearPass;
 	afterDepthClearPass.camera = camera();
+	afterDepthClearPass.viewData = &m_viewData;
 	afterDepthClearPass.name = "AfterDepthClearPass";
 	afterDepthClearPass.attachments = sceneLoadAttachments;
 	afterDepthClearPass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
@@ -380,6 +396,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 	RenderGraphRasterPassDesc transparentPass;
 	transparentPass.camera = camera();
+	transparentPass.viewData = &m_viewData;
 	transparentPass.name = "TransparentPass";
 	transparentPass.attachments = sceneLoadAttachments;
 	transparentPass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
@@ -401,6 +418,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 	RenderGraphRasterPassDesc skyPass;
 	skyPass.camera = camera();
+	skyPass.viewData = &m_viewData;
 	skyPass.name = "Sky Stage";
 	skyPass.attachments = sceneLoadAttachments;
 	skyPass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
@@ -422,6 +440,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 	RenderGraphRasterPassDesc debugWireframePass;
 	debugWireframePass.camera = camera();
+	debugWireframePass.viewData = &m_viewData;
 	debugWireframePass.name = "Debug Wireframe Pass";
 	debugWireframePass.attachments = sceneLoadAttachments;
 	debugWireframePass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
@@ -447,6 +466,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 	{
 		RenderGraphRasterPassDesc hbaoPass;
 		hbaoPass.camera = camera();
+		hbaoPass.viewData = &m_viewData;
 		hbaoPass.name = "HBAO";
 		hbaoPass.frameBufferResource = m_hbaoFrameBufferResource;
 		hbaoPass.material = m_hbaoMat;
@@ -477,6 +497,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 	{
 		RenderGraphRasterPassDesc ssrPass;
 		ssrPass.camera = camera();
+		ssrPass.viewData = &m_viewData;
 		ssrPass.name = "SSR";
 		ssrPass.attachments = sceneLoadAttachments;
 		ssrPass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
@@ -506,6 +527,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 	{
 		RenderGraphRasterPassDesc ssgiPass;
 		ssgiPass.camera = camera();
+		ssgiPass.viewData = &m_viewData;
 		ssgiPass.name = "SSGI";
 		ssgiPass.attachments = sceneLoadAttachments;
 		ssgiPass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
@@ -536,6 +558,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 	{
 		RenderGraphRasterPassDesc fogPass;
 		fogPass.camera = camera();
+		fogPass.viewData = &m_viewData;
 		fogPass.name = "Fog";
 		fogPass.attachments = sceneLoadAttachments;
 		fogPass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
@@ -623,6 +646,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 		RenderGraphRasterPassDesc bloomCompositePass;
 		bloomCompositePass.camera = camera();
+		bloomCompositePass.viewData = &m_viewData;
 		bloomCompositePass.name = "Bloom Composite";
 		bloomCompositePass.attachments = sceneLoadAttachments;
 		bloomCompositePass.opType = DeviceRenderPass::OpType::LOAD_AND_STORE;
@@ -660,6 +684,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 		{
 			RenderGraphRasterPassDesc historyClearPass;
 			historyClearPass.camera = camera();
+			historyClearPass.viewData = &m_viewData;
 			historyClearPass.name = "TSAA History Clear " + std::to_string(historyIndex);
 			historyClearPass.frameBufferResource = m_tsaaFrameBufferResources[historyIndex];
 			RenderGraphPassDesc accesses;
@@ -671,6 +696,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 		}
 		RenderGraphRasterPassDesc tsaaPass;
 		tsaaPass.camera = camera();
+		tsaaPass.viewData = &m_viewData;
 		tsaaPass.name = "TSAA";
 		tsaaPass.frameBufferResource = tsaaTargetResource;
 		tsaaPass.material = m_tsaa.material();
@@ -704,10 +730,11 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 	auto finalOutputNode = outputNode;
 	auto finalSceneResource = outputNode.output();
-	if(m_outlinePass.hasOutlineCommands(renderQueue()) && m_outlineOutputResource.isValid())
+	if(m_outlinePass.hasCollectedCommands() && m_outlineOutputResource.isValid())
 	{
 		RenderGraphRasterPassDesc outlineMaskPass;
 		outlineMaskPass.camera = camera();
+		outlineMaskPass.viewData = &m_viewData;
 		outlineMaskPass.name = "Outline Mask";
 		outlineMaskPass.frameBufferResource = m_outlineMaskFrameBufferResource;
 		outlineMaskPass.drawPassMask = DrawPassType::OutlineMask;
@@ -724,6 +751,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 		RenderGraphRasterPassDesc outlineCompositePass;
 		outlineCompositePass.camera = camera();
+		outlineCompositePass.viewData = &m_viewData;
 		outlineCompositePass.name = "Outline Composite";
 		outlineCompositePass.frameBufferResource = m_outlineFrameBufferResource;
 		outlineCompositePass.material = m_outlinePass.compositeMaterial();
@@ -778,7 +806,36 @@ void SceneView::collect()
 	auto currScene = g_GetCurrScene();
 	setCamera(m_viewCamera ? m_viewCamera : (currScene ? currScene->defaultCamera() : nullptr));
 	SceneCuller::shared()->collect(this);
-	applyCameraToCommands(camera());
+    Camera* cam = camera();
+    applyCameraToCommands(cam);
+    m_pointLights.clear();
+    m_outlinePass.captureOutlineState(renderQueue());
+    auto* debug = DebugSystem::shared();
+    m_wireframeMaterial = debug->isWireframeOverlayEnabled() ? debug->getDebugWireframeMaterial() : nullptr;
+    m_viewData = {};
+    if (!cam) return;
+    m_viewData.projection = cam->projection();
+    m_viewData.cameraTransform = cam->getTransform();
+    m_viewData.viewProjection = cam->getViewProjectionMatrix();
+    m_viewData.inverseViewProjection = m_viewData.viewProjection.inverted();
+    m_viewData.cameraPosition = cam->getWorldPos();
+    m_viewData.cameraDirection = cam->getForward();
+    m_viewData.cameraInfo = vec4(cam->getNear(), cam->getFar(), cam->getFov(), cam->getAspect());
+    if (!currScene) return;
+    if (auto* sun = currScene->getDirectionLight())
+    {
+        m_viewData.sunDirection = sun->dir();
+        m_viewData.sunColor = sun->getLightColor() * sun->intensity();
+    }
+    if (!currScene->getOctreeScene()) return;
+    std::vector<Drawable3D*> lights;
+    currScene->getOctreeScene()->cullingByCameraExtraFlag(cam, static_cast<uint32_t>(DrawableFlag::PointLight), DrawPassType::All, lights);
+    for (auto* obj : lights)
+    {
+        PointLight* light = static_cast<PointLight*>(obj);
+        if (light->getIsVisible())
+            m_pointLights.push_back({light->getWorldPos(), light->getRadius(), light->getLightColor() * light->intensity()});
+    }
 }
 
 void SceneView::onGraphExecuted()
@@ -806,12 +863,7 @@ void SceneView::executeDeferredLightingPass(RenderGraphPassContext& graphContext
 	material->updateUniformSingle("TU_ShadowCascadeCount", &cascadeCount, sizeof(cascadeCount));
 	if (cascadeCount > 0)
 	{
-		auto shadowMap = ShadowMap::shared();
-		auto lightView = shadowMap->getLightViewMatrix();
-		Matrix44 lightVPList[SHADOWMAP_CASCADE_NUM];
-		for (int i = 0; i < cascadeCount; ++i)
-			lightVPList[i] = shadowMap->getLightProjectionMatrix(i) * lightView;
-		material->updateUniformSingle("TU_LightVP", lightVPList, sizeof(lightVPList));
+        material->updateUniformSingle("TU_LightVP", m_lightMatrices.data(), sizeof(Matrix44) * cascadeCount);
 		graphContext.bindTextures(8, m_shadowTextureResources);
 	}
 	else
@@ -827,32 +879,16 @@ void SceneView::executePointLightingPass(RenderGraphPassContext& graphContext)
 {
 	bindGBufferTextures(graphContext.materialDescriptor(), 1);
 
-	std::vector<Drawable3D *> pointlightList;
-	auto currScene = g_GetCurrScene();
-	if(!currScene)
-	{
-		return;
-	}
-	currScene->getOctreeScene()->cullingByCameraExtraFlag(camera(), static_cast<uint32_t>(DrawableFlag::PointLight), DrawPassType::All, pointlightList);
-	for(auto obj : pointlightList)
-	{
-		PointLight* p = static_cast<PointLight*>(obj);
-		if(!p->getIsVisible())
-		{
-			continue;
-		}
-
-		PointLightUniform uniform;
-		auto projection = camera()->projection();
-		Matrix44 m;
-		m.setToIdentity();
-		m.setTranslate(p->getWorldPos());
-		auto r = p->getRadius();
-		m.setScale(vec3(r, r, r));
-		auto v = camera()->getViewMatrix();
-		uniform.wvp = projection * v * m;
-		uniform.LightPos = vec4(p->getWorldPos(), p->getRadius());
-		uniform.LightColor = vec4(p->getLightColor() * p->intensity(), 1);
+    for (const PointLightProxy& light : m_pointLights)
+    {
+        PointLightUniform uniform;
+        Matrix44 model;
+        model.setToIdentity();
+        model.setTranslate(light.position);
+        model.setScale(vec3(light.radius, light.radius, light.radius));
+        uniform.wvp = m_viewData.viewProjection * model;
+        uniform.LightPos = vec4(light.position, light.radius);
+        uniform.LightColor = vec4(light.color, 1);
 		if(!graphContext.bindItemUniform(0, &uniform, sizeof(PointLightUniform))) return;
 		graphContext.drawSphere();
 	}
@@ -869,7 +905,7 @@ void SceneView::executeSkyPass(RenderGraphPassContext& graphContext)
 
 	Matrix44 scale;
 	scale.setScale(vec3(6360000.0f, 6360000.0f, 6360000.0f));
-	Matrix44 m = camera()->getViewProjectionMatrix() * scale;
+	Matrix44 m = m_viewData.viewProjection * scale;
 	descriptorSet->updateDescriptorByBinding(1, gBufferDepth);
 	if(!graphContext.bindItemUniform(0, &m, sizeof(Matrix44))) return;
 	graphContext.drawSphere();
@@ -877,15 +913,7 @@ void SceneView::executeSkyPass(RenderGraphPassContext& graphContext)
 
 void SceneView::executeDebugWireframePass(RenderGraphPassContext& graphContext)
 {
-	if(!DebugSystem::shared()->isWireframeOverlayEnabled())
-	{
-		return;
-	}
-	auto debugQueue = DebugSystem::shared()->buildWireframeQueue(graphContext.sceneQueue());
-	if(debugQueue && !debugQueue->getList().empty())
-	{
-		graphContext.drawQueue(debugQueue);
-	}
+    if (!m_wireframeQueue.getList().empty()) graphContext.drawQueue(&m_wireframeQueue);
 }
 
 void SceneView::executeHBAOPass(RenderGraphPassContext& graphContext)
@@ -897,10 +925,10 @@ void SceneView::executeHBAOPass(RenderGraphPassContext& graphContext)
 		return;
 	}
 
-	Matrix44 proj = camera()->projection();
+	Matrix44 proj = m_viewData.projection;
 	const float* P = proj.data();
 	float R = 0.8;
-	pipeline->getShadingParams()->setVar("TU_RadiusInfo", vec4(R, R * R, tanf(camera()->getFov() * 0.5f* 3.14 / 180.0), 0.0));
+	pipeline->getShadingParams()->setVar("TU_RadiusInfo", vec4(R, R * R, tanf(m_viewData.cameraInfo.z * 0.5f* 3.14 / 180.0), 0.0));
 	vec4 projInfoPerspective = vec4(
 		2.0f / (P[4 * 0 + 0]),
 		2.0f / (P[4 * 1 + 1]),
@@ -927,7 +955,7 @@ void SceneView::executeSSRPass(RenderGraphPassContext& graphContext)
 	descriptorSet->updateDescriptorByBinding(static_cast<int>(gbufferTextureCount) + 1, sceneColorCopy);
 	descriptorSet->updateDescriptorByBinding(static_cast<int>(gbufferTextureCount) + 2, hbaoOutput);
 
-	Matrix44 m = camera()->getViewProjectionMatrix();
+	Matrix44 m = m_viewData.viewProjection;
 	if(!graphContext.bindItemUniform(0, &m, sizeof(Matrix44))) return;
 	graphContext.drawScreenQuad();
 }
@@ -999,6 +1027,15 @@ void SceneView::preTick(const RenderSettings& settings)
 void SceneView::setRenderSettings(const RenderSettings* settings)
 {
 	m_renderSettings = settings;
+}
+
+void SceneView::collectShadowMatrices()
+{
+    ShadowMap* shadowMap = ShadowMap::shared();
+    Matrix44 view = shadowMap->getLightViewMatrix();
+    m_lightMatrices.resize(SHADOWMAP_CASCADE_NUM);
+    for (int i = 0; i < SHADOWMAP_CASCADE_NUM; ++i)
+        m_lightMatrices[i] = shadowMap->getLightProjectionMatrix(i) * view;
 }
 
 void SceneView::setShadowNodes(const std::vector<RenderGraphNode>& nodes)

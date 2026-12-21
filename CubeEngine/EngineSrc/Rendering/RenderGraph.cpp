@@ -608,6 +608,11 @@ Camera* RenderGraphPassContext::camera() const
 	return m_pass ? m_pass->camera : nullptr;
 }
 
+const RenderViewData* RenderGraphPassContext::viewData() const
+{
+    return m_pass ? m_pass->viewData : nullptr;
+}
+
 const RenderGraphPassDesc* RenderGraphPassContext::pass() const
 {
 	return m_pass;
@@ -890,6 +895,7 @@ RenderGraphNode RenderGraph::addRasterNode(const RenderGraphRasterPassDesc& desc
 	pass.compiledStage = cache->stage;
 	pass.sceneQueue = desc.sceneQueue;
 	pass.camera = desc.camera;
+	pass.viewData = desc.viewData;
 	pass.opType = pass.renderPass ? pass.renderPass->getOpType() : desc.opType;
 	pass.frameBufferResource = frameBufferResource;
 	pass.outputResource = outputResource;
@@ -2626,7 +2632,7 @@ bool RenderGraph::executeRasterPass(RenderGraphContext& context, RenderGraphPass
 		if(!data.indices.empty()) pass.indexBuffer->allocate(const_cast<uint8_t*>(data.indices.data()), data.indices.size());
 		if(!data.uniformData.empty()) pass.uniformBuffer->allocate(const_cast<uint8_t*>(data.uniformData.data()), data.uniformData.size());
 	}
-	stage->setViewCamera(pass.camera);
+	stage->setViewCamera(pass.camera, pass.viewData);
 	stage->prepare(context.cmd());
 	stage->beginRenderPass();
 	RenderGraphPassContext passContext(&context, &pass);

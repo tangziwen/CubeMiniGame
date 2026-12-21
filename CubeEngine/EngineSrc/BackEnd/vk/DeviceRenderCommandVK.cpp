@@ -1,4 +1,11 @@
 #include "DeviceRenderCommandVK.h"
+#include "../DeviceCommandList.h"
+#include "../VkRenderBackEnd.h"
+#include "DeviceBufferVK.h"
+#include "DeviceDescriptorVK.h"
+#include "DeviceFrameBufferVK.h"
+#include "DevicePipelineVK.h"
+#include "DeviceRenderPassVK.h"
 
 #include "BackEnd/vk/DeviceTextureVK.h"
 #include "Utility/log/Log.h"
@@ -122,7 +129,104 @@ void DeviceRenderCommandVK::startRecord()
 
 void DeviceRenderCommandVK::endRecord()
 {
-    vkEndCommandBuffer(getVK());
+    VK_CHECK_RESULT(vkEndCommandBuffer(getVK()));
+}
+
+bool DeviceRenderCommandVK::executeCommandList(const DeviceCommandList& list)
+{
+    if (!list.isReady()) return false;
+    using Cmd = DeviceCommandList;
+    VkCommandBuffer cmd = getVK();
+    std::vector<VkClearValue> clears;
+    std::vector<VkDescriptorSet> sets;
+    for (const Cmd::Command& entry : list.commands())
+    {
+        if (const auto* pass = std::get_if<Cmd::BeginPass>(&entry))
+        {
+            const auto& attachments = pass->pass->getAttachmentList();
+            clears.assign(attachments.size(), VkClearValue{});
+            for (size_t i = 0; i < attachments.size(); ++i)
+            {
+                if (attachments[i].isDepthStencilAttachment)
+                    clears[i].depthStencil = {pass->depthStencil.x, static_cast<uint32_t>(pass->depthStencil.y)};
+                else
+                    clears[i].color = {{pass->color.x, pass->color.y, pass->color.z, pass->color.w}};
+            }
+            VkRenderPassBeginInfo info{};
+            info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+            info.renderPass = static_cast<DeviceRenderPassVK*>(pass->pass)->getRenderPass();
+            info.framebuffer = static_cast<DeviceFrameBufferVK*>(pass->target)->getFrameBuffer();
+            const vec2 size = pass->target->getSize();
+            info.renderArea.extent = {static_cast<uint32_t>(size.x), static_cast<uint32_t>(size.y)};
+            info.clearValueCount = static_cast<uint32_t>(clears.size());
+            info.pClearValues = clears.data();
+            VKRenderBackEnd::shared()->beginDebugRegion(cmd, pass->name.c_str());
+            vkCmdBeginRenderPass(cmd, &info, VK_SUBPASS_CONTENTS_INLINE);
+        }
+        else if (std::holds_alternative<Cmd::EndPass>(entry))
+        {
+            vkCmdEndRenderPass(cmd);
+            VKRenderBackEnd::shared()->endDebugRegion(cmd);
+        }
+        else if (const auto* compute = std::get_if<Cmd::BeginCompute>(&entry))
+        {
+            VKRenderBackEnd::shared()->beginDebugRegion(cmd, compute->name.c_str());
+        }
+        else if (std::holds_alternative<Cmd::EndCompute>(entry))
+        {
+            VKRenderBackEnd::shared()->endDebugRegion(cmd);
+        }
+        else if (const auto* bind = std::get_if<Cmd::BindPipeline>(&entry))
+        {
+            vkCmdBindPipeline(cmd, bind->compute ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS,
+                static_cast<DevicePipelineVK*>(bind->pipeline)->getPipeline());
+        }
+        else if (const auto* descriptors = std::get_if<Cmd::BindDescriptors>(&entry))
+        {
+            sets.resize(descriptors->count);
+            for (uint32_t i = 0; i < descriptors->count; ++i)
+                sets[i] = static_cast<DeviceDescriptorVK*>(list.descriptor(descriptors->first + i))->getDescSet();
+            vkCmdBindDescriptorSets(cmd, descriptors->compute ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS,
+                static_cast<DevicePipelineVK*>(descriptors->pipeline)->getPipelineLayOut(),
+                0, descriptors->count, sets.data(), 0, nullptr);
+        }
+        else if (const auto* vertex = std::get_if<Cmd::BindVertex>(&entry))
+        {
+            VkBuffer buffer = static_cast<DeviceBufferVK*>(vertex->buffer)->getBuffer();
+            VkDeviceSize offset = 0;
+            vkCmdBindVertexBuffers(cmd, vertex->binding, 1, &buffer, &offset);
+        }
+        else if (const auto* index = std::get_if<Cmd::BindIndex>(&entry))
+        {
+            vkCmdBindIndexBuffer(cmd, static_cast<DeviceBufferVK*>(index->buffer)->getBuffer(), 0,
+                index->use32Bit ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+        }
+        else if (const auto* scissor = std::get_if<Cmd::Scissor>(&entry))
+        {
+            const vec4& rect = scissor->rect;
+            VkRect2D area{{static_cast<int32_t>(rect.x), static_cast<int32_t>(rect.y)},
+                {static_cast<uint32_t>(rect.z), static_cast<uint32_t>(rect.w)}};
+            vkCmdSetScissor(cmd, 0, 1, &area);
+        }
+        else if (const auto* draw = std::get_if<Cmd::DrawIndexed>(&entry))
+        {
+            vkCmdDrawIndexed(cmd, draw->indexCount, draw->instanceCount, draw->firstIndex, draw->vertexOffset, draw->firstInstance);
+        }
+        else if (const auto* dispatch = std::get_if<Cmd::Dispatch>(&entry))
+        {
+            vkCmdDispatch(cmd, dispatch->x, dispatch->y, dispatch->z);
+        }
+        else if (const auto* barrier = std::get_if<DeviceTextureBarrier>(&entry))
+        {
+            if (!textureBarrier(*barrier)) return false;
+        }
+        else if (const auto* blit = std::get_if<DeviceTextureBlit>(&entry))
+        {
+            if (!blitTexture(*blit)) return false;
+        }
+        else return false;
+    }
+    return true;
 }
 
 bool DeviceRenderCommandVK::textureBarrier(const DeviceTextureBarrier& barrier)

@@ -41,6 +41,7 @@ DeviceTextureVK::DeviceTextureVK(VkImage image, VkImageView view):m_isDepth(fals
 
 DeviceTextureVK::~DeviceTextureVK()
 {
+    VKRenderBackEnd::shared()->waitForFrameResources();
     auto device = VKRenderBackEnd::shared()->getDevice();
     if(m_sampler)
     {

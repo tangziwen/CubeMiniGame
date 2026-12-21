@@ -10,13 +10,15 @@
 namespace tzw
 {
 
+class DeviceCommandList;
 class DeviceTextureVK;
 class DeviceDescriptorVK;
 class DeviceRenderStageVK : public DeviceRenderStage
 {
 public:
-	DeviceRenderStageVK();
-	void finish();
+	DeviceRenderStageVK() = default;
+    void prepare(DeviceRenderCommand* command) override;
+	void finish() override;
 	void draw(RenderQueue * renderQueue, MaterialTechniqueType techniqueType = MaterialTechniqueType::Default) override;
 	void drawScreenQuad() override;
 	void drawSphere() override;
@@ -37,6 +39,8 @@ public:
 	void drawElement(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance);
 protected:
 	void fetchCommand() override;
+private:
+    DeviceCommandList* m_list = nullptr;
 };
 };
 

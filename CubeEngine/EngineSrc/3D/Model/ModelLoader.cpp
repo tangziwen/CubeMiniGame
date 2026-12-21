@@ -17,6 +17,7 @@ ModelLoader::ModelLoader()
 void ModelLoader::loadModel(Model *model, std::string filePath, bool useCache)
 {
     std::lock_guard<std::mutex> lock(m_cacheMutex);
+    model->m_proxyDirty = true;
     filePath = std::filesystem::path(filePath).lexically_normal().generic_string();
     const auto modelKey = Material::assetKey(filePath);
     if(useCache)

@@ -19,6 +19,7 @@ namespace tzw
         {
             return;
         }
+        VKRenderBackEnd::shared()->waitForFrameResources();
         if(m_isUsePool)
         {
             VKRenderBackEnd::shared()->getMemoryPool()->destroyBuffer(m_buffer, m_bufferInfo);
@@ -43,6 +44,7 @@ namespace tzw
 
     void DeviceBufferVK::allocateEmpty(size_t ammount)
     {
+        if (m_buffer) VKRenderBackEnd::shared()->waitForFrameResources();
         if(!m_isUsePool)
         {
             allocateEmptySingleImp(ammount);
@@ -212,6 +214,7 @@ namespace tzw
 
     void DeviceBufferVK::map(size_t offset, size_t size)
     {
+        VKRenderBackEnd::shared()->waitForFrameResources();
         if (m_tmpData || offset >= m_bufferSize || size > m_bufferSize - offset)
         {
             fprintf(stderr, "Invalid buffer mapping: offset %zu size %zu capacity %zu\n", offset, size, m_bufferSize);

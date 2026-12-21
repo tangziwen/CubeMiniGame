@@ -16,6 +16,7 @@
 namespace tzw
 {
 class Camera;
+struct RenderViewData;
 class MaterialInstance;
 struct VertexLayout;
 class DeviceRenderStage
@@ -29,7 +30,7 @@ public:
 	DeviceFrameBuffer * getFrameBuffer();
 	void setRenderPass(DeviceRenderPass * renderPass);
 	void setFrameBuffer(DeviceFrameBuffer * frameBuffer);
-	void setViewCamera(Camera* camera) { m_viewCamera = camera; }
+	void setViewCamera(Camera* camera, const RenderViewData* data = nullptr) { m_viewCamera = camera; m_viewData = data; }
 	virtual void prepare(DeviceRenderCommand* renderCommand);
 	virtual void finish() = 0;
 	virtual void draw(RenderQueue * renderQueue, MaterialTechniqueType techniqueType = MaterialTechniqueType::Default) = 0;
@@ -63,6 +64,7 @@ protected:
 	void initSphere();
 	virtual void fetchCommand() = 0;
 	Camera* m_viewCamera = nullptr;
+    const RenderViewData* m_viewData = nullptr;
 	DeviceRenderPass * m_renderPass;
 	DeviceFrameBuffer * m_frameBuffer;
 	DevicePipeline * m_singlePipeline;

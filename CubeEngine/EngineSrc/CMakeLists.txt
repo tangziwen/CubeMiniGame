@@ -110,6 +110,7 @@ set(ENGINE_SOURCES
     BackEnd/DeviceMaterial.cpp
     BackEnd/DevicePipeline.cpp
     BackEnd/DeviceRenderCommand.cpp
+    BackEnd/DeviceCommandList.cpp
     BackEnd/DeviceRenderItem.cpp
     BackEnd/DeviceRenderPass.cpp
     BackEnd/DeviceRenderStage.cpp
@@ -212,6 +213,7 @@ set(ENGINE_SOURCES
     Rendering/FrameBuffer.cpp
     Rendering/GameViewport.cpp
     Rendering/GraphicsRenderer.cpp
+    Rendering/RenderThread.cpp
     Rendering/ImageFormat.cpp
     Rendering/InstancingMgr.cpp
     Rendering/OutlinePass.cpp
@@ -371,6 +373,7 @@ set(ENGINE_HEADERS
     BackEnd/DeviceMaterial.h
     BackEnd/DevicePipeline.h
     BackEnd/DeviceRenderCommand.h
+    BackEnd/DeviceCommandList.h
     BackEnd/DeviceRenderItem.h
     BackEnd/DeviceRenderPass.h
     BackEnd/DeviceRenderStage.h
@@ -480,9 +483,12 @@ set(ENGINE_HEADERS
     Rendering/Bloom.h
     Rendering/CSMShadowSystem.h
     Rendering/DrawPass.h
+    Rendering/DrawableProxy.h
     Rendering/FrameBuffer.h
     Rendering/GameViewport.h
     Rendering/GraphicsRenderer.h
+    Rendering/RenderViewData.h
+    Rendering/RenderThread.h
     Rendering/ImageFormat.h
     Rendering/InstancingMgr.h
     Rendering/OutlinePass.h

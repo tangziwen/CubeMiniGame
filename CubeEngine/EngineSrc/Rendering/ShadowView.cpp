@@ -52,6 +52,11 @@ void ShadowView::collect()
 	}
 }
 
+void ShadowView::resolveProxyDraws()
+{
+    renderQueue()->resolveProxyDraws(m_frameView, m_frameProjection, m_shadowMat);
+}
+
 RenderGraphNode ShadowView::buildRenderGraph()
 {
 	RenderGraphRasterPassDesc pass;

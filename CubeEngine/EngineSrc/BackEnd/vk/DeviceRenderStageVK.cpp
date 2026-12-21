@@ -3,6 +3,7 @@
 #include "DeviceTextureVK.h"
 #include "DeviceFrameBufferVK.h"
 #include "DeviceRenderStageVK.h"
+#include "../DeviceCommandList.h"
 #include "Rendering/VertexLayout.h"
 #include "EngineSrc/Mesh/VertexData.h"
 #include "Rendering/RenderCommand.h"
@@ -11,18 +12,19 @@
 #include "DeviceMaterialVK.h"
 #include "Technique/MaterialInstance.h"
 #include <cstdint>
+#include <stdexcept>
 namespace tzw
 {
-	DeviceRenderStageVK::DeviceRenderStageVK()
-	{
+    void DeviceRenderStageVK::prepare(DeviceRenderCommand* command)
+    {
+        m_list = dynamic_cast<DeviceCommandList*>(command);
+        if (!m_list) throw std::logic_error("Vulkan stages require a DeviceCommandList");
+        DeviceRenderStage::prepare(command);
+    }
 
-	}
-
-	void DeviceRenderStageVK::finish()
-	{
-        //int res = vkEndCommandBuffer(m_command);
-        //CHECK_VULKAN_ERROR("vkEndCommandBuffer error %d\n", res);
-	}
+    void DeviceRenderStageVK::finish()
+    {
+    }
 
 	void DeviceRenderStageVK::draw(RenderQueue * renderQueue, MaterialTechniqueType techniqueType)
 	{
@@ -108,13 +110,13 @@ namespace tzw
                 m_activeMatList.insert(currDeviceMat);
 
                 //update material-wise parameter.
-                currDeviceMat->setView(m_viewCamera, getFrameBuffer()->getSize());
+                currDeviceMat->setView(m_viewData, getFrameBuffer()->getSize());
                 currDeviceMat->updateUniform();
                 currDeviceMat->updateMaterialDescriptorSet();
             }
 
             //update uniform.
-            DeviceRenderItem * renderItem = currPipeLine->getRenderItem(a.getDrawableObj());
+            DeviceRenderItem * renderItem = currPipeLine->getRenderItem(a.renderItemKey());
             DeviceDescriptor * itemDescriptorSet = renderItem->m_desc;//currPipeLine->giveItemWiseDescriptorSet();
             //DeviceDescriptor * itemDescriptorSet = currPipeLine->giveItemWiseDescriptorSet();
 
@@ -142,154 +144,84 @@ namespace tzw
                 mesh = a.getMesh();
             }
             
-            //recordDrawCommand
-            auto vbo = static_cast<DeviceBufferVK *>(mesh->getArrayBuf()->bufferId());
-            auto ibo = static_cast<DeviceBufferVK *>(mesh->getIndexBuf()->bufferId());
-
-        	DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-            if(vbo && ibo)
+            DeviceBuffer* vbo = mesh->getArrayBuf()->bufferId();
+            DeviceBuffer* ibo = mesh->getIndexBuf()->bufferId();
+            if (vbo && ibo)
             {
-                vkCmdBindPipeline(command->getVK(), VK_PIPELINE_BIND_POINT_GRAPHICS, currPipeLine->getPipeline());
-                VkBuffer vertexBuffers[] = {vbo->getBuffer()};
-                VkDeviceSize offsets[] = {0};
-                vkCmdBindVertexBuffers(command->getVK(), 0, 1, vertexBuffers, offsets);
-            
-            
-                vkCmdBindIndexBuffer(command->getVK(), ibo->getBuffer(), 0, VK_INDEX_TYPE_UINT16);
-
-                std::vector<VkDescriptorSet> descriptorSetList = {static_cast<DeviceDescriptorVK*>(currDeviceMat->getMaterialDescriptorSet())->getDescSet(), 
-                    static_cast<DeviceDescriptorVK*>(itemDescriptorSet)->getDescSet(),};
-                vkCmdBindDescriptorSets(command->getVK(), VK_PIPELINE_BIND_POINT_GRAPHICS, currPipeLine->getPipelineLayOut(), 0, descriptorSetList.size(), descriptorSetList.data(), 0, nullptr);
-                if(a.batchType() != RenderCommand::RenderBatchType::Single)
+                bindPipeline(currPipeLine);
+                bindVBO(vbo);
+                bindIBO(ibo, false);
+                DeviceDescriptor* sets[] = {currDeviceMat->getMaterialDescriptorSet(), itemDescriptorSet};
+                m_list->bindDescriptors(currPipeLine, sets, 2);
+                uint32_t instanceCount = 1;
+                if (a.batchType() != RenderCommand::RenderBatchType::Single)
                 {
-                    auto instancingMesh = a.getInstancedMesh();
-                    auto instVBO = static_cast<DeviceBufferVK *>(instancingMesh->getInstanceBuf()->bufferId());
-                    VkBuffer instanceVertexBuffers[] = {instVBO->getBuffer()};
-                    VkDeviceSize instanceOffsets[] = {0};
-                    vkCmdBindVertexBuffers(command->getVK(), 1, 1, instanceVertexBuffers, instanceOffsets);
-                    vkCmdDrawIndexed(command->getVK(), static_cast<uint32_t>(mesh->getIndicesSize()), instancingMesh->getInstanceSize(), 0, 0, 0);
-                }else
-                {
-                    vkCmdDrawIndexed(command->getVK(), static_cast<uint32_t>(mesh->getIndicesSize()), 1, 0, 0, 0);
+                    InstancedMesh* instanced = a.getInstancedMesh();
+                    m_list->append(DeviceCommandList::BindVertex{instanced->getInstanceBuf()->bufferId(), 1});
+                    instanceCount = static_cast<uint32_t>(instanced->getInstanceSize());
                 }
+                drawElement(static_cast<uint32_t>(mesh->getIndicesSize()), instanceCount, 0, 0, 0);
             }
         }
-	}
+    }
 
     void DeviceRenderStageVK::dispatch(unsigned int x, unsigned int y, unsigned int z)
     {
-        DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        vkCmdDispatch(command->getVK(), x, y, z);
+        m_list->append(DeviceCommandList::Dispatch{x, y, z});
     }
 
     void DeviceRenderStageVK::drawScreenQuad()
     {
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        if(!m_quadIndexBuffer && !m_quadVertexBuffer)
-        {
-            //initFullScreenTriangleOptimized();
-            initFullScreenQuad();
-        }
-        VkBuffer vertexBuffers[] = {static_cast<DeviceBufferVK*>(m_quadVertexBuffer)->getBuffer()};
-        VkDeviceSize offsets[] = {0};
-        vkCmdBindVertexBuffers(command->getVK(), 0, 1, vertexBuffers, offsets);
-        vkCmdBindIndexBuffer(command->getVK(), static_cast<DeviceBufferVK*>(m_quadIndexBuffer)->getBuffer(), 0, VK_INDEX_TYPE_UINT16);
-        vkCmdDrawIndexed(command->getVK(), static_cast<uint32_t>(6), 1, 0, 0, 0);
+        if (!m_quadIndexBuffer && !m_quadVertexBuffer) initFullScreenQuad();
+        bindVBO(m_quadVertexBuffer);
+        bindIBO(m_quadIndexBuffer, false);
+        drawElement(6, 1, 0, 0, 0);
     }
 
     void DeviceRenderStageVK::drawSphere()
     {
-        if(!m_sphere)
-        {
-            initSphere();
-        }
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        auto sphereMesh = m_sphere;
-        auto vbo = static_cast<DeviceBufferVK *>(sphereMesh->getArrayBuf()->bufferId());
-        auto ibo = static_cast<DeviceBufferVK *>(sphereMesh->getIndexBuf()->bufferId());
-        VkBuffer vertexBuffers[] = {vbo->getBuffer()};
-        VkDeviceSize offsets[] = {0};
-        vkCmdBindVertexBuffers(command->getVK(), 0, 1, vertexBuffers, offsets);
-        vkCmdBindIndexBuffer(command->getVK(), ibo->getBuffer(), 0, VK_INDEX_TYPE_UINT16);
-        vkCmdDrawIndexed(command->getVK(), static_cast<uint32_t>(sphereMesh->getIndicesSize()), 1, 0, 0, 0);
+        if (!m_sphere) initSphere();
+        bindVBO(m_sphere->getArrayBuf()->bufferId());
+        bindIBO(m_sphere->getIndexBuf()->bufferId(), false);
+        drawElement(static_cast<uint32_t>(m_sphere->getIndicesSize()), 1, 0, 0, 0);
     }
 
     void DeviceRenderStageVK::bindSinglePipelineDescriptor()
     {
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        VkDescriptorSet descriptorSetList[] = {static_cast<DeviceDescriptorVK*>(m_soloMaterial->getMaterialDescriptorSet())->getDescSet(), };
-        vkCmdBindDescriptorSets(command->getVK(), VK_PIPELINE_BIND_POINT_GRAPHICS, static_cast<DevicePipelineVK*>(m_singlePipeline)->getPipelineLayOut(), 0, (sizeof(descriptorSetList) / sizeof(descriptorSetList[0])), descriptorSetList, 0, nullptr);
+        DeviceDescriptor* descriptor = m_soloMaterial->getMaterialDescriptorSet();
+        m_list->bindDescriptors(m_singlePipeline, &descriptor, 1);
     }
 
     void DeviceRenderStageVK::bindSinglePipelineDescriptor(DeviceDescriptor* extraItemDescriptor)
     {
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        VkDescriptorSet descriptorSetList[] = {static_cast<DeviceDescriptorVK*>(m_soloMaterial->getMaterialDescriptorSet())->getDescSet(), static_cast<DeviceDescriptorVK *>(extraItemDescriptor)->getDescSet() };
-        vkCmdBindDescriptorSets(command->getVK(), VK_PIPELINE_BIND_POINT_GRAPHICS, static_cast<DevicePipelineVK*>(m_singlePipeline)->getPipelineLayOut(), 0, (sizeof(descriptorSetList) / sizeof(descriptorSetList[0])), descriptorSetList, 0, nullptr);
+        DeviceDescriptor* sets[] = {m_soloMaterial->getMaterialDescriptorSet(), extraItemDescriptor};
+        m_list->bindDescriptors(m_singlePipeline, sets, 2);
     }
 
     void DeviceRenderStageVK::bindSinglePipelineDescriptorCompute()
     {
-	    DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        VkDescriptorSet descriptorSetList[] = {static_cast<DeviceDescriptorVK*>(m_soloMaterial->getMaterialDescriptorSet())->getDescSet(), };
-        vkCmdBindDescriptorSets(command->getVK(), VK_PIPELINE_BIND_POINT_COMPUTE, static_cast<DevicePipelineVK*>(m_singlePipeline)->getPipelineLayOut(), 0, (sizeof(descriptorSetList) / sizeof(descriptorSetList[0])), descriptorSetList, 0, nullptr);
+        DeviceDescriptor* descriptor = m_soloMaterial->getMaterialDescriptorSet();
+        m_list->bindDescriptors(m_singlePipeline, &descriptor, 1, true);
     }
 
     void DeviceRenderStageVK::bindPipeline(DevicePipeline* pipeline)
     {
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        vkCmdBindPipeline(command->getVK(), VK_PIPELINE_BIND_POINT_GRAPHICS, static_cast<DevicePipelineVK *>(pipeline)->getPipeline());
+        m_list->append(DeviceCommandList::BindPipeline{pipeline});
     }
 
-    void DeviceRenderStageVK::bindDescriptor(DevicePipeline* pipeline, std::vector<DeviceDescriptor*> inDescriptorList)
+    void DeviceRenderStageVK::bindDescriptor(DevicePipeline* pipeline, std::vector<DeviceDescriptor*> descriptors)
     {
-        std::vector<VkDescriptorSet> descriptorSetList;
-        for(auto descriptorSet : inDescriptorList)
-        {
-            descriptorSetList.emplace_back(static_cast<DeviceDescriptorVK *>(descriptorSet)->getDescSet());
-        }
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        vkCmdBindDescriptorSets(command->getVK(), VK_PIPELINE_BIND_POINT_GRAPHICS, static_cast<DevicePipelineVK *>(pipeline)->getPipelineLayOut(), 0, descriptorSetList.size(), descriptorSetList.data(), 0, nullptr);
+        m_list->bindDescriptors(pipeline, descriptors.data(), static_cast<uint32_t>(descriptors.size()));
     }
 
     void DeviceRenderStageVK::beginRenderPass(DeviceFrameBuffer* buffer, vec4 clearColor, vec2 clearDepthStencil)
     {
-        DeviceFrameBuffer * targetFrameBuffer = buffer?buffer:m_frameBuffer;
-		auto attachmentList = m_renderPass->getAttachmentList();
-		std::vector<VkClearValue> clearValuesDefferred{};
-		clearValuesDefferred.resize(attachmentList.size());
-		for(int i = 0; i < attachmentList.size(); i++)
-		{
-			if(attachmentList[i].isDepthStencilAttachment){
-			
-				clearValuesDefferred[i].depthStencil = {clearDepthStencil.x, (uint32_t)clearDepthStencil.y};
-			}
-			else
-			{
-				clearValuesDefferred[i].color = {clearColor.x, clearColor.y, clearColor.z, clearColor.w};
-			}
-		}
-
-		VkRenderPassBeginInfo renderPassInfoDeferred = {};
-        renderPassInfoDeferred.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-        renderPassInfoDeferred.renderPass = static_cast<DeviceRenderPassVK*>(getRenderPass())->getRenderPass();   
-        renderPassInfoDeferred.renderArea.offset.x = 0;
-        renderPassInfoDeferred.renderArea.offset.y = 0;
-        renderPassInfoDeferred.renderArea.extent.width = targetFrameBuffer->getSize().x;
-        renderPassInfoDeferred.renderArea.extent.height = targetFrameBuffer->getSize().y;
-        renderPassInfoDeferred.clearValueCount = clearValuesDefferred.size();
-        renderPassInfoDeferred.pClearValues = clearValuesDefferred.data();
-
-        DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        VKRenderBackEnd::shared()->beginDebugRegion(command->getVK(), m_name.c_str());
-        
-        renderPassInfoDeferred.framebuffer = static_cast<DeviceFrameBufferVK*>(targetFrameBuffer)->getFrameBuffer();
-        vkCmdBeginRenderPass(command->getVK(), &renderPassInfoDeferred, VK_SUBPASS_CONTENTS_INLINE);
-
-        if(m_singlePipeline)
+        DeviceFrameBuffer* target = buffer ? buffer : m_frameBuffer;
+        m_list->append(DeviceCommandList::BeginPass{m_renderPass, target, clearColor, clearDepthStencil, m_name});
+        if (m_singlePipeline)
         {
-            vkCmdBindPipeline(command->getVK(), VK_PIPELINE_BIND_POINT_GRAPHICS, static_cast<DevicePipelineVK*>(m_singlePipeline)->getPipeline());
-            m_soloMaterial->setView(m_viewCamera, getFrameBuffer()->getSize());
+            bindPipeline(m_singlePipeline);
+            m_soloMaterial->setView(m_viewData, target->getSize());
             m_soloMaterial->updateUniform();
             static_cast<DevicePipelineVK*>(m_singlePipeline)->resetItemWiseDescritporSet();
         }
@@ -297,24 +229,18 @@ namespace tzw
 
     void DeviceRenderStageVK::endRenderPass()
     {
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        vkCmdEndRenderPass(command->getVK());
-        VKRenderBackEnd::shared()->endDebugRegion(command->getVK());
+        m_list->append(DeviceCommandList::EndPass{});
     }
 
-	void DeviceRenderStageVK::beginCompute()
+    void DeviceRenderStageVK::beginCompute()
     {
-        DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        VKRenderBackEnd::shared()->beginDebugRegion(command->getVK(), m_name.c_str());
-        vkCmdBindPipeline(command->getVK(), VK_PIPELINE_BIND_POINT_COMPUTE, static_cast<DevicePipelineVK*>(m_singlePipeline)->getPipeline());
-
-
+        m_list->append(DeviceCommandList::BeginCompute{m_name});
+        m_list->append(DeviceCommandList::BindPipeline{m_singlePipeline, true});
     }
 
-	void DeviceRenderStageVK::endCompute()
+    void DeviceRenderStageVK::endCompute()
     {
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        VKRenderBackEnd::shared()->endDebugRegion(command->getVK());
+        m_list->append(DeviceCommandList::EndCompute{});
     }
 
     void DeviceRenderStageVK::createSinglePipeline(MaterialInstance* material, const VertexLayout& layout, bool dynamicScissor)
@@ -335,33 +261,22 @@ namespace tzw
 
     void DeviceRenderStageVK::bindVBO(DeviceBuffer* buf)
     {
-        VkBuffer vertex_buffers[1] = { static_cast<DeviceBufferVK *>(buf)->getBuffer() };
-        VkDeviceSize vertex_offset[1] = { 0 };
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        vkCmdBindVertexBuffers(command->getVK(), 0, 1, vertex_buffers, vertex_offset);
+        m_list->append(DeviceCommandList::BindVertex{buf, 0});
     }
 
     void DeviceRenderStageVK::bindIBO(DeviceBuffer* buf, bool use32BitIndices)
     {
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        vkCmdBindIndexBuffer(command->getVK(), static_cast<DeviceBufferVK *>(buf)->getBuffer(), 0, use32BitIndices ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+        m_list->append(DeviceCommandList::BindIndex{buf, use32BitIndices});
     }
 
     void DeviceRenderStageVK::setScissor(vec4 scissorRect)
     {
-        VkRect2D scissor;
-        scissor.offset.x = (int32_t)(scissorRect.x);
-        scissor.offset.y = (int32_t)(scissorRect.y);
-        scissor.extent.width = (uint32_t)(scissorRect.z);
-        scissor.extent.height = (uint32_t)(scissorRect.w);
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        vkCmdSetScissor(command->getVK(), 0, 1, &scissor);
+        m_list->append(DeviceCommandList::Scissor{scissorRect});
     }
 
     void DeviceRenderStageVK::drawElement(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance)
     {
-		DeviceRenderCommandVK * command = static_cast<DeviceRenderCommandVK*>(m_deviceRenderCommand);
-        vkCmdDrawIndexed(command->getVK(), indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
+        m_list->append(DeviceCommandList::DrawIndexed{indexCount, instanceCount, firstIndex, vertexOffset, firstInstance});
     }
 
     void DeviceRenderStageVK::fetchCommand()

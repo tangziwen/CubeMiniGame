@@ -14,6 +14,7 @@
 #include "GLFW/glfw3native.h"
 #include <algorithm>
 #include "Engine/Engine.h"
+#include "Rendering/GraphicsRenderer.h"
 #include "EngineSrc/BackEnd/VkRenderBackEnd.h"
 
 const bool g_isuesVulkan = true;
@@ -185,6 +186,7 @@ GLFW_BackEnd::run()
       }
     glfwPollEvents();
   }
+  GraphicsRenderer::shared()->shutdown();
   glfwDestroyWindow(m_window);
   glfwTerminate();
   exit(EXIT_SUCCESS);

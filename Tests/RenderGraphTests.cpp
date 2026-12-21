@@ -9,6 +9,13 @@
 #include <filesystem>
 #include <fstream>
 #include "BackEnd/DeviceRenderCommand.h"
+#include "BackEnd/DeviceCommandList.h"
+#include "BackEnd/vk/DeviceRenderStageVK.h"
+#include "Rendering/RenderThread.h"
+#include "Rendering/DrawableProxy.h"
+#include "Rendering/RenderViewData.h"
+#include <future>
+#include <stdexcept>
 #include "BackEnd/DeviceTexture.h"
 #include "BackEnd/DeviceRenderStage.h"
 #include "BackEnd/RenderBackEndBase.h"
@@ -350,6 +357,133 @@ void expect(bool condition, const std::string& message)
 	std::cerr << "FAILED: " << message << '\n';
 }
 
+void testDeviceCommandList()
+{
+    DeviceCommandList list;
+    FakeTexture texture;
+    FakeDescriptor first, second;
+    FakePipeline pipeline;
+    list.startRecord();
+    DeviceTextureBarrier barrier;
+    barrier.texture = &texture;
+    barrier.after.layout = DeviceTextureLayout::ShaderRead;
+    expect(list.textureBarrier(barrier), "valid barrier must be recorded");
+    barrier.texture = nullptr;
+    expect(!list.textureBarrier(barrier), "null texture must not record a barrier");
+    {
+        DeviceDescriptor* descriptors[] = {&first, &second};
+        list.bindDescriptors(&pipeline, descriptors, 2);
+        descriptors[0] = nullptr;
+    }
+    list.append(DeviceCommandList::DrawIndexed{42, 3, 5, -7, 2});
+    list.endRecord();
+    expect(list.isReady() && list.commands().size() == 3, "sealed list must preserve command count");
+    expect(std::get<DeviceTextureBarrier>(list.commands()[0]).texture == &texture, "barrier must be a value copy");
+    const auto& binding = std::get<DeviceCommandList::BindDescriptors>(list.commands()[1]);
+    expect(binding.count == 2 && list.descriptor(binding.first) == &first && list.descriptor(binding.first + 1) == &second,
+        "descriptor binding must outlive the caller's array");
+    const auto& draw = std::get<DeviceCommandList::DrawIndexed>(list.commands()[2]);
+    expect(draw.indexCount == 42 && draw.instanceCount == 3 && draw.firstIndex == 5
+        && draw.vertexOffset == -7 && draw.firstInstance == 2, "indexed draw arguments must survive handoff");
+    bool rejected = false;
+    try { list.append(DeviceCommandList::EndPass{}); }
+    catch (const std::logic_error&) { rejected = true; }
+    expect(rejected, "a finished list must reject new commands");
+    list.startRecord();
+    expect(!list.isReady() && list.commands().empty(), "the next frame must start empty");
+}
+
+void testVulkanStageRecording()
+{
+    // Building the list must not touch Vulkan, even with CPU-only resources.
+    FakeTexture color;
+    FakeFrameBuffer target({&color});
+    FakeRenderPass pass;
+    FakeBuffer vertices, indices;
+    FakePipeline pipeline;
+    FakeDescriptor descriptor;
+    DeviceCommandList list;
+    list.startRecord();
+    {
+        DeviceRenderStageVK stage;
+        stage.init(&pass, &target);
+        stage.setName("Overlay");
+        stage.prepare(&list);
+        stage.beginRenderPass();
+        stage.bindPipeline(&pipeline);
+        stage.bindDescriptor(&pipeline, {&descriptor});
+        stage.bindVBO(&vertices);
+        stage.bindIBO(&indices, true);
+        stage.setScissor(vec4(1, 2, 3, 4));
+        stage.drawElement(9, 2, 5, -1, 0);
+        stage.endRenderPass();
+        stage.finish();
+    }
+    list.endRecord();
+    using Cmd = DeviceCommandList;
+    const auto& commands = list.commands();
+    expect(commands.size() == 8, "Vulkan stage must record the whole pass");
+    const auto& begin = std::get<Cmd::BeginPass>(commands.at(0));
+    expect(begin.name == "Overlay" && begin.target == &target && begin.pass == &pass,
+        "pass parameters must be independent of the stage lifetime");
+    expect(std::get<Cmd::BindPipeline>(commands.at(1)).pipeline == &pipeline &&
+        list.descriptor(std::get<Cmd::BindDescriptors>(commands.at(2)).first) == &descriptor,
+        "pipeline and descriptors must precede drawing");
+    expect(std::get<Cmd::BindVertex>(commands.at(3)).buffer == &vertices &&
+        std::get<Cmd::BindIndex>(commands.at(4)).use32Bit && std::get<Cmd::Scissor>(commands.at(5)).rect.z == 3 &&
+        std::get<Cmd::DrawIndexed>(commands.at(6)).vertexOffset == -1 && std::holds_alternative<Cmd::EndPass>(commands.at(7)),
+        "buffer, scissor, draw and end-pass commands must retain order and arguments");
+}
+
+void testRenderThread()
+{
+    RenderThread thread;
+    std::thread::id builder, executor;
+    std::promise<void> release;
+    auto ready = release.get_future();
+    int draws = 0;
+    DeviceCommandList list;
+    thread.submit([&]
+    {
+        builder = std::this_thread::get_id();
+        thread.flush();
+        list.startRecord();
+        list.append(DeviceCommandList::DrawIndexed{6});
+        list.endRecord();
+    }, [&]
+    {
+        ready.wait();
+        executor = std::this_thread::get_id();
+        if (list.isReady()) draws = static_cast<int>(list.commands().size());
+    });
+    expect(builder != std::this_thread::get_id() && list.isReady(),
+        "main thread resumes once the render thread has sealed the list");
+    release.set_value();
+    thread.flush();
+    expect(builder == executor && draws == 1, "the same render thread must play the list before flush returns");
+    for (int i = 0; i < 32; ++i)
+        thread.submit([&] { list.startRecord(); list.endRecord(); }, [&] { ++draws; });
+    thread.shutdown();
+    expect(draws == 33, "shutdown must drain the last frame");
+    thread.shutdown();
+
+    RenderThread failing;
+    bool propagated = false;
+    try { failing.submit([] { throw std::runtime_error("build"); }, [] {}); }
+    catch (const std::runtime_error&) { propagated = true; }
+    expect(propagated, "build failure must release the waiting producer");
+
+    RenderThread failedPlayback;
+    propagated = false;
+    try
+    {
+        failedPlayback.submit([] {}, [] { throw std::runtime_error("playback"); });
+        failedPlayback.flush();
+    }
+    catch (const std::runtime_error&) { propagated = true; }
+    expect(propagated, "playback failure must be observed by the next synchronization point");
+}
+
 void testItemBufferRange()
 {
     FakeBuffer buffer;
@@ -362,6 +496,93 @@ void testItemBufferRange()
     expect(buffer.mappedOffset == 96 && buffer.mappedSize == 16, "map only the borrowed uniform range");
     expect(buffer.upload[100] == 5 && buffer.upload[101] == 6 && buffer.upload[196] == 0,
         "apply item offset exactly once");
+}
+
+void testModelProxyFrames(Model& model, MaterialBinding* shadowMaterial)
+{
+    DrawableFrame frame;
+    RenderQueue scene, shadow;
+    scene.setDrawableFrame(&frame);
+    shadow.setDrawableFrame(&frame);
+    Matrix44 view, projection, lightView;
+    lightView.setTranslate(vec3(17, 0, 0));
+    RenderThread worker;
+    const auto resolve = [&]
+    {
+        worker.submit([&]
+        {
+            frame.applyUpdates();
+            scene.resolveProxyDraws(view, projection);
+            shadow.resolveProxyDraws(lightView, projection, shadowMaterial);
+        }, [] {});
+        worker.flush();
+    };
+    const auto next = [&]
+    {
+        scene.clearCommands();
+        shadow.clearCommands();
+        frame.clear();
+    };
+    const DrawPassTypeMask passes = DrawPassType::GBuffer | DrawPassType::Transparent;
+    model.setCastShadow(true);
+    model.setOutlineEnabled(true);
+    model.setOutlineColor(vec4(1, 0, 0, 1));
+    RenderCommand before(nullptr, nullptr, &scene, DrawPassType::Transparent);
+    RenderCommand after(nullptr, nullptr, &shadow, DrawPassType::Transparent);
+    scene.addRenderCommand(before, 0);
+    model.submitDrawCmd(passes, &scene, 0);
+    scene.addRenderCommand(after, 0);
+    model.submitDrawCmd(DrawPassType::Shadow, &shadow, 0);
+    expect(frame.updates.size() == 1 && frame.visible.size() == 1 && scene.getList().size() == 2,
+        "all views share one proxy update and one instance snapshot without immediate model draws");
+    resolve();
+    auto& commands = scene.getList();
+    expect(commands.size() == 4 && commands[0].getDrawableObj() == &scene &&
+        commands[1].getMesh() == model.getMesh(0) && commands[2].getMesh() == model.getMesh(1) &&
+        commands[3].getDrawableObj() == &shadow, "mixed draw order and submesh order must survive expansion");
+    auto& first = commands.at(1);
+    void* key = first.renderItemKey();
+    expect(key && !first.getDrawableObj() && first.isOutlineEnabled() && first.outlineColor().y == 0,
+        "proxy draws carry outline data and an opaque cache key without a node pointer");
+    expect(shadow.getList().size() == 2 && shadow.getList()[0].getMat() == shadowMaterial &&
+        shadow.getList()[0].m_transInfo.m_viewMatrix.data()[12] == 17 &&
+        shadow.getList()[0].renderItemKey() == key && first.getMat() == model.getMat(0),
+        "a shadow-only queue must resolve its own camera and override material");
+    next();
+    model.setPos(42, 0, 0);
+    model.setColor(vec4(0.25f, 1, 1, 1));
+    model.setOutlineEnabled(false);
+    model.setCastShadow(false);
+    model.setDrawPassMask(DrawPassType::Transparent);
+    model.submitDrawCmd(passes, &scene, 0);
+    model.submitDrawCmd(DrawPassType::Shadow, &shadow, 0);
+    model.setColor(vec4(1, 0, 0, 1));
+    expect(frame.updates.empty(), "transforms, tint, outline and pass flags must not rebuild stable sections");
+    resolve();
+    expect(commands.size() == 2 && commands[0].renderItemKey() == key &&
+        commands[0].m_transInfo.m_worldMatrix.data()[12] == 42 && commands[0].m_transInfo.tint.x == 0.25f &&
+        !commands[0].isOutlineEnabled() && commands[0].getDrawPassMask() == DrawPassType::Transparent &&
+        shadow.getList().empty(), "frame data must change independently of persistent bindings");
+    next();
+    model.setIsVisible(false);
+    MaterialInstance* local = model.getOrCreateMaterialInstance(1);
+    model.submitDrawCmd(passes, &scene, 0);
+    expect(frame.updates.empty() && frame.visible.empty(), "hidden models must defer dirty bindings");
+    model.setIsVisible(true);
+    model.setCurrPose(model.addExtraMeshList({model.getMesh(1)}));
+    model.submitDrawCmd(passes, &scene, 0);
+    expect(frame.updates.size() == 1, "multiple edits coalesce on the first visible submission");
+    resolve();
+    expect(commands.size() == 1 && commands[0].getMat() == local && commands[0].renderItemKey() == key,
+        "alternate poses must use their own mesh material slots without replacing the proxy");
+    next();
+    model.setCurrPose(-1);
+    model.setSlotMaterial(1, shadowMaterial);
+    model.setMeshList({model.getMesh(1)});
+    model.submitDrawCmd(passes, &scene, 0);
+    resolve();
+    expect(commands.size() == 1 && commands[0].getMat() == shadowMaterial,
+        "changes to the base mesh list and slot bindings reach the same proxy");
 }
 
 void testSharedModelMaterials()
@@ -466,6 +687,24 @@ void testSharedModelMaterials()
     wheels[0]->setSlotMaterial(0, tire);
     expect(wheels[2]->getMat(0)->getShadingParams()->getTex("DiffuseMap") == nullptr,
         "an instance explicitly shared with another model survives detaching its original slot");
+    testModelProxyFrames(*multi, alternate);
+    {
+        DrawableFrame frame;
+        RenderQueue queue;
+        queue.setDrawableFrame(&frame);
+        auto* local = later->getOrCreateMaterialInstance(0);
+        std::weak_ptr<MaterialInstance> material = local->weak_from_this();
+        later->submitDrawCmd(DrawPassType::GBuffer, &queue, 0);
+        later.reset();
+        expect(!material.expired(), "a sealed frame must retain local bindings after the model is destroyed");
+        frame.applyUpdates();
+        queue.resolveProxyDraws(Matrix44(), Matrix44());
+        expect(queue.getList().size() == 1 && queue.getList()[0].getMat() == local,
+            "a proxy must resolve without the model");
+        queue.clearCommands();
+        frame.clear();
+        expect(material.expired(), "an unreferenced proxy must release its local material");
+    }
     std::ofstream(directory / "cycle.matdef") << R"({"base":"./cycle.matdef"})";
     bool rejected = false;
     try { Material::getFromFile("cycle.matdef"); }
@@ -1097,6 +1336,7 @@ void testMultipleViewQueuesAndCameras()
 	auto mirror = graph.importFrameBuffer(textureDesc("Mirror"), &mirrorTarget);
 	RenderQueue shadowQueue, mainQueue, mirrorQueue;
 	Camera mainCamera, mirrorCamera;
+    RenderViewData mainData, mirrorData;
 	RenderGraphRasterPassDesc pass;
 	pass.name = "Shadow";
 	pass.frameBufferResource = shadow;
@@ -1115,11 +1355,14 @@ void testMultipleViewQueuesAndCameras()
 		pass.attachments = {{ImageFormat::RGBA8_UNorm, false}};
 		pass.sceneQueue = queue;
 		pass.camera = camera;
+        const RenderViewData* view = camera == &mainCamera ? &mainData : &mirrorData;
+        pass.viewData = view;
 		accesses.resourceAccesses.clear();
 		accesses.readDepth(shadowNode.output()).writeColor(graph.colorAttachment(target), RenderGraphResourceLayout::ShaderRead);
 		pass.resourceAccesses = accesses.resourceAccesses;
-		return graph.addRasterNode(pass, [camera, queue](RenderGraphPassContext& context)
+		return graph.addRasterNode(pass, [camera, queue, view](RenderGraphPassContext& context)
 		{
+            expect(context.viewData() == view, "each view must bind its own snapshot");
 			expect(context.camera() == camera && context.sceneQueue() == queue, "view context must remain local to each pass");
 			context.drawSceneQueue();
 		}).dependsOn(shadowNode);
@@ -1251,6 +1494,9 @@ int main(int argc, char** argv)
         testSharedModelMaterials();
         return failureCount == 0 ? 0 : 1;
     }
+    testDeviceCommandList();
+    testVulkanStageRecording();
+    testRenderThread();
     testItemBufferRange();
 	testTypedResourceHandles();
 	testOwnedEmptyTexture();

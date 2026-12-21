@@ -5,7 +5,7 @@
 #include "DeviceShaderCollectionVK.h"
 #include "../VkRenderBackEnd.h"
 #include "Engine/Engine.h"
-#include "Scene/SceneMgr.h"
+#include "Rendering/RenderViewData.h"
 #include "DeviceTextureVK.h"
 #include <unordered_map>
 namespace tzw
@@ -95,7 +95,6 @@ namespace tzw
 
 	void DeviceMaterialVK::updateUniform()
 	{
-        auto viewCamera = m_viewCamera ? m_viewCamera : (g_GetCurrScene() ? g_GetCurrScene()->defaultCamera() : nullptr);
         DeviceShaderBindingInfo* uniform = findMaterialUniform(m_shader);
         if (!uniform) return;
         DeviceShaderBindingInfo& materialUniformBufferInfo = *uniform;
@@ -162,66 +161,28 @@ namespace tzw
 		                    case TechniqueVar::SemanticType::Project: break;
 		                    case TechniqueVar::SemanticType::InvertedProj: break;
 		                    case TechniqueVar::SemanticType::CamPos:
-		                    {
-                                if(viewCamera)
-                                {
-                                    vec3 worldPos = viewCamera->getWorldPos();
-                                    memcpy(offsetDst, &worldPos, blockMember.size);
-                                }
-
-		                    }
-		                    break;
+                                if (m_viewData) memcpy(offsetDst, &m_viewData->cameraPosition, blockMember.size);
+                                break;
                             case TechniqueVar::SemanticType::InvertedViewProj:
-		                    {
-                                if(viewCamera)
+                                if (m_viewData)
                                 {
-			                        auto cam = viewCamera;
-                                    auto invertedMat = cam->getViewProjectionMatrix().inverted();
-                                    memcpy(offsetDst, invertedMat.data(), blockMember.size);
+                                    Matrix44 inverse = m_viewData->inverseViewProjection;
+                                    memcpy(offsetDst, inverse.data(), blockMember.size);
                                 }
-
-                            }
-		                    break;
-		                    case TechniqueVar::SemanticType::CamDir:
-		                    {
-                                if(viewCamera)
-                                {
-                                    vec3 camDir = viewCamera->getForward();
-                                    memcpy(offsetDst, &camDir, blockMember.size);
-                                }
-		                    }
-		                    break;
-		                    case TechniqueVar::SemanticType::SunDirection:
-		                    {
-                                if(g_GetCurrScene())
-                                {
-                                    auto dirLight = g_GetCurrScene()->getDirectionLight();
-                                    vec3 sunDir = dirLight->dir();
-                                    memcpy(offsetDst, &sunDir, blockMember.size);
-                                }
-		                    }
-		                    break;
-		                    case TechniqueVar::SemanticType::SunColor:
-		                    {
-                                if(g_GetCurrScene())
-                                {
-                                    auto dirLight = g_GetCurrScene()->getDirectionLight();
-                                    vec3 sunColor = dirLight->getLightColor() * dirLight->intensity();
-                                    memcpy(offsetDst, &sunColor, blockMember.size);
-                                }
-		                    }
-		                    break;
-						    case TechniqueVar::SemanticType::CamInfo:
-						    {
-                                if(viewCamera)
-                                {
-							    auto cam = viewCamera;
-							    vec4 camInfo(cam->getNear(), cam->getFar(), cam->getFov(), cam->getAspect());
-        					    memcpy(offsetDst, &camInfo, blockMember.size);
-                                }
-				            }
-						    break;
-		                    default:
+                                break;
+                            case TechniqueVar::SemanticType::CamDir:
+                                if (m_viewData) memcpy(offsetDst, &m_viewData->cameraDirection, blockMember.size);
+                                break;
+                            case TechniqueVar::SemanticType::SunDirection:
+                                if (m_viewData) memcpy(offsetDst, &m_viewData->sunDirection, blockMember.size);
+                                break;
+                            case TechniqueVar::SemanticType::SunColor:
+                                if (m_viewData) memcpy(offsetDst, &m_viewData->sunColor, blockMember.size);
+                                break;
+                            case TechniqueVar::SemanticType::CamInfo:
+                                if (m_viewData) memcpy(offsetDst, &m_viewData->cameraInfo, blockMember.size);
+                                break;
+                            default:
                                 break;
                         }
                     }

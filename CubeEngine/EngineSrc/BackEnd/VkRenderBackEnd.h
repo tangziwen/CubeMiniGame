@@ -138,6 +138,7 @@ public:
 	VkCommandBuffer beginSingleTimeCommands();
 	void endSingleTimeCommands(VkCommandBuffer commandBuffer);
 	void waitForRenderIdle() override;
+    bool executeCommandList(const DeviceCommandList& list) override;
     FrameStatus prepareFrame() override;
 	void endFrame(RenderPath * renderPath) override;
     DeviceRenderCommand* getGeneralCommandBuffer();

@@ -7,6 +7,9 @@ High-level render pipeline orchestration, 3D render views, render queues, post e
 ## Important Objects
 
 - `GraphicsRenderer`: owns the shared frame `RenderGraph`, frame begin/end, CSM and scene-view scheduling, screen composition, GUI/ImGui graph nodes, and the final Present node; `createSceneView(camera, size)` adds an offscreen scene view, while thumbnails still use the separate legacy stage. `buildScreenGraph()` can compose the tone-mapped scene, retained GUI and game ImGui into a viewport-sized texture, then draw host ImGui to the window. `preTick()` resizes the main view when its hosted extent changes. Swapchain recreation rebinds screen framebuffers.
+- `GraphicsRenderer::collectFrame()` runs on the main thread after swapchain acquisition. It collects view queues, shadow matrices, thumbnail draws, retained UI and both ImGui draw streams. `buildCommandList()` builds, compiles and executes the graph on the render thread.
+- `RenderThread` runs list generation and backend playback on one persistent worker. The main thread waits for the list to close because draw queues still borrow meshes and materials. Next-frame logic can overlap playback, submission and the GPU fence. `flush()` waits for resource reuse and `shutdown()` drains and joins before window destruction.
+- `RenderViewData` and `PointLightProxy` carry camera and lighting values captured by `SceneView::collect()`. Raster passes pass the view snapshot to material uniforms. The point-light pass consumes the visible light list without visiting the octree.
 - `GameViewport`: application-provided layout and presentation hook for an embedded game image. It owns the image rectangle and routes pointer and keyboard focus between the game and host UI.
 - `CSMShadowSystem`: updates cascade projections and collects `ShadowView`s; `buildRenderGraph()` returns depth-output nodes consumed by scene lighting. If every caster queue is empty, the graph omits all shadow passes and lighting uses zero cascades. Otherwise it retains all cascade indices. Current cascade coverage is computed from the default scene camera and shared by scene views.
 - `DrawPass`: draw submission vocabulary (`DrawPassType`, `DrawPassTypeMask`) used by drawables, materials, render queues, render views, and device stages.
@@ -14,7 +17,7 @@ High-level render pipeline orchestration, 3D render views, render queues, post e
 - `RenderView`: base view context with type/index, camera, private render queue and shared graph reference; `buildRenderGraph()` contributes nodes and an output without clearing, compiling or executing the whole frame graph.
 - `SceneView`: holds graph handles for view-local GBuffer/postprocess resources and TSAA history, accepts a camera and target size, and contributes the deferred scene/Bloom/Outline chain to the shared graph. It returns an offscreen output node; screen composition belongs to `GraphicsRenderer`. When the view size changes, `resize()` resizes its render targets and Bloom textures and resets TSAA history.
 - `ShadowView`: per-CSM-cascade view that collects shadow casters and contributes a graph-owned depth-only raster pass; lighting samples its graph resource directly.
-- `RenderPath`: ordered list of `DeviceRenderStage`s submitted to backend `endFrame()`.
+- `RenderPath` carries the native frame command buffer into Vulkan `endFrame()`. The graph records the ordered frame operations in `DeviceCommandList`.
 - `RenderQueue`: stores `RenderCommand`s and batches instancing through `InstancingMgr`.
 - `RenderCommand`: mesh/material/drawable transform packet with draw-pass mask, primitive type, depth policy, batch type, and outline color.
 - `RenderBuffer`: CPU/GPU buffer wrapper used by mesh and instance data.

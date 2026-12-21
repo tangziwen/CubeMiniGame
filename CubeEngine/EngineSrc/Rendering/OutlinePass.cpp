@@ -23,28 +23,14 @@ void OutlinePass::init()
 	m_compositeMaterial->setVar("TU_depthEpsilon", 0.0005f);
 }
 
-bool OutlinePass::hasOutlineCommands(const RenderQueue* sourceQueue) const
+bool OutlinePass::hasCollectedCommands() const
 {
-	if(!sourceQueue)
-	{
-		return false;
-	}
-	for(const auto& command : sourceQueue->getList())
-	{
-		if(isOutlineCommand(command))
-		{
-			return true;
-		}
-	}
-	return false;
+    return !m_outlineQueue.getList().empty();
 }
 
 void OutlinePass::executeMask(RenderGraphPassContext& graphContext)
 {
-	if(buildOutlineQueue(graphContext.sceneQueue()))
-	{
-		graphContext.drawQueue(&m_outlineQueue);
-	}
+    if (hasCollectedCommands()) graphContext.drawQueue(&m_outlineQueue);
 }
 
 void OutlinePass::executeComposite(RenderGraphPassContext& graphContext, DeviceTexture* sceneColor,
@@ -73,46 +59,31 @@ MaterialInstance* OutlinePass::compositeMaterial() const
 	return m_compositeMaterial;
 }
 
-bool OutlinePass::isOutlineCommand(const RenderCommand& command) const
+void OutlinePass::captureOutlineState(RenderQueue* sourceQueue)
 {
-	auto drawableObj = const_cast<RenderCommand&>(command).getDrawableObj();
-	if(command.batchType() != RenderCommand::RenderBatchType::Single || !drawableObj)
-	{
-		return false;
-	}
-	auto node = static_cast<Node*>(drawableObj);
-	if(node->getNodeType() != Node::NodeType::Drawable3D)
-	{
-		return false;
-	}
-	auto drawable = static_cast<Drawable3D*>(node);
-	return drawable->isOutlineEnabled();
+    // Legacy drawables still expose a Node here. Resolve it before the handoff.
+    for (auto& command : sourceQueue->getList())
+    {
+        if (command.batchType() != RenderCommand::RenderBatchType::Single) continue;
+        auto* node = static_cast<Node*>(command.getDrawableObj());
+        if (!node || node->getNodeType() != Node::NodeType::Drawable3D) continue;
+        auto* drawable = static_cast<Drawable3D*>(node);
+        command.setOutlineEnabled(drawable->isOutlineEnabled());
+        if (command.isOutlineEnabled()) command.setOutlineColor(drawable->outlineColor());
+    }
 }
 
-bool OutlinePass::buildOutlineQueue(RenderQueue* sourceQueue)
+void OutlinePass::collect(RenderQueue* sourceQueue)
 {
-	m_outlineQueue.clearCommands();
-	if(!sourceQueue)
-	{
-		return false;
-	}
-
-	for(auto& command : sourceQueue->getList())
-	{
-		if(!isOutlineCommand(command))
-		{
-			continue;
-		}
-
-		auto node = static_cast<Node*>(command.getDrawableObj());
-		auto drawable = static_cast<Drawable3D*>(node);
+    m_outlineQueue.clearCommands();
+    if (!sourceQueue) return;
+    for (const auto& command : sourceQueue->getList())
+    {
+        if (!command.isOutlineEnabled()) continue;
 		RenderCommand outlineCommand = command;
 		outlineCommand.setMat(m_maskMaterial);
 		outlineCommand.setDrawPassMask(DrawPassType::OutlineMask);
-		outlineCommand.setOutlineColor(drawable->outlineColor());
 		m_outlineQueue.addRenderCommand(outlineCommand, 0);
 	}
-
-	return !m_outlineQueue.getList().empty();
 }
 }

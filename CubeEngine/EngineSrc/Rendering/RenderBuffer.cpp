@@ -69,6 +69,8 @@ unsigned RenderBuffer::getAmount() const
 
 RenderBuffer::~RenderBuffer()
 {
+    // The sealed list may still dereference this device buffer during playback.
+    if (m_bufferId) Engine::shared()->getRenderBackEnd()->waitForFrameResources();
 	delete m_bufferId;
 }
 } // namespace tzw

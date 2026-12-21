@@ -4,7 +4,11 @@
 #include "../../Interface/Drawable3D.h"
 #include "../../Mesh/Mesh.h"
 #include "../Effect/Effect.h"
+#include <memory>
+
 namespace tzw {
+struct DrawableProxy;
+struct DrawableFrame;
 class Model : public Drawable3D
 {
 public:
@@ -28,6 +32,9 @@ public:
 	int getMeshCount() override;
 	int getMatCount();
 private:
+    void submitProxy(DrawableFrame& frame, RenderQueue& queue, DrawPassTypeMask requestedMask);
+    std::shared_ptr<DrawableProxy> m_drawableProxy;
+    bool m_proxyDirty = true;
     std::vector<Mesh *> m_meshList;
     std::vector<MaterialBinding*> m_materialSlots;
     struct SlotInstance

@@ -2,6 +2,8 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <stdexcept>
+#include <utility>
 
 #include "2D/IMGUISystem.h"
 #include "BackEnd/RenderBackEndBase.h"
@@ -10,7 +12,6 @@
 #include "Utility/log/Log.h"
 #include "CSMShadowSystem.h"
 #include "Engine/Engine.h"
-#include "RenderPath.h"
 #include "GameViewport.h"
 #include "RenderQueues.h"
 #include "Scene/Scene.h"
@@ -46,8 +47,20 @@ namespace tzw
         m_renderGraph.refreshSwapChainFrameBuffers(m_screenFrameBuffers);
         m_textureToScreenMat = new MaterialInstance();
         m_textureToScreenMat->loadFromMaterial("TextureToScreen");
-        m_renderPath = new RenderPath();
         m_guiQueue = new RenderQueue();
+        backEnd->setFrameWait([this] { m_renderThread.flush(); });
+        m_initialized = true;
+        std::atexit([] { GraphicsRenderer::shared()->shutdown(); });
+    }
+
+    void GraphicsRenderer::shutdown()
+    {
+        if (!m_initialized) return;
+        m_renderThread.shutdown();
+        auto* backend = Engine::shared()->getRenderBackEnd();
+        backend->setFrameWait({});
+        backend->waitForRenderIdle();
+        m_initialized = false;
     }
 
     RenderSettings& GraphicsRenderer::renderSettings()
@@ -80,6 +93,7 @@ namespace tzw
     SceneView* GraphicsRenderer::createSceneView(Camera* camera, vec2 size)
     {
         if(!camera || size.x <= 0 || size.y <= 0) return nullptr;
+        m_renderThread.flush();
         auto view = new SceneView(m_renderGraph, camera, static_cast<int>(m_additionalSceneViews.size()) + 1, size);
         view->init();
         view->setRenderSettings(&m_renderSettings);
@@ -115,6 +129,8 @@ namespace tzw
 	void GraphicsRenderer::render()
 	{
         auto backEnd = Engine::shared()->getRenderBackEnd();
+        // Window queries, swapchain resizing and input/UI collection stay on the main thread.
+        m_renderThread.flush();
         auto status = backEnd->prepareFrame();
         if (status == FrameStatus::SwapChainRecreated)
         {
@@ -129,22 +145,78 @@ namespace tzw
             IMGUISystem::shared()->discardFrame();
             return;
         }
-        handleThumbNails();
-        
-		auto cmd = backEnd->getGeneralCommandBuffer();
-        cmd->startRecord();
-		m_renderPath->prepare(cmd);
-        m_sceneView->setRenderSettings(&m_renderSettings);
-        for(auto view : m_additionalSceneViews) view->collect();
-        m_sceneView->collect();
+        collectFrame(m_frame);
+        m_renderThread.submit(
+            [this] { buildCommandList(m_frame, m_commandList); },
+            [this, backEnd]
+            {
+                if (!backEnd->executeCommandList(m_commandList))
+                    throw std::runtime_error("Failed to execute the frame device command list");
+            });
+    }
 
+    void GraphicsRenderer::collectFrame(RenderFrame& frame)
+    {
+        auto* engine = Engine::shared();
+        frame.settings = m_renderSettings;
+        frame.imageIndex = engine->getRenderBackEnd()->getCurrSwapIndex();
+        handleThumbNails();
+        frame.drawables.clear();
+        for (auto* view : m_additionalSceneViews) view->collectFrame(frame.drawables);
+        m_sceneView->collectFrame(frame.drawables);
+        if (frame.settings.shadowsEnabled())
+        {
+            m_csmShadowSystem->collect(frame.drawables);
+            m_sceneView->collectShadowMatrices();
+            for (auto* view : m_additionalSceneViews) view->collectShadowMatrices();
+        }
+        if (frame.settings.aaEnabled())
+        {
+            if (auto* camera = m_sceneView->camera()) camera->setOffsetPixel(0, 0);
+            for (auto* view : m_additionalSceneViews)
+                if (auto* camera = view->camera()) camera->setOffsetPixel(0, 0);
+        }
+
+        collectUICommands();
+        auto* viewport = engine->gameViewport();
+        frame.hosted = viewport != nullptr;
+        const bool gameImGui = engine->delegate()->usesGameImGui();
+        if ((viewport || gameImGui) && !m_imguiMat) initImguiStuff();
+        frame.gameUI = {};
+        frame.hostUI = {};
+        if (gameImGui)
+        {
+            IMGUISystem::shared()->renderIMGUI();
+            collectImgui(IMGUISystem::shared()->getDrawData(), frame.gameUI);
+        }
+        if (viewport)
+        {
+            if (!m_gameFrameBuffer.isValid())
+            {
+                RenderGraphResourceDesc desc;
+                desc.name = "Game Viewport";
+                desc.format = ImageFormat::RGBA8_UNorm;
+                desc.size = engine->winSize();
+                m_gameFrameBuffer = m_renderGraph.createFrameBuffer(desc,
+                    {{ImageFormat::RGBA8_UNorm, false}, {ImageFormat::D24_UNorm_S8_UInt, true}},
+                    DeviceRenderPass::OpType::LOADCLEAR_AND_STORE, false);
+            }
+            auto* gameFrame = m_renderGraph.colorAttachment(m_gameFrameBuffer)->get<DeviceTexture>();
+            gameFrame->useOpaqueSampledView();
+            collectImgui(viewport->drawHost(g_GetCurrScene(), gameFrame), frame.hostUI);
+        }
+        frame.thumbnail = collectThumbnail();
+    }
+
+    void GraphicsRenderer::buildCommandList(RenderFrame& frame, DeviceCommandList& list)
+    {
+        list.startRecord();
+        frame.drawables.applyUpdates();
+        m_sceneView->setRenderSettings(&frame.settings);
+        for (auto* view : m_additionalSceneViews) view->setRenderSettings(&frame.settings);
         m_renderGraph.beginBuild();
         std::vector<RenderGraphNode> shadows;
-        if (m_renderSettings.shadowsEnabled())
-        {
-            m_csmShadowSystem->collect();
-            shadows = m_csmShadowSystem->buildRenderGraph();
-        }
+        if (frame.settings.shadowsEnabled()) shadows = m_csmShadowSystem->buildRenderGraph();
         std::vector<RenderGraphNode> viewOutputs;
         for(auto view : m_additionalSceneViews)
         {
@@ -154,9 +226,9 @@ namespace tzw
         m_sceneView->setShadowNodes(shadows);
         auto sceneOutput = m_sceneView->buildRenderGraph();
         for(auto output : viewOutputs) sceneOutput.dependsOn(output);
-        auto present = buildScreenGraph(sceneOutput, backEnd->getCurrSwapIndex());
+        auto present = buildScreenGraph(sceneOutput, frame);
         std::string message;
-        RenderGraphContext graphContext(cmd, m_renderPath, nullptr);
+        RenderGraphContext graphContext(&list, nullptr, nullptr);
         if(m_renderGraph.compile(present, &message) && m_renderGraph.execute(graphContext, &message))
         {
             m_sceneView->onGraphExecuted();
@@ -165,15 +237,23 @@ namespace tzw
         else
         {
             tlogError("Frame RenderGraph failed:\n%s", message.c_str());
+            throw std::runtime_error("Cannot submit an incomplete frame: " + message);
         }
-        drawPendingThumbnail(cmd);
-		cmd->endRecord();
-        backEnd->endFrame(m_renderPath);
-	}
+        if (frame.thumbnail)
+        {
+            m_thumbNailRenderStage->setFrameBuffer(frame.thumbnail);
+            m_thumbNailRenderStage->prepare(&list);
+            m_thumbNailRenderStage->beginRenderPass(nullptr, vec4(0.5, 0.5, 0.5, 1.0));
+            m_thumbNailRenderStage->draw(nullptr, MaterialTechniqueType::Default);
+            m_thumbNailRenderStage->endRenderPass();
+            m_thumbNailRenderStage->finish();
+        }
+        list.endRecord();
+    }
 
-    RenderGraphNode GraphicsRenderer::buildScreenGraph(RenderGraphNode sceneOutput, int imageIndex)
+    RenderGraphNode GraphicsRenderer::buildScreenGraph(RenderGraphNode sceneOutput, RenderFrame& frame)
     {
-        auto swapTarget = m_screenFrameBuffers.at(imageIndex);
+        auto swapTarget = m_screenFrameBuffers.at(frame.imageIndex);
         bool srgb = Engine::shared()->getRenderBackEnd()->isSwapChainSRGB();
         DeviceAttachmentInfoList attachments = {
             {srgb ? ImageFormat::RGBA8_UNorm : ImageFormat::Surface, false}, {ImageFormat::D24_UNorm_S8_UInt, true}
@@ -191,20 +271,10 @@ namespace tzw
         }
         auto displayTarget = srgb ? m_displayFrameBuffer : swapTarget;
         const auto displayAttachments = attachments;
-        auto viewport = Engine::shared()->gameViewport();
         auto target = displayTarget;
-        if (viewport)
+        if (frame.hosted)
         {
             attachments.front().format = ImageFormat::RGBA8_UNorm;
-            if (!m_gameFrameBuffer.isValid())
-            {
-                RenderGraphResourceDesc desc;
-                desc.name = "Game Viewport";
-                desc.format = ImageFormat::RGBA8_UNorm;
-                desc.size = Engine::shared()->winSize();
-                m_gameFrameBuffer = m_renderGraph.createFrameBuffer(desc, attachments,
-                    DeviceRenderPass::OpType::LOADCLEAR_AND_STORE, false);
-            }
             target = m_gameFrameBuffer;
         }
         auto color = m_renderGraph.colorAttachment(target);
@@ -225,7 +295,6 @@ namespace tzw
             context.drawScreenQuad();
         }).dependsOn(sceneOutput);
 
-        collectUICommands();
         RenderGraphRasterPassDesc gui;
         gui.name = "GUI";
         gui.frameBufferResource = target;
@@ -241,20 +310,10 @@ namespace tzw
         {
             context.drawSceneQueue();
         }).dependsOn(composite);
-        const bool gameImGui = Engine::shared()->delegate()->usesGameImGui();
-        if ((viewport || gameImGui) && !m_imguiMat) initImguiStuff();
-        auto finalNode = guiNode;
-        if (gameImGui)
+        auto finalNode = buildImguiGraph(target, guiNode, attachments, frame.gameUI, false);
+        if (frame.hosted)
         {
-            IMGUISystem::shared()->renderIMGUI();
-            finalNode = buildImguiGraph(target, guiNode, attachments, IMGUISystem::shared()->getDrawData(), false);
-        }
-        if (viewport)
-        {
-            auto gameFrame = color->get<DeviceTexture>();
-            gameFrame->useOpaqueSampledView();
-            const auto hostDrawData = viewport->drawHost(g_GetCurrScene(), gameFrame);
-            finalNode = buildImguiGraph(displayTarget, finalNode, displayAttachments, hostDrawData, true);
+            finalNode = buildImguiGraph(displayTarget, finalNode, displayAttachments, frame.hostUI, true);
             color = m_renderGraph.colorAttachment(displayTarget);
         }
         if (srgb)
@@ -281,15 +340,10 @@ namespace tzw
         return m_renderGraph.addPresentNode("Present", color).dependsOn(finalNode);
     }
 
-    RenderGraphNode GraphicsRenderer::buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous,
-        const DeviceAttachmentInfoList& attachments, const ImDrawData* drawData, bool clearTarget)
+    void GraphicsRenderer::collectImgui(const ImDrawData* drawData, RenderGraphIndexedDrawData& data)
     {
-        if(!drawData || drawData->DisplaySize.x <= 0 || drawData->DisplaySize.y <= 0
-            || drawData->FramebufferScale.x <= 0 || drawData->FramebufferScale.y <= 0)
-        {
-            return previous;
-        }
-        RenderGraphIndexedDrawData data;
+        if (!drawData || drawData->DisplaySize.x <= 0 || drawData->DisplaySize.y <= 0
+            || drawData->FramebufferScale.x <= 0 || drawData->FramebufferScale.y <= 0) return;
         data.vertexLayout.stride = sizeof(ImDrawVert);
         data.vertexLayout.attributes = {
             {VertexAttributeFormat::Float2, IM_OFFSETOF(ImDrawVert, pos)},
@@ -327,8 +381,8 @@ namespace tzw
                     // Each indexed draw restores the graph pipeline, descriptors, buffers and scissor.
                     if(command->UserCallback != ImDrawCallback_ResetRenderState)
                     {
-                        draw.callback = [list, command]() { command->UserCallback(list, command); };
-                        data.draws.emplace_back(std::move(draw));
+                        // User callbacks borrow live ImGui lists and the current UI context.
+                        command->UserCallback(list, command);
                     }
                     continue;
                 }
@@ -350,6 +404,12 @@ namespace tzw
             indexOffset += list->IdxBuffer.Size;
             vertexOffset += list->VtxBuffer.Size;
         }
+    }
+
+    RenderGraphNode GraphicsRenderer::buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous,
+        const DeviceAttachmentInfoList& attachments, RenderGraphIndexedDrawData& data, bool clearTarget)
+    {
+        if (data.uniformData.empty()) return previous;
         RenderGraphRasterPassDesc pass;
         pass.name = clearTarget ? "Viewport Host ImGui" : "ImGui";
         pass.frameBufferResource = target;
@@ -365,31 +425,19 @@ namespace tzw
         return m_renderGraph.addIndexedRasterNode(pass, std::move(data)).dependsOn(previous);
     }
 
-	void GraphicsRenderer::drawPendingThumbnail(DeviceRenderCommand * cmd)
-	{
-        auto & thumbNailList = getThumbNailList();
-	    for(auto thumbnail : thumbNailList)
-	    {
-		    if(!thumbnail->isIsDone())
-		    {
-                if(!thumbnail->getFrameBufferVK())
-                {
-                    thumbnail->initFrameBufferVK(static_cast<DeviceRenderPassVK *>(m_thumbNailRenderStage->getRenderPass()));
-                }
-
-                thumbnail->getSnapShotCommand(m_thumbNailRenderStage->getSelfRenderQueue());
-                m_thumbNailRenderStage->setFrameBuffer(thumbnail->getFrameBufferVK());
-                m_thumbNailRenderStage->prepare(cmd);
-                m_thumbNailRenderStage->beginRenderPass(nullptr, vec4(0.5, 0.5, 0.5, 1.0));
-                m_thumbNailRenderStage->draw(nullptr, MaterialTechniqueType::Default);
-		    	m_thumbNailRenderStage->endRenderPass();
-                m_thumbNailRenderStage->finish();
-			    thumbnail->setIsDone(true);
-                m_renderPath->addRenderStage(m_thumbNailRenderStage);
-                break;
-		    }
-	    }
-	}
+    DeviceFrameBuffer* GraphicsRenderer::collectThumbnail()
+    {
+        for (auto* thumbnail : m_thumbNailList)
+        {
+            if (thumbnail->isIsDone()) continue;
+            if (!thumbnail->getFrameBufferVK())
+                thumbnail->initFrameBufferVK(static_cast<DeviceRenderPassVK*>(m_thumbNailRenderStage->getRenderPass()));
+            thumbnail->getSnapShotCommand(m_thumbNailRenderStage->getSelfRenderQueue());
+            thumbnail->setIsDone(true);
+            return thumbnail->getFrameBufferVK();
+        }
+        return nullptr;
+    }
 
 	void GraphicsRenderer::updateThumbNail(ThumbNail* thumb)
 	{

@@ -2,12 +2,14 @@
 #include "../Rendering/RenderFlag.h"
 #include "../Rendering/ImageFormat.h"
 #include <string>
+#include <functional>
 class GLFWwindow;
 
 namespace tzw {
 class DeviceTexture;
 struct DeviceTextureDesc;
 class DeviceRenderCommand;
+class DeviceCommandList;
 class DeviceShaderCollection;
 class DeviceBuffer;
 class RenderPath;
@@ -39,8 +41,13 @@ public:
 	virtual DeviceFrameBuffer* getSwapChainFrameBuffer(unsigned int imageIndex) { return nullptr; }
 	virtual unsigned int getSwapChainImageCount() const { return 0; }
 	virtual int getCurrSwapIndex() { return 0; }
+    void setFrameWait(const std::function<void()>& wait) { m_frameWait = wait; }
+    void waitForFrameResources() { if (m_frameWait) m_frameWait(); }
+    virtual bool executeCommandList(const DeviceCommandList& list) { return false; }
 	virtual void waitForRenderIdle() {}
 	virtual FrameStatus prepareFrame() = 0;
 	virtual void endFrame(RenderPath * renderPath) = 0;
+private:
+    std::function<void()> m_frameWait;
 }; // namespace tzw
 }

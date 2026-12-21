@@ -11,6 +11,7 @@
 #include "Technique/MaterialPool.h"
 #include "Engine/Engine.h"
 #include "Base/Camera.h"
+#include "RenderViewData.h"
 #include "BackEnd/DeviceFrameBuffer.h"
 namespace tzw
 {
@@ -107,9 +108,8 @@ namespace tzw
     void TSAA::executeResolve(RenderGraphPassContext& graphContext, DeviceTexture * historyFrame, DeviceTexture * historyDepth, DeviceTexture * currFrame, DeviceTexture * depth)
     {
         auto camera = graphContext.camera();
-        if(!camera) return;
-        // Resolve and history use unjittered clip space; current scene sampling removes jitter.
-        camera->setOffsetPixel(0, 0);
+        const RenderViewData* view = graphContext.viewData();
+        if (!camera || !view) return;
 		auto pipeline = graphContext.pipeline();
 		auto descriptor = graphContext.materialDescriptor();
 		if(!pipeline || !descriptor || !historyFrame || !historyDepth || !currFrame || !depth || !graphContext.targetFrameBuffer())
@@ -117,8 +117,10 @@ namespace tzw
 			return;
 		}
         vec2 winSize = graphContext.targetFrameBuffer()->getSize();
-        Matrix44 projection = camera->projection();
-        Matrix44 cameraTransform = camera->getTransform();
+        // History uses the unjittered projection without mutating the game camera.
+        Matrix44 projection = view->projection;
+        projection.data()[8] = projection.data()[9] = 0;
+        Matrix44 cameraTransform = view->cameraTransform;
         bool useHistory = m_hasHistory && camera == m_historyCamera
             && winSize.x == m_historySize.x && winSize.y == m_historySize.y;
         bool stationary = useHistory && std::equal(projection.data(), projection.data() + 16, m_historyProjection.data())
@@ -128,7 +130,7 @@ namespace tzw
         {
             clipToHistory = buildHistoryClipTransform(m_historyProjection, m_historyCameraTransform, projection, cameraTransform);
         }
-        vec2 historyClipPlanes = useHistory ? m_historyClipPlanes : vec2(camera->getNear(), camera->getFar());
+        vec2 historyClipPlanes = useHistory ? m_historyClipPlanes : vec2(view->cameraInfo.x, view->cameraInfo.y);
         vec2 jitterUV = vec2(m_offset.x / winSize.x, m_offset.y / winSize.y);
         pipeline->getShadingParams()->setVar("TU_jitterUV", jitterUV);
         pipeline->getShadingParams()->setVar("TU_ClipToHistory", clipToHistory);
@@ -149,7 +151,7 @@ namespace tzw
 		m_historyCameraTransform = cameraTransform;
 		m_historyCamera = camera;
 		m_historySize = winSize;
-		m_historyClipPlanes = vec2(camera->getNear(), camera->getFar());
+		m_historyClipPlanes = vec2(view->cameraInfo.x, view->cameraInfo.y);
 		m_hasHistory = true;
 		m_framePending = false;
 		m_targetBufferIndex = 1 - m_targetBufferIndex;

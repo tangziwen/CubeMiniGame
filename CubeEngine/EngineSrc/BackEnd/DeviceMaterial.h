@@ -6,7 +6,7 @@
 
 namespace tzw
 {
-class Camera;
+struct RenderViewData;
 class MaterialBinding;
 class ShadingParams;
 class DeviceDescriptor;
@@ -30,9 +30,9 @@ public:
 		return m_shadingParams;
 	}
 	void setShadingParams(ShadingParams * params){ m_shadingParams = params;}
-void setView(Camera* camera, vec2 size) { m_viewCamera = camera; m_viewSize = size; }
+    void setView(const RenderViewData* data, vec2 size) { m_viewData = data; m_viewSize = size; }
 protected:
-	Camera* m_viewCamera = nullptr;
+	const RenderViewData* m_viewData = nullptr;
 	vec2 m_viewSize = vec2(0, 0);
 	MaterialBinding * m_mat = nullptr;
 	ShadingParams * m_shadingParams = nullptr;

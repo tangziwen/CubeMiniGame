@@ -5,6 +5,7 @@
 #include "RenderGraph.h"
 #include "Rendering/RenderView.h"
 #include "SSGI.h"
+#include "RenderViewData.h"
 #include "TSAA.h"
 #include <cstddef>
 #include <vector>
@@ -29,6 +30,7 @@ public:
 	void onGraphExecuted();
 	void preTick(const RenderSettings& settings);
 	void setRenderSettings(const RenderSettings* settings);
+    void collectShadowMatrices();
 	void setShadowNodes(const std::vector<RenderGraphNode>& nodes);
 
 	DeviceTexture* outputTexture() const;
@@ -48,6 +50,11 @@ private:
 	void executeTSAAPass(RenderGraphPassContext& graphContext);
 	size_t bindGBufferTextures(DeviceDescriptor* descriptor, int firstBinding) const;
 
+    RenderViewData m_viewData;
+    std::vector<PointLightProxy> m_pointLights;
+    std::vector<Matrix44> m_lightMatrices;
+    RenderQueue m_wireframeQueue;
+    MaterialInstance* m_wireframeMaterial = nullptr;
 	TSAA m_tsaa;
 	SSGI m_ssgi;
 	Bloom m_bloom;

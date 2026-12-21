@@ -7,6 +7,7 @@
 namespace tzw
 {
 class ShadowView;
+struct DrawableFrame;
 
 class CSMShadowSystem
 {
@@ -14,7 +15,7 @@ public:
 	CSMShadowSystem();
 
 	void init(RenderGraph& graph);
-	void collect();
+	void collect(DrawableFrame& frame);
 	std::vector<RenderGraphNode> buildRenderGraph();
 
 private:

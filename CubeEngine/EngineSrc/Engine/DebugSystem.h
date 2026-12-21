@@ -25,6 +25,7 @@ public:
 	bool isWireframeOverlayDepthTestEnabled() const;
 	void setWireframeOverlayColor(vec3 color);
 	vec3 getWireframeOverlayColor() const;
+	MaterialInstance* getDebugWireframeMaterial();
 	RenderQueue* buildWireframeQueue(const RenderQueue* sourceQueue);
 
 	void drawBoundingBox(AABB aabb, Matrix44 mat);
@@ -59,7 +60,6 @@ public:
 private:
 	DebugPrimitive* createRetainedPrimitive(vec3 defaultColor);
 	void removeDestroyRequestedPrimitives();
-	MaterialInstance* getDebugWireframeMaterial();
 
 	std::unique_ptr<LinePrimitive> m_immediateLine;
 	std::vector<std::unique_ptr<DebugPrimitive>> m_retainedPrimitives;

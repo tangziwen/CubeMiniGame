@@ -2,6 +2,18 @@
 
 namespace tzw
 {
+DrawPassTypeMask g_ResolveDrawPass(DrawPassTypeMask explicitMask, DrawPassTypeMask materialMask,
+    bool castShadow, DrawPassTypeMask requestedMask)
+{
+    if (materialMask == DrawPassType::Unset) materialMask = DrawPassType::GBuffer;
+    if (requestedMask == DrawPassType::Unset || requestedMask == DrawPassType::All)
+        return explicitMask != DrawPassType::Unset ? explicitMask : materialMask;
+    if (requestedMask == DrawPassType::Shadow)
+        return castShadow ? DrawPassType::Shadow : DrawPassType::Unset;
+    const DrawPassTypeMask match = explicitMask & requestedMask;
+    return match ? match : materialMask & requestedMask;
+}
+
 DrawPassType parseDrawPassType(const std::string& name, DrawPassType defaultType)
 {
 	if(name == "GBuffer" || name == "GBUFFER" || name == "COMMON")

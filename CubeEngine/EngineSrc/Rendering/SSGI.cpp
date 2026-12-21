@@ -2,7 +2,7 @@
 
 #include "BackEnd/DeviceDescriptor.h"
 #include "BackEnd/DeviceMaterial.h"
-#include "Base/Camera.h"
+#include "RenderViewData.h"
 #include "RenderGraph.h"
 #include "Technique/MaterialInstance.h"
 #include "Technique/MaterialPool.h"
@@ -23,7 +23,7 @@ void SSGI::init()
 void SSGI::execute(RenderGraphPassContext& graphContext, DeviceTexture* currentFrame, DeviceTexture* depth,
 	DeviceTexture* normal, DeviceTexture* baseColor)
 {
-	auto camera = graphContext.camera();
+	auto camera = graphContext.viewData();
 	auto deviceMaterial = graphContext.material();
 	auto descriptor = graphContext.materialDescriptor();
 	if(!m_material || !camera || !deviceMaterial || !descriptor || !currentFrame || !depth || !normal || !baseColor)
@@ -31,7 +31,7 @@ void SSGI::execute(RenderGraphPassContext& graphContext, DeviceTexture* currentF
 		return;
 	}
 
-	m_material->setVar("TU_VP", camera->getViewProjectionMatrix());
+	m_material->setVar("TU_VP", camera->viewProjection);
 	m_material->setVar("TU_FrameIndex", m_index);
 	deviceMaterial->updateUniform();
 	descriptor->updateDescriptorByBinding(1, currentFrame);

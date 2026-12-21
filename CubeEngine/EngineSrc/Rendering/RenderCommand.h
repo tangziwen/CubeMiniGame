@@ -67,17 +67,23 @@ public:
     void setMat(MaterialBinding * newMat);
     Mesh * getMesh();
     void * getDrawableObj();
+    void setRenderItemKey(void* key) { m_renderItemKey = key; }
+    void* renderItemKey() const { return m_renderItemKey ? m_renderItemKey : m_obj; }
+    void setOutlineEnabled(bool enabled) { m_outlineEnabled = enabled; }
+    bool isOutlineEnabled() const { return m_outlineEnabled; }
 	void setOutlineColor(const vec4& outlineColor);
 	const vec4& outlineColor() const;
 private:
     void *m_obj;
+    void* m_renderItemKey = nullptr;
 	DrawPassTypeMask m_drawPassMask;
     Mesh * m_mesh;
-	InstancedMesh * m_instancedMesh;
+	InstancedMesh * m_instancedMesh = nullptr;
     MaterialBinding *m_material;
     PrimitiveType m_primitiveType;
     unsigned int m_Zorder;
-    DepthPolicy m_depthTestPolicy;
+    DepthPolicy m_depthTestPolicy{};
+    bool m_outlineEnabled = false;
 	vec4 m_outlineColor;
 };
 
