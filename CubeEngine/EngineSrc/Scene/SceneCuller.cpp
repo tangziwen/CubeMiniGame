@@ -7,6 +7,7 @@
 #include "Interface/Drawable3D.h"
 #include "Rendering/InstancingMgr.h"
 #include "Rendering/RenderView.h"
+#include "Rendering/DrawableProxy.h"
 #include "../3D/ShadowMap/ShadowMap.h"
 #include "Engine/DebugSystem.h"
 
@@ -22,6 +23,41 @@ namespace tzw
 	SceneCuller::SceneCuller()
 	{
 	}
+
+    void SceneCuller::syncProxies(Scene* scene, DrawableFrame& frame)
+    {
+        frame.clear();
+        if (!scene) return;
+
+        // Capture once before any view queries. The order also gives legacy
+        // draws a stable insertion point independent of camera visibility.
+        const auto capture = [&](Drawable3D* obj)
+        {
+            if (!obj->usesRenderProxy())
+            {
+                obj->m_precedingProxies = frame.entries.size();
+                return;
+            }
+            // Hidden or detached subtrees can still have octree entries.
+            for (Node* node = obj; ; node = node->getParent())
+            {
+                if (!node || !node->getIsValid() || !node->getIsVisible()) return;
+                if (node == scene->root()) break;
+            }
+            obj->syncRenderProxy(frame);
+        };
+        for (auto* node : scene->getDirectDrawList())
+        {
+            if (node && node->getNodeType() == Node::NodeType::Drawable3D)
+                capture(static_cast<Drawable3D*>(node));
+        }
+        if (auto* octree = scene->getOctreeScene())
+        {
+            for (const auto& pair : octree->occupiedNodes())
+                for (auto* obj : pair.second->m_drawlist)
+                    if (obj->getIsAccpectOcTtree()) capture(obj);
+        }
+    }
 
 	void SceneCuller::collect(RenderView* view)
 	{
@@ -77,6 +113,7 @@ namespace tzw
 		for(auto obj : visibleList)
 		{
 			obj->submitDrawCmd(drawPassMask, renderQueue, 0);
+            renderQueue->markLegacyDraws(obj->precedingProxies());
 			if(obj->onSubmitDrawCommand)
 			{
 				obj->onSubmitDrawCommand(drawPassMask);
@@ -135,7 +172,7 @@ namespace tzw
 			return;
 		}
 
-		auto aabb = ShadowMap::shared()->getPotentialRange(layer);
+		const auto& aabb = view->drawableView().shadowRange;
 		std::vector<Drawable3D *> shadowNeedDrawList;
 		currScene->getOctreeScene()->getRangeForRenderView(
 			&shadowNeedDrawList,
@@ -154,6 +191,7 @@ namespace tzw
 			if(obj->getDrawableFlag() & static_cast<uint32_t>(DrawableFlag::Drawable))
 			{
 				obj->submitDrawCmd(drawPassMask, renderQueue, layer);
+                renderQueue->markLegacyDraws(obj->precedingProxies());
 			}
 			else
 			{
@@ -196,11 +234,12 @@ namespace tzw
 				continue;
 			}
 			auto drawable = static_cast<Drawable3D*>(node);
-			if(!drawable->acceptsRenderView(view->viewType()))
+			if(drawable->usesRenderProxy() || !drawable->acceptsRenderView(view->viewType()))
 			{
 				continue;
 			}
 			node->submitDrawCmd(drawPassMask, renderQueue, view->viewIndex());
+            renderQueue->markLegacyDraws(drawable->precedingProxies());
 			if(node->onSubmitDrawCommand)
 			{
 				node->onSubmitDrawCommand(drawPassMask);

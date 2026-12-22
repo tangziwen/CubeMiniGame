@@ -1,4 +1,5 @@
 #include "TerrainDrawableNode.h"
+#include "Rendering/DrawableProxy.h"
 #include "../../Mesh/Mesh.h"
 #include "../../Technique/MaterialInstance.h"
 #include "../../Rendering/RenderCommand.h"
@@ -15,11 +16,13 @@ TerrainDrawableNode::TerrainDrawableNode()
     , m_revision(0)
     , m_isBound(false)
 {
+    m_drawableProxy = std::make_shared<DrawableProxy>();
 }
 
 void TerrainDrawableNode::bind(const TerrainNodeKey& key, const TerrainRegion& region,
-    Mesh* mesh, MaterialInstance* material, int revision)
+    const std::shared_ptr<Mesh>& mesh, MaterialInstance* material, int revision)
 {
+    m_proxyDirty = true;
     m_key = key;
     m_region = region;
     m_mesh = mesh;
@@ -45,6 +48,7 @@ void TerrainDrawableNode::bind(const TerrainNodeKey& key, const TerrainRegion& r
 
 void TerrainDrawableNode::unbind()
 {
+    m_proxyDirty = true;
     m_isBound = false;
     m_mesh = nullptr;
     m_material = nullptr;
@@ -70,13 +74,13 @@ bool TerrainDrawableNode::isDebugWireframeEnabled() const
 
 Mesh* TerrainDrawableNode::getMesh()
 {
-    return m_mesh;
+    return m_mesh.get();
 }
 
 Mesh* TerrainDrawableNode::getMesh(int index)
 {
     if (index == 0)
-        return m_mesh;
+        return m_mesh.get();
     return nullptr;
 }
 
@@ -90,21 +94,34 @@ bool TerrainDrawableNode::getIsAccpectOcTtree() const
     return m_isBound && m_mesh && !m_mesh->isEmpty();
 }
 
+bool TerrainDrawableNode::readyToDraw() const
+{
+    return m_isBound && m_mesh && !m_mesh->isEmpty() && m_material &&
+        m_mesh->getIndexBuf() && m_mesh->getIndexBuf()->bufferId();
+}
+
+void TerrainDrawableNode::syncRenderProxy(DrawableFrame& frame)
+{
+    if (!getIsVisible() || !readyToDraw()) return;
+    auto& state = captureProxyState(frame);
+    // Terrain vertices already use world coordinates.
+    state.world.setToIdentity();
+    state.wireframe = m_debugWireframeEnabled;
+    if (!m_proxyDirty) return;
+
+    auto& update = frame.updates.emplace_back();
+    update.proxy = m_drawableProxy;
+    update.sections.push_back({m_mesh.get(), m_material, m_material->weak_from_this().lock(), m_mesh});
+    m_proxyDirty = false;
+}
+
 void TerrainDrawableNode::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue* queues, int requirementArg)
 {
-    if (!m_isBound)
-        return;
+    if (!readyToDraw()) return;
     const DrawPassTypeMask drawPass = getDrawPassForRequest(m_material, drawPassMask);
-    if (drawPass == DrawPassType::Unset)
-        return;
-    if (!m_mesh || m_mesh->isEmpty())
-        return;
-    if (!m_mesh->getIndexBuf() || m_mesh->getIndexBuf()->bufferId() == nullptr)
-        return;
-    if (!m_material)
-        return;
+    if (drawPass == DrawPassType::Unset) return;
 
-    RenderCommand command(m_mesh, m_material, this, drawPass);
+    RenderCommand command(m_mesh.get(), m_material, this, drawPass);
     setUpTransFormation(command.m_transInfo);
     command.setPrimitiveType(RenderCommand::PrimitiveType::TRIANGLES);
     if (m_debugWireframeEnabled)

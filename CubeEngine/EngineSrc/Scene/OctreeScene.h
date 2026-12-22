@@ -2,6 +2,7 @@
 #define TZW_OCTREESCENE_H
 
 #include <functional>
+#include <map>
 
 #include "../Math/AABB.h"
 #include "../Math/Ray.h"
@@ -18,8 +19,7 @@ struct OctreeNode
     AABB aabb;
     std::vector<Drawable3D *> m_drawlist;
     OctreeNode * m_child[8];
-	int m_index;
-	void genId();
+    int m_index = 0;
 };
 
 class OctreeScene
@@ -36,6 +36,8 @@ public:
 	void cullingByCameraForRenderView(Camera * camera, RenderViewType viewType, uint32_t flags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D *> & resultList);
     void getRange(std::vector<Drawable3D *> * list, uint32_t flags, DrawPassTypeMask drawPassMask, AABB aabb);
 	void getRangeForRenderView(std::vector<Drawable3D *> * list, RenderViewType viewType, uint32_t flags, DrawPassTypeMask drawPassMask, AABB aabb);
+    // Preorder, matching the order of the legacy recursive view queries.
+    const std::map<int, OctreeNode*>& occupiedNodes() const { return m_occupiedNodes; }
     int getAmount();
     std::vector<Drawable3D *>& getVisibleList();
 	bool isInOctree(Drawable3D * obj);
@@ -54,6 +56,7 @@ private:
     std::vector<Drawable3D *> m_visibleList;
 	std::unordered_set<Drawable3D *> m_objSet;
 	std::unordered_map<Drawable3D *, int> m_objMap;
+    std::map<int, OctreeNode*> m_occupiedNodes;
 	std::vector<OctreeNode *> m_nodeList;
 };
 

@@ -7,13 +7,12 @@
 #include <memory>
 
 namespace tzw {
-struct DrawableProxy;
-struct DrawableFrame;
 class Model : public Drawable3D
 {
 public:
     friend class ModelLoader;
     Model();
+    void syncRenderProxy(DrawableFrame& frame) override;
     void initWithFile(std::string modelFilePath, bool useCache = false);
     static Model * create(std::string modelFilePath, bool useCache = false);
     void setUpCommand(RenderCommand& command) override;
@@ -32,8 +31,6 @@ public:
 	int getMeshCount() override;
 	int getMatCount();
 private:
-    void submitProxy(DrawableFrame& frame, RenderQueue& queue, DrawPassTypeMask requestedMask);
-    std::shared_ptr<DrawableProxy> m_drawableProxy;
     bool m_proxyDirty = true;
     std::vector<Mesh *> m_meshList;
     std::vector<MaterialBinding*> m_materialSlots;

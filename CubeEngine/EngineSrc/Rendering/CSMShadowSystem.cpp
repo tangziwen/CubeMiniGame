@@ -24,19 +24,19 @@ void CSMShadowSystem::init(RenderGraph& graph)
 	}
 }
 
-void CSMShadowSystem::collect(DrawableFrame& frame)
+void CSMShadowSystem::collect()
 {
 	ShadowMap::shared()->calculateProjectionMatrix();
 	for(int i = 0; i < SHADOWMAP_CASCADE_NUM; i++)
 	{
-		m_shadowViews[i]->collectFrame(frame);
+		m_shadowViews[i]->collect();
 	}
 }
 
-std::vector<RenderGraphNode> CSMShadowSystem::buildRenderGraph()
+std::vector<RenderGraphNode> CSMShadowSystem::buildRenderGraph(const RenderScene& scene)
 {
     // A cascade can contain only proxy draws, so resolve before the empty test.
-    for (auto* view : m_shadowViews) view->resolveProxyDraws();
+    for (auto* view : m_shadowViews) view->collectProxies(scene);
 	// Lighting already handles zero cascades. Keep the full array when any
 	// cascade has casters so texture indices still match the light matrices.
 	if (std::all_of(std::begin(m_shadowViews), std::end(m_shadowViews),

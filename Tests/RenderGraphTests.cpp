@@ -12,7 +12,10 @@
 #include "BackEnd/DeviceCommandList.h"
 #include "BackEnd/vk/DeviceRenderStageVK.h"
 #include "Rendering/RenderThread.h"
-#include "Rendering/DrawableProxy.h"
+#include "Rendering/RenderScene.h"
+#include "Scene/SceneCuller.h"
+#include "Scene/OctreeScene.h"
+#include "3D/Terrain/TerrainDrawableNode.h"
 #include "Rendering/RenderViewData.h"
 #include <future>
 #include <stdexcept>
@@ -362,8 +365,10 @@ void testDeviceCommandList()
     DeviceCommandList list;
     FakeTexture texture;
     FakeDescriptor first, second;
-    FakePipeline pipeline;
+    FakePipeline pipeline, other;
     list.startRecord();
+    expect(list.nextDrawIndex(&pipeline) == 0 && list.nextDrawIndex(&other) == 0 &&
+        list.nextDrawIndex(&pipeline) == 1, "draw slots must be unique within each pipeline recording");
     DeviceTextureBarrier barrier;
     barrier.texture = &texture;
     barrier.after.layout = DeviceTextureLayout::ShaderRead;
@@ -390,7 +395,8 @@ void testDeviceCommandList()
     catch (const std::logic_error&) { rejected = true; }
     expect(rejected, "a finished list must reject new commands");
     list.startRecord();
-    expect(!list.isReady() && list.commands().empty(), "the next frame must start empty");
+    expect(!list.isReady() && list.commands().empty() && list.nextDrawIndex(&pipeline) == 0,
+        "the next frame must start empty and reuse draw slots");
 }
 
 void testVulkanStageRecording()
@@ -502,18 +508,28 @@ void testModelProxyFrames(Model& model, MaterialBinding* shadowMaterial)
 {
     DrawableFrame frame;
     RenderQueue scene, shadow;
-    scene.setDrawableFrame(&frame);
-    shadow.setDrawableFrame(&frame);
-    Matrix44 view, projection, lightView;
-    lightView.setTranslate(vec3(17, 0, 0));
+    RenderScene renderScene;
+    const DrawPassTypeMask passes = DrawPassType::GBuffer | DrawPassType::Transparent;
+    DrawableView view, cascade;
+    view.passes = passes;
+    cascade.passes = DrawPassType::Shadow;
+    cascade.type = RenderViewType::Shadow;
+    cascade.view.setTranslate(vec3(17, 0, 0));
+    cascade.shadowRange.update(vec3(-5, -5, -5));
+    cascade.shadowRange.update(vec3(5, 5, 5));
+    cascade.shadowMaterial = shadowMaterial;
+    model.setIsAccpectOcTtree(true);
+    model.setLocalAABB(cascade.shadowRange);
+    model.setNeedToUpdate(true);
+    model.reCache();
     RenderThread worker;
     const auto resolve = [&]
     {
         worker.submit([&]
         {
-            frame.applyUpdates();
-            scene.resolveProxyDraws(view, projection);
-            shadow.resolveProxyDraws(lightView, projection, shadowMaterial);
+            renderScene.applyUpdates(frame);
+            renderScene.collect(view, scene);
+            renderScene.collect(cascade, shadow);
         }, [] {});
         worker.flush();
     };
@@ -523,17 +539,17 @@ void testModelProxyFrames(Model& model, MaterialBinding* shadowMaterial)
         shadow.clearCommands();
         frame.clear();
     };
-    const DrawPassTypeMask passes = DrawPassType::GBuffer | DrawPassType::Transparent;
     model.setCastShadow(true);
     model.setOutlineEnabled(true);
     model.setOutlineColor(vec4(1, 0, 0, 1));
     RenderCommand before(nullptr, nullptr, &scene, DrawPassType::Transparent);
     RenderCommand after(nullptr, nullptr, &shadow, DrawPassType::Transparent);
     scene.addRenderCommand(before, 0);
-    model.submitDrawCmd(passes, &scene, 0);
+    scene.markLegacyDraws(0);
+    model.syncRenderProxy(frame);
     scene.addRenderCommand(after, 0);
-    model.submitDrawCmd(DrawPassType::Shadow, &shadow, 0);
-    expect(frame.updates.size() == 1 && frame.visible.size() == 1 && scene.getList().size() == 2,
+    scene.markLegacyDraws(1);
+    expect(frame.updates.size() == 1 && frame.entries.size() == 1 && scene.getList().size() == 2,
         "all views share one proxy update and one instance snapshot without immediate model draws");
     resolve();
     auto& commands = scene.getList();
@@ -541,48 +557,212 @@ void testModelProxyFrames(Model& model, MaterialBinding* shadowMaterial)
         commands[1].getMesh() == model.getMesh(0) && commands[2].getMesh() == model.getMesh(1) &&
         commands[3].getDrawableObj() == &shadow, "mixed draw order and submesh order must survive expansion");
     auto& first = commands.at(1);
-    void* key = first.renderItemKey();
-    expect(key && !first.getDrawableObj() && first.isOutlineEnabled() && first.outlineColor().y == 0,
-        "proxy draws carry outline data and an opaque cache key without a node pointer");
+    auto handle = frame.entries.at(0).proxy;
+    auto previous = first;
+    expect(!first.getDrawableObj() && first.isOutlineEnabled() && first.outlineColor().y == 0,
+        "proxy draws carry outline data without a source object");
     expect(shadow.getList().size() == 2 && shadow.getList()[0].getMat() == shadowMaterial &&
         shadow.getList()[0].m_transInfo.m_viewMatrix.data()[12] == 17 &&
-        shadow.getList()[0].renderItemKey() == key && first.getMat() == model.getMat(0),
+        !shadow.getList()[0].getDrawableObj() && first.getMat() == model.getMat(0),
         "a shadow-only queue must resolve its own camera and override material");
     next();
     model.setPos(42, 0, 0);
+    model.reCache();
     model.setColor(vec4(0.25f, 1, 1, 1));
     model.setOutlineEnabled(false);
     model.setCastShadow(false);
     model.setDrawPassMask(DrawPassType::Transparent);
-    model.submitDrawCmd(passes, &scene, 0);
-    model.submitDrawCmd(DrawPassType::Shadow, &shadow, 0);
+    model.syncRenderProxy(frame);
     model.setColor(vec4(1, 0, 0, 1));
     expect(frame.updates.empty(), "transforms, tint, outline and pass flags must not rebuild stable sections");
     resolve();
-    expect(commands.size() == 2 && commands[0].renderItemKey() == key &&
+    expect(commands.size() == 2 && frame.entries.at(0).proxy == handle &&
         commands[0].m_transInfo.m_worldMatrix.data()[12] == 42 && commands[0].m_transInfo.tint.x == 0.25f &&
         !commands[0].isOutlineEnabled() && commands[0].getDrawPassMask() == DrawPassType::Transparent &&
         shadow.getList().empty(), "frame data must change independently of persistent bindings");
+    expect(previous.isOutlineEnabled() && previous.m_transInfo.m_worldMatrix.data()[12] != 42 &&
+        previous.m_transInfo.tint.x != 0.25f && !previous.hasDrawPass(DrawPassType::Transparent),
+        "applying a new proxy state must not change the previous command");
     next();
     model.setIsVisible(false);
     MaterialInstance* local = model.getOrCreateMaterialInstance(1);
-    model.submitDrawCmd(passes, &scene, 0);
-    expect(frame.updates.empty() && frame.visible.empty(), "hidden models must defer dirty bindings");
+    model.syncRenderProxy(frame);
+    expect(frame.updates.empty() && frame.entries.empty(), "hidden models must defer dirty bindings");
     model.setIsVisible(true);
     model.setCurrPose(model.addExtraMeshList({model.getMesh(1)}));
-    model.submitDrawCmd(passes, &scene, 0);
+    model.syncRenderProxy(frame);
     expect(frame.updates.size() == 1, "multiple edits coalesce on the first visible submission");
     resolve();
-    expect(commands.size() == 1 && commands[0].getMat() == local && commands[0].renderItemKey() == key,
+    expect(commands.size() == 1 && commands[0].getMat() == local && frame.entries.at(0).proxy == handle,
         "alternate poses must use their own mesh material slots without replacing the proxy");
     next();
     model.setCurrPose(-1);
     model.setSlotMaterial(1, shadowMaterial);
     model.setMeshList({model.getMesh(1)});
-    model.submitDrawCmd(passes, &scene, 0);
+    model.syncRenderProxy(frame);
     resolve();
     expect(commands.size() == 1 && commands[0].getMat() == shadowMaterial,
         "changes to the base mesh list and slot bindings reach the same proxy");
+    model.setIsAccpectOcTtree(false);
+}
+
+std::shared_ptr<Mesh> makeTerrainTriangle()
+{
+    auto mesh = std::make_shared<Mesh>();
+    mesh->addVertex(VertexData(vec3(0, 0, 0)));
+    mesh->addVertex(VertexData(vec3(0.5f, 0, 0)));
+    mesh->addVertex(VertexData(vec3(0, 0.5f, 0)));
+    mesh->addIndex(0);
+    mesh->addIndex(1);
+    mesh->addIndex(2);
+    mesh->calculateAABB();
+    mesh->submit();
+    return mesh;
+}
+
+void testRenderSceneCollection(Scene& scene, MaterialBinding* shadowMaterial)
+{
+    OctreeScene octree;
+    AABB world;
+    world.update(vec3(-256, -256, -256));
+    world.update(vec3(256, 256, 256));
+    octree.init(world);
+    scene.setOctreeScene(&octree);
+
+    auto* parent = Node::create();
+    scene.addNode(parent);
+    auto* model = Model::create("wheel.tzw", true);
+    auto* material = model->getOrCreateMaterialInstance(0);
+    parent->addChild(model);
+    AABB local;
+    local.update(vec3(-0.25f, -0.25f, -0.25f));
+    local.update(vec3(0.25f, 0.25f, 0.25f));
+    model->setLocalAABB(local);
+    model->setCastShadow(true);
+    parent->setPos(12, 0, 0);
+
+    auto* terrain = new TerrainDrawableNode();
+    scene.addNode(terrain);
+    auto mesh = makeTerrainTriangle();
+    std::weak_ptr<Mesh> oldMesh = mesh;
+    terrain->bind({}, {}, mesh, material, 1);
+    terrain->setCastShadow(true);
+    terrain->setDebugWireframeEnabled(true);
+    DrawableFrame frame;
+    RenderScene renderScene;
+    RenderThread worker;
+    RenderQueue main, additional, shadows[3];
+    DrawableView view, other, cascades[3];
+    view.passes = other.passes = DrawPassType::GBuffer;
+    view.frustum.initFrustumFromProjectMatrix(Matrix44());
+    other.view.setTranslate(vec3(-12, 0, 0));
+    other.frustum.initFrustumFromProjectMatrix(other.view);
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& cascade = cascades[i];
+        cascade.type = RenderViewType::Shadow;
+        cascade.passes = DrawPassType::Shadow;
+        cascade.shadowMaterial = shadowMaterial;
+        cascade.view.setTranslate(vec3(10.0f + i, 0, 0));
+        const float x = 12.0f * i;
+        cascade.shadowRange.update(vec3(x - 2, -2, -2));
+        cascade.shadowRange.update(vec3(x + 2, 2, 2));
+    }
+    auto capture = [&]
+    {
+        scene.visit();
+        SceneCuller::shared()->syncProxies(&scene, frame);
+    };
+    auto render = [&]
+    {
+        worker.submit([&]
+        {
+            renderScene.applyUpdates(frame);
+            main.clearCommands();
+            additional.clearCommands();
+            renderScene.collect(view, main);
+            renderScene.collect(other, additional);
+            for (int i = 0; i < 3; ++i)
+            {
+                shadows[i].clearCommands();
+                renderScene.collect(cascades[i], shadows[i]);
+            }
+        }, [] {});
+        worker.flush();
+    };
+
+    capture();
+    expect(frame.entries.size() == 2 && frame.updates.size() == 2,
+        "one scene capture includes both on-screen and off-screen objects");
+    std::vector<Drawable3D*> legacy;
+    octree.cullingByCameraForRenderView(scene.defaultCamera(), RenderViewType::Scene,
+        static_cast<uint32_t>(DrawableFlag::Drawable), view.passes, legacy);
+    octree.getRangeForRenderView(&legacy, RenderViewType::Shadow,
+        static_cast<uint32_t>(DrawableFlag::Drawable), DrawPassType::Shadow, world);
+    expect(legacy.empty(), "proxy drawables must not submit again through either legacy view query");
+    octree.getRange(&legacy, static_cast<uint32_t>(DrawableFlag::Drawable), DrawPassType::All, world);
+    expect(legacy.size() == 2, "game queries still include model and terrain");
+
+    render();
+    expect(main.getList().size() == 1 && main.getList()[0].getMesh() == mesh.get() &&
+        main.getList()[0].hasDrawPass(DrawPassType::DebugLayer) &&
+        main.getList()[0].m_transInfo.m_worldMatrix.data()[12] == 0 &&
+        additional.getList().size() == 1 && additional.getList()[0].getMesh() == model->getMesh() &&
+        additional.getList()[0].m_transInfo.m_viewMatrix.data()[12] == -12,
+        "each camera culls independently and terrain uses world-space vertices");
+    expect(shadows[0].getList().size() == 1 && shadows[0].getList()[0].getMesh() == mesh.get() &&
+        shadows[1].getList().size() == 1 && shadows[1].getList()[0].getMesh() == model->getMesh() &&
+        shadows[1].getList()[0].getMat() == shadowMaterial &&
+        shadows[1].getList()[0].m_transInfo.m_viewMatrix.data()[12] == 11 && shadows[2].getList().empty(),
+        "a caster outside the main view is independently collected for its cascade");
+
+    capture();
+    expect(frame.updates.empty(), "stationary objects reuse both proxies across views and frames");
+    mesh = makeTerrainTriangle();
+    terrain->bind({}, {}, mesh, material, 2);
+    terrain->setDebugWireframeEnabled(false);
+    parent->setIsVisible(false);
+    render();
+    expect(main.getList().size() == 1 && main.getList()[0].getMesh() == oldMesh.lock().get() &&
+        shadows[1].getList().size() == 1, "changes after capture leave the handed-off frame intact");
+    capture();
+    expect(frame.entries.size() == 1 && frame.updates.size() == 1 && !oldMesh.expired(),
+        "a retired terrain mesh stays alive until the renderer consumes its replacement");
+    {
+        auto previous = main.getList().at(0);
+        render();
+        expect(!oldMesh.expired() && previous.getMesh() == oldMesh.lock().get() &&
+            !previous.getDrawableObj() && previous.hasDrawPass(DrawPassType::DebugLayer),
+            "a recorded terrain draw keeps its own resources when its proxy is rebound");
+    }
+    expect(oldMesh.expired() && main.getList().size() == 1 && main.getList()[0].getMesh() == mesh.get() &&
+        !main.getList()[0].hasDrawPass(DrawPassType::DebugLayer) && shadows[1].getList().empty(),
+        "terrain rebind replaces the old section and hidden subtrees stop drawing");
+
+    parent->setIsVisible(true);
+    parent->setPos(24, 0, 0);
+    terrain->unbind();
+    capture();
+    render();
+    expect(main.getList().empty() && shadows[0].getList().empty() && shadows[2].getList().size() == 1 &&
+        shadows[2].getList()[0].m_transInfo.m_worldMatrix.data()[12] == 24,
+        "parent transforms and terrain unbinding propagate without any view-specific submissions");
+
+    model->setIsAccpectOcTtree(false);
+    capture();
+    render();
+    expect(frame.entries.size() == 1 && main.getList().size() == 1 && additional.getList().size() == 1 &&
+        shadows[2].getList().empty(), "switching to direct drawing bypasses culling without a second submission");
+
+    model->removeFromParent();
+    delete model;
+    terrain->removeFromParent();
+    delete terrain;
+    expect(octree.occupiedNodes().empty(), "destroying direct or unbound objects removes old octree entries");
+    capture();
+    render();
+    expect(frame.entries.empty() && shadows[2].getList().empty(), "scene removals clear persistent membership");
+    scene.setOctreeScene(nullptr);
 }
 
 void testSharedModelMaterials()
@@ -691,20 +871,28 @@ void testSharedModelMaterials()
     {
         DrawableFrame frame;
         RenderQueue queue;
-        queue.setDrawableFrame(&frame);
+        DrawableView view;
+        view.passes = DrawPassType::GBuffer;
+        RenderScene renderScene;
         auto* local = later->getOrCreateMaterialInstance(0);
         std::weak_ptr<MaterialInstance> material = local->weak_from_this();
-        later->submitDrawCmd(DrawPassType::GBuffer, &queue, 0);
+        later->syncRenderProxy(frame);
         later.reset();
         expect(!material.expired(), "a sealed frame must retain local bindings after the model is destroyed");
-        frame.applyUpdates();
-        queue.resolveProxyDraws(Matrix44(), Matrix44());
+        renderScene.applyUpdates(frame);
+        renderScene.collect(view, queue);
         expect(queue.getList().size() == 1 && queue.getList()[0].getMat() == local,
             "a proxy must resolve without the model");
-        queue.clearCommands();
+        std::weak_ptr<DrawableProxy> proxy = frame.entries.at(0).proxy;
         frame.clear();
-        expect(material.expired(), "an unreferenced proxy must release its local material");
+        expect(!proxy.expired(), "RenderScene owns live proxies between frame handoffs");
+        renderScene.applyUpdates(frame);
+        expect(proxy.expired() && !material.expired() && queue.getList()[0].getMat() == local,
+            "a draw can outlive its proxy and keep its own material binding");
+        queue.clearCommands();
+        expect(material.expired(), "clearing the last command releases its local material");
     }
+    testRenderSceneCollection(scene, alternate);
     std::ofstream(directory / "cycle.matdef") << R"({"base":"./cycle.matdef"})";
     bool rejected = false;
     try { Material::getFromFile("cycle.matdef"); }

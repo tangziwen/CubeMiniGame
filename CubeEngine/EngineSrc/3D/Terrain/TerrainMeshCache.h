@@ -24,7 +24,8 @@ struct TerrainMeshCacheEntry
 {
 	TerrainMeshState state = TerrainMeshState::Empty;
 	TerrainMeshRequest request;
-	std::unique_ptr<Mesh> mesh;
+	// Published meshes can outlive their cache slot while a render proxy uses them.
+	std::shared_ptr<Mesh> mesh;
 	std::unique_ptr<Mesh> pendingMesh;
 	int pendingRevision = 0;
 	float lastTouchedTimeSeconds = -1.0f;
@@ -70,7 +71,7 @@ public:
 
 private:
 	std::unordered_map<TerrainNodeKey, TerrainMeshCacheEntry> m_entries;
-	std::vector<std::unique_ptr<Mesh>> m_retiredMeshes;
+	std::vector<std::shared_ptr<Mesh>> m_retiredMeshes;
 	struct InvalidatedStitch
 	{
 		TerrainNodeKey fine;

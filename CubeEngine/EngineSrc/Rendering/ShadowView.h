@@ -13,7 +13,6 @@ public:
 
 	void init() override;
 	void collect() override;
-    void resolveProxyDraws();
 	RenderGraphNode buildRenderGraph() override;
 
 	int cascadeIndex() const;

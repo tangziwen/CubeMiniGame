@@ -8,7 +8,11 @@
 #include "Utility/log/Log.h"
 #include "Rendering/DrawPass.h"
 #include "Rendering/RenderViewType.h"
+#include <memory>
 namespace tzw {
+struct DrawableFrame;
+struct DrawableProxy;
+struct DrawableState;
 class Ray;
 class OctreeScene;
 class SceneCuller;
@@ -26,6 +30,13 @@ class Drawable3D : public Drawable
 	friend class SceneCuller;
 public:
     Drawable3D();
+    // Callbacks still require the original game-thread, per-view submission.
+    bool usesRenderProxy() const
+    {
+        return m_drawableProxy && !onSubmitDrawCommand && m_drawableFlag == static_cast<uint32_t>(DrawableFlag::Drawable);
+    }
+    virtual void syncRenderProxy(DrawableFrame& frame) {}
+    size_t precedingProxies() const { return m_precedingProxies; }
     virtual ~Drawable3D();
     virtual AABB localAABB() const;
     virtual void setLocalAABB(const AABB &localAABB);
@@ -63,7 +74,12 @@ public:
 	bool isReceiveShadow() const;
 	virtual void getInstancedData(std::vector<InstanceRendereData> & dataList);
 	bool acceptsRenderView(RenderViewType viewType) const;
+private:
+    size_t m_precedingProxies = 0;
+
 protected:
+    DrawableState& captureProxyState(DrawableFrame& frame);
+    std::shared_ptr<DrawableProxy> m_drawableProxy;
 	void setAcceptsRenderView(RenderViewType viewType, bool enabled);
     AABB m_localAABB;
     AABB m_worldAABBCache;

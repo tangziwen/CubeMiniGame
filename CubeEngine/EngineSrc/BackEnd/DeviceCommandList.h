@@ -3,6 +3,7 @@
 #include "DeviceRenderCommand.h"
 #include "Math/vec4.h"
 #include <string>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 
@@ -61,6 +62,8 @@ public:
     bool textureBarrier(const DeviceTextureBarrier& barrier) override;
     bool blitTexture(const DeviceTextureBlit& blit) override;
     void append(Command command);
+    // Per-pipeline slots span every pass in this recording and are reused after the fence.
+    size_t nextDrawIndex(DevicePipeline* pipeline);
     void bindDescriptors(DevicePipeline* pipeline, DeviceDescriptor* const* descriptors, uint32_t count, bool compute = false);
     const std::vector<Command>& commands() const { return m_commands; }
     DeviceDescriptor* descriptor(size_t index) const { return m_descriptors.at(index); }
@@ -68,6 +71,7 @@ public:
 
 private:
     bool m_ready = false;
+    std::unordered_map<DevicePipeline*, size_t> m_drawCounts;
     std::vector<Command> m_commands;
     std::vector<DeviceDescriptor*> m_descriptors;
 };

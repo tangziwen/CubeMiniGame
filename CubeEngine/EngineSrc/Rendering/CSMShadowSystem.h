@@ -7,7 +7,7 @@
 namespace tzw
 {
 class ShadowView;
-struct DrawableFrame;
+class RenderScene;
 
 class CSMShadowSystem
 {
@@ -15,8 +15,8 @@ public:
 	CSMShadowSystem();
 
 	void init(RenderGraph& graph);
-	void collect(DrawableFrame& frame);
-	std::vector<RenderGraphNode> buildRenderGraph();
+	void collect();
+	std::vector<RenderGraphNode> buildRenderGraph(const RenderScene& scene);
 
 private:
 	ShadowView* m_shadowViews[SHADOWMAP_CASCADE_NUM];

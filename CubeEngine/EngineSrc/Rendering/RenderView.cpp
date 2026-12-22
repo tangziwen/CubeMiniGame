@@ -53,11 +53,10 @@ void RenderView::addSubmitDrawPass(DrawPassTypeMask drawPassMask)
 	m_submitDrawPassMask |= drawPassMask;
 }
 
-void RenderView::collectFrame(DrawableFrame& frame)
+void RenderView::collectProxies(const RenderScene& scene)
 {
-    m_renderQueue.setDrawableFrame(&frame);
-    collect();
-    m_renderQueue.setDrawableFrame(nullptr);
+    if (m_drawableView.passes != DrawPassType::Unset)
+        scene.collect(m_drawableView, m_renderQueue);
 }
 
 void RenderView::clearQueue()
@@ -67,17 +66,21 @@ void RenderView::clearQueue()
 
 void RenderView::applyCameraToCommands(Camera* camera)
 {
+    m_drawableView.passes = DrawPassType::Unset;
 	if(!camera)
 	{
 		return;
 	}
+    m_drawableView.frustum = camera->frustum();
 	applyMatricesToCommands(camera->getViewMatrix(), camera->projection());
 }
 
 void RenderView::applyMatricesToCommands(const Matrix44& viewMatrix, const Matrix44& projectMatrix)
 {
-    m_frameView = viewMatrix;
-    m_frameProjection = projectMatrix;
+    m_drawableView.type = m_viewType;
+    m_drawableView.passes = m_submitDrawPassMask;
+    m_drawableView.view = viewMatrix;
+    m_drawableView.projection = projectMatrix;
 	for(auto& command : m_renderQueue.getList())
 	{
 		command.m_transInfo.m_viewMatrix = viewMatrix;

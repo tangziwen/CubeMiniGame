@@ -9,7 +9,7 @@ namespace tzw {
 
 Model::Model():m_currPose(-1)
 {
-
+    m_drawableProxy = std::make_shared<DrawableProxy>();
 }
 
 void Model::initWithFile(std::string modelFilePath, bool useCache)
@@ -42,12 +42,6 @@ void Model::setUpCommand(RenderCommand& command)
 void Model::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
 {
     if (!getIsVisible()) return;
-    if (auto* frame = queues->drawableFrame())
-    {
-        submitProxy(*frame, *queues, drawPassMask);
-        return;
-    }
-
     const auto& meshes = m_currPose == -1 ? m_meshList : m_extraMeshList.at(m_currPose);
     for (Mesh* mesh : meshes)
     {
@@ -60,37 +54,24 @@ void Model::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, i
     }
 }
 
-void Model::submitProxy(DrawableFrame& frame, RenderQueue& queue, DrawPassTypeMask requestedMask)
+void Model::syncRenderProxy(DrawableFrame& frame)
 {
-    if (!m_drawableProxy) m_drawableProxy = std::make_shared<DrawableProxy>();
-    auto entry = frame.visible.try_emplace(m_drawableProxy.get());
-    DrawableFrameData& data = entry.first->second;
-    if (entry.second)
+    if (!getIsVisible()) return;
+    captureProxyState(frame);
+    if (!m_proxyDirty) return;
+
+    const auto& meshes = m_currPose == -1 ? m_meshList : m_extraMeshList.at(m_currPose);
+    auto& update = frame.updates.emplace_back();
+    update.proxy = m_drawableProxy;
+    update.sections.reserve(meshes.size());
+    for (Mesh* mesh : meshes)
     {
-        data.proxy = m_drawableProxy;
-        data.world = getTransform();
-        data.tint = m_color;
-        data.outlineColor = m_outlineColor;
-        data.outlineEnabled = m_outlineEnabled;
-        data.drawPassMask = m_drawPassMask;
-        data.castShadow = m_castShadow;
-        if (m_proxyDirty)
-        {
-            const auto& meshes = m_currPose == -1 ? m_meshList : m_extraMeshList.at(m_currPose);
-            DrawableFrame::Update& update = frame.updates.emplace_back();
-            update.proxy = m_drawableProxy;
-            update.sections.reserve(meshes.size());
-            for (Mesh* mesh : meshes)
-            {
-                const int slot = static_cast<int>(mesh->getMatIndex());
-                const auto owner = m_slotInstances.find(slot);
-                update.sections.push_back({mesh, getMat(slot),
-                    owner == m_slotInstances.end() ? nullptr : owner->second.instance});
-            }
-            m_proxyDirty = false;
-        }
+        const int slot = static_cast<int>(mesh->getMatIndex());
+        const auto owner = m_slotInstances.find(slot);
+        update.sections.push_back({mesh, getMat(slot),
+            owner == m_slotInstances.end() ? nullptr : owner->second.instance, nullptr});
     }
-    queue.addProxyDraw(data, requestedMask);
+    m_proxyDirty = false;
 }
 
 Mesh * Model::getMesh(int id)

@@ -224,6 +224,7 @@ set(ENGINE_SOURCES
     Rendering/RenderSettings.cpp
     Rendering/RenderPath.cpp
     Rendering/RenderQueues.cpp
+    Rendering/RenderScene.cpp
     Rendering/RenderView.cpp
     Rendering/SceneView.cpp
     Rendering/ShadowView.cpp
@@ -499,6 +500,7 @@ set(ENGINE_HEADERS
     Rendering/RenderSettings.h
     Rendering/RenderPath.h
     Rendering/RenderQueues.h
+    Rendering/RenderScene.h
     Rendering/RenderView.h
     Rendering/RenderViewType.h
     Rendering/SceneView.h

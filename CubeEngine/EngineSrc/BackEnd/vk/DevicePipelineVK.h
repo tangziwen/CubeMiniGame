@@ -1,5 +1,6 @@
 #pragma once
 #include <deque>
+#include <memory>
 #include "Math/vec2.h"
 #include "vulkan/vulkan.h"
 #include <string>
@@ -32,7 +33,7 @@ public:
 	VkPipeline getPipeline();
 	void resetItemWiseDescritporSet() override;
 	DeviceDescriptor * giveItemWiseDescriptorSet() override;
-	DeviceRenderItem * getRenderItem(void * obj);
+	DeviceRenderItem& getRenderItem(size_t drawIndex);
 private:
 	void createDescriptorPool();
 	std::deque<DeviceDescriptorVK *> m_itemDescritptorSetList;
@@ -44,8 +45,8 @@ private:
 	DeviceShaderCollectionVK * m_shader;
 	VertexLayout m_vertexInput;
 	VkBlendFactor getBlendFactor(RenderFlag::BlendingFactor factor);
-	std::unordered_map<void *, DeviceRenderItem *> m_renderItemMap;
-	DeviceItemBufferPoolVK * m_itemBufferPool;
+	std::vector<DeviceRenderItem> m_renderItems;
+	std::vector<std::unique_ptr<DeviceItemBufferPoolVK>> m_itemBufferPools;
 };
 
 

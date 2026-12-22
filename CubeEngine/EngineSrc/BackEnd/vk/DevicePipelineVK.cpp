@@ -20,21 +20,15 @@ DevicePipelineVK::DevicePipelineVK()
 	, m_pipeline(VK_NULL_HANDLE)
 	, m_pipelineLayout(VK_NULL_HANDLE)
 	, m_shader(nullptr)
-	, m_itemBufferPool(nullptr)
 {
 }
 
 DevicePipelineVK::~DevicePipelineVK()
 {
-	for(auto& entry : m_renderItemMap)
-	{
-		delete entry.second;
-	}
 	for(auto descriptor : m_itemDescritptorSetList)
 	{
 		delete descriptor;
 	}
-	delete m_itemBufferPool;
 	auto device = VKRenderBackEnd::shared()->getDevice();
 	for(auto descriptorPool : m_descriptorPoolList)
 	{
@@ -423,28 +417,25 @@ DeviceDescriptor * DevicePipelineVK::giveItemWiseDescriptorSet()
     return target;
 }
 
-DeviceRenderItem* DevicePipelineVK::getRenderItem(void* obj)
+DeviceRenderItem& DevicePipelineVK::getRenderItem(size_t drawIndex)
 {
-    auto result = m_renderItemMap.find(obj);
-    if(result != m_renderItemMap.end())
+    // One uniform range per draw, even if the same object is drawn several times.
+    // Grow in pages so the cache is bounded by peak usage, independent of scene churn.
+    constexpr size_t itemsPerPage = DescriptorGuessCount;
+    while (m_renderItems.size() <= drawIndex)
     {
-        return result->second;
+        if (m_renderItems.size() % itemsPerPage == 0)
+        {
+            const size_t alignment = VKRenderBackEnd::shared()->GetPhysDeviceProperties().limits.minUniformBufferOffsetAlignment;
+            const size_t stride = (sizeof(ItemUniform) + alignment - 1) / alignment * alignment;
+            m_itemBufferPools.emplace_back(std::make_unique<DeviceItemBufferPoolVK>(stride * itemsPerPage));
+        }
+        auto& item = m_renderItems.emplace_back();
+        item.m_desc = giveItemWiseDescriptorSet();
+        item.m_buff = m_itemBufferPools.back()->giveMeItemBuffer(sizeof(ItemUniform));
+        item.m_desc->updateDescriptorByBinding(0, &item.m_buff);
     }
-    else
-    {
-        DeviceDescriptor * itemDescriptorSet = giveItemWiseDescriptorSet();
-        // Fullscreen and indexed graph passes do not use this per-object pool.
-        if (!m_itemBufferPool) m_itemBufferPool = new DeviceItemBufferPoolVK(1024 * 1024 * 5);
-        DeviceItemBuffer itemBuf = m_itemBufferPool->giveMeItemBuffer(sizeof(ItemUniform));
-        DeviceRenderItem * item = new DeviceRenderItem();
-        item->ptr = obj;
-        item->m_buff = itemBuf;
-        item->m_desc = itemDescriptorSet;
-        m_renderItemMap[obj]= item;
-        itemDescriptorSet->updateDescriptorByBinding(0, &itemBuf);
-        return item;
-    }
-    //return nullptr;
+    return m_renderItems[drawIndex];
 }
 
 void DevicePipelineVK::createDescriptorPool()

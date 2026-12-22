@@ -16,6 +16,7 @@ public:
     void setPerspective(float fov, float aspect, float near, float far);
     void setOrtho(float left, float right, float bottom, float top, float near, float far);
     bool isOutOfFrustum(const AABB& aabb);
+    const Frustum& frustum() const { return m_frustum; }
     Matrix44 projection() const;
     void setProjection(const Matrix44 &projection);
     void setOffsetPixel(float x, float y);

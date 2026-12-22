@@ -11,8 +11,9 @@ public:
     TerrainDrawableNode();
 
     void bind(const TerrainNodeKey& key, const TerrainRegion& region,
-        Mesh* mesh, MaterialInstance* material, int revision);
+        const std::shared_ptr<Mesh>& mesh, MaterialInstance* material, int revision);
     void unbind();
+    void syncRenderProxy(DrawableFrame& frame) override;
     bool isBoundTo(const TerrainNodeKey& key, int revision) const;
 
     Mesh* getMesh() override;
@@ -27,7 +28,9 @@ public:
 private:
     TerrainNodeKey m_key;
     TerrainRegion m_region;
-    Mesh* m_mesh;
+    bool readyToDraw() const;
+    bool m_proxyDirty = true;
+    std::shared_ptr<Mesh> m_mesh;
     MaterialInstance* m_material;
     int m_revision;
     bool m_isBound;

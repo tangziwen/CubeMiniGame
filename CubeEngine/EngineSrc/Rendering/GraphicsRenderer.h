@@ -5,7 +5,7 @@
 #include "RenderSettings.h"
 #include "BackEnd/DeviceCommandList.h"
 #include "RenderThread.h"
-#include "DrawableProxy.h"
+#include "RenderScene.h"
 #include "RenderGraph.h"
 struct ImDrawData;
 namespace tzw
@@ -46,6 +46,7 @@ namespace tzw
         void collectFrame(RenderFrame& frame);
         void buildCommandList(RenderFrame& frame, DeviceCommandList& list);
         void collectImgui(const ImDrawData* drawData, RenderGraphIndexedDrawData& data);
+        RenderScene m_renderScene;
         RenderFrame m_frame;
         DeviceCommandList m_commandList;
         RenderThread m_renderThread;

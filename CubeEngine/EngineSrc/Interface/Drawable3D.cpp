@@ -1,4 +1,5 @@
 #include "Drawable3D.h"
+#include "Rendering/DrawableProxy.h"
 #include "../Technique/MaterialInstance.h"
 #include "../Scene/Scene.h"
 #include <algorithm>
@@ -19,12 +20,28 @@ Drawable3D::Drawable3D()
 	m_outlineColor = vec4(1.0f, 0.85f, 0.15f, 1.0f);
 }
 
+DrawableState& Drawable3D::captureProxyState(DrawableFrame& frame)
+{
+    auto& entry = frame.entries.emplace_back();
+    entry.proxy = m_drawableProxy;
+    auto& state = entry.state;
+    state.world = getTransform();
+    state.bounds = getAABB();
+    state.tint = m_color;
+    state.outlineColor = m_outlineColor;
+    state.outlineEnabled = m_outlineEnabled;
+    state.drawPassMask = m_drawPassMask;
+    state.viewMask = m_renderViewMask;
+    state.castShadow = m_castShadow;
+    state.direct = !getIsAccpectOcTtree();
+    return state;
+}
+
 Drawable3D::~Drawable3D()
 {
-    if(this->Node::getIsAccpectOcTtree())
-    {
+    // The draw mode may have changed since the last octree insertion.
+    if (m_octNodeIndex >= 0 && m_scene && m_scene->getOctreeScene())
         m_scene->getOctreeScene()->removeObj(this);
-    }
 }
 AABB Drawable3D::localAABB() const
 {

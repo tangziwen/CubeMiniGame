@@ -12,8 +12,15 @@ DeviceCommandList::DeviceCommandList()
 void DeviceCommandList::startRecord()
 {
     m_commands.clear();
+    m_drawCounts.clear();
     m_descriptors.clear();
     m_ready = false;
+}
+
+size_t DeviceCommandList::nextDrawIndex(DevicePipeline* pipeline)
+{
+    if (m_ready) throw std::logic_error("Cannot allocate a draw slot in a finished DeviceCommandList");
+    return m_drawCounts[pipeline]++;
 }
 
 void DeviceCommandList::endRecord()

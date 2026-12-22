@@ -101,6 +101,7 @@ MaterialBinding* RenderCommand::getMat()
 }
 void RenderCommand::setMat(MaterialBinding* newMat)
 {
+    if (m_material != newMat) m_materialOwner.reset();
     m_material = newMat;
 }
 Mesh* RenderCommand::getMesh()

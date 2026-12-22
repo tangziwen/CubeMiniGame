@@ -115,15 +115,9 @@ namespace tzw
                 currDeviceMat->updateMaterialDescriptorSet();
             }
 
-            //update uniform.
-            DeviceRenderItem * renderItem = currPipeLine->getRenderItem(a.renderItemKey());
-            DeviceDescriptor * itemDescriptorSet = renderItem->m_desc;//currPipeLine->giveItemWiseDescriptorSet();
-            //DeviceDescriptor * itemDescriptorSet = currPipeLine->giveItemWiseDescriptorSet();
-
-            
-            DeviceItemBuffer itemBuf = renderItem->m_buff;//VKRenderBackEnd::shared()->getItemBufferPool()->giveMeItemBuffer(sizeof(ItemUniform));
-            //DeviceItemBuffer itemBuf = VKRenderBackEnd::shared()->getItemBufferPool()->giveMeItemBuffer(sizeof(ItemUniform));
-            //itemDescriptorSet->updateDescriptorByBinding(0, &itemBuf);
+            auto& renderItem = currPipeLine->getRenderItem(m_list->nextDrawIndex(currPipeLine));
+            DeviceDescriptor* itemDescriptorSet = renderItem.m_desc;
+            auto& itemBuf = renderItem.m_buff;
             itemBuf.map();
                 ItemUniform uniformStruct;
                 uniformStruct.wvp = a.m_transInfo.m_projectMatrix * (a.m_transInfo.m_viewMatrix  * a.m_transInfo.m_worldMatrix );

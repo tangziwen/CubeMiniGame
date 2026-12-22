@@ -16,6 +16,7 @@
 #include "RenderQueues.h"
 #include "Scene/Scene.h"
 #include "Scene/SceneMgr.h"
+#include "Scene/SceneCuller.h"
 #include "SceneView.h"
 #include "Technique/MaterialInstance.h"
 
@@ -57,6 +58,8 @@ namespace tzw
     {
         if (!m_initialized) return;
         m_renderThread.shutdown();
+        m_frame.drawables.clear();
+        m_renderScene.clear();
         auto* backend = Engine::shared()->getRenderBackEnd();
         backend->setFrameWait({});
         backend->waitForRenderIdle();
@@ -161,12 +164,12 @@ namespace tzw
         frame.settings = m_renderSettings;
         frame.imageIndex = engine->getRenderBackEnd()->getCurrSwapIndex();
         handleThumbNails();
-        frame.drawables.clear();
-        for (auto* view : m_additionalSceneViews) view->collectFrame(frame.drawables);
-        m_sceneView->collectFrame(frame.drawables);
+        SceneCuller::shared()->syncProxies(g_GetCurrScene(), frame.drawables);
+        for (auto* view : m_additionalSceneViews) view->collect();
+        m_sceneView->collect();
         if (frame.settings.shadowsEnabled())
         {
-            m_csmShadowSystem->collect(frame.drawables);
+            m_csmShadowSystem->collect();
             m_sceneView->collectShadowMatrices();
             for (auto* view : m_additionalSceneViews) view->collectShadowMatrices();
         }
@@ -211,12 +214,14 @@ namespace tzw
     void GraphicsRenderer::buildCommandList(RenderFrame& frame, DeviceCommandList& list)
     {
         list.startRecord();
-        frame.drawables.applyUpdates();
+        m_renderScene.applyUpdates(frame.drawables);
+        for (auto* view : m_additionalSceneViews) view->collectProxies(m_renderScene);
+        m_sceneView->collectProxies(m_renderScene);
         m_sceneView->setRenderSettings(&frame.settings);
         for (auto* view : m_additionalSceneViews) view->setRenderSettings(&frame.settings);
         m_renderGraph.beginBuild();
         std::vector<RenderGraphNode> shadows;
-        if (frame.settings.shadowsEnabled()) shadows = m_csmShadowSystem->buildRenderGraph();
+        if (frame.settings.shadowsEnabled()) shadows = m_csmShadowSystem->buildRenderGraph(m_renderScene);
         std::vector<RenderGraphNode> viewOutputs;
         for(auto view : m_additionalSceneViews)
         {

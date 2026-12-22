@@ -35,6 +35,8 @@ void ShadowView::init()
 
 void ShadowView::collect()
 {
+    m_drawableView.shadowRange = ShadowMap::shared()->getPotentialRange(m_cascadeIndex);
+    m_drawableView.shadowMaterial = m_shadowMat;
 	SceneCuller::shared()->collect(this);
 	applyMatricesToCommands(
 		ShadowMap::shared()->getLightViewMatrix(),
@@ -50,11 +52,6 @@ void ShadowView::collect()
 			command.setMat(m_shadowMat);
 		}
 	}
-}
-
-void ShadowView::resolveProxyDraws()
-{
-    renderQueue()->resolveProxyDraws(m_frameView, m_frameProjection, m_shadowMat);
 }
 
 RenderGraphNode ShadowView::buildRenderGraph()

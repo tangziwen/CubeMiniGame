@@ -3,6 +3,7 @@
 #include "Rendering/DrawPass.h"
 #include "Rendering/RenderFlag.h"
 #include "Rendering/RenderQueues.h"
+#include "Rendering/RenderScene.h"
 #include "Rendering/RenderViewType.h"
 #include "Rendering/RenderGraph.h"
 #include "Math/Matrix44.h"
@@ -27,7 +28,8 @@ public:
 
 	virtual void init() = 0;
 	virtual void collect() = 0;
-    void collectFrame(DrawableFrame& frame);
+    const DrawableView& drawableView() const { return m_drawableView; }
+    void collectProxies(const RenderScene& scene);
 	virtual RenderGraphNode buildRenderGraph() = 0;
 
 protected:
@@ -41,8 +43,7 @@ protected:
 	int m_viewIndex;
 	Camera* m_camera;
 	RenderQueue m_renderQueue;
-    Matrix44 m_frameView;
-    Matrix44 m_frameProjection;
+    DrawableView m_drawableView;
 	DrawPassTypeMask m_submitDrawPassMask;
 	RenderGraph& m_renderGraph;
 };

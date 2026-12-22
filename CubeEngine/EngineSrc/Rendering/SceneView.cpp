@@ -257,7 +257,6 @@ void SceneView::initRenderGraphMaterials()
 
 RenderGraphNode SceneView::buildRenderGraph()
 {
-    renderQueue()->resolveProxyDraws(m_frameView, m_frameProjection);
     m_outlinePass.collect(renderQueue());
     m_wireframeQueue.clearCommands();
     if (m_wireframeMaterial)

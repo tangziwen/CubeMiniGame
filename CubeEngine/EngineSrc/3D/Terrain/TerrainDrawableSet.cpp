@@ -52,16 +52,16 @@ void TerrainDrawableSet::sync(const TerrainRenderSet& renderSet, const TerrainMe
         if (iter == m_drawables.end())
         {
             auto drawable = std::make_unique<TerrainDrawableNode>();
-            drawable->bind(key, node->region(), mesh, m_material, entry->meshRevision);
+            drawable->bind(key, node->region(), entry->mesh, m_material, entry->meshRevision);
             drawable->setDebugWireframeEnabled(m_debugWireframeEnabled);
             m_drawables.emplace(key, std::move(drawable));
         }
         else
         {
             TerrainDrawableNode* drawable = iter->second.get();
-            if (!drawable->isBoundTo(key, entry->meshRevision))
+            if (!drawable->isBoundTo(key, entry->meshRevision) || drawable->getMesh() != mesh)
             {
-                drawable->bind(key, node->region(), mesh, m_material, entry->meshRevision);
+                drawable->bind(key, node->region(), entry->mesh, m_material, entry->meshRevision);
             }
             drawable->setDebugWireframeEnabled(m_debugWireframeEnabled);
         }

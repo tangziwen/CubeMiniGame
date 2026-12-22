@@ -4,11 +4,13 @@
 #include "../Math/Matrix44.h"
 #include "Mesh/InstanceData.h"
 #include "Rendering/DrawPass.h"
+#include <memory>
 #include <vector>
 
 namespace tzw {
 class Mesh;
 class MaterialBinding;
+class MaterialInstance;
 class InstancedMesh;
 struct InstanceRendereData
 {
@@ -67,15 +69,20 @@ public:
     void setMat(MaterialBinding * newMat);
     Mesh * getMesh();
     void * getDrawableObj();
-    void setRenderItemKey(void* key) { m_renderItemKey = key; }
-    void* renderItemKey() const { return m_renderItemKey ? m_renderItemKey : m_obj; }
+    // Keep replaceable resources alive independently of the object that supplied them.
+    void retainResources(const std::shared_ptr<Mesh>& mesh, const std::shared_ptr<MaterialInstance>& material)
+    {
+        m_meshOwner = mesh;
+        m_materialOwner = material;
+    }
     void setOutlineEnabled(bool enabled) { m_outlineEnabled = enabled; }
     bool isOutlineEnabled() const { return m_outlineEnabled; }
 	void setOutlineColor(const vec4& outlineColor);
 	const vec4& outlineColor() const;
 private:
     void *m_obj;
-    void* m_renderItemKey = nullptr;
+    std::shared_ptr<Mesh> m_meshOwner;
+    std::shared_ptr<MaterialInstance> m_materialOwner;
 	DrawPassTypeMask m_drawPassMask;
     Mesh * m_mesh;
 	InstancedMesh * m_instancedMesh = nullptr;

@@ -10,7 +10,6 @@ struct DeviceRenderItem
 {
 	DeviceDescriptor * m_desc;
 	DeviceItemBuffer m_buff;
-	void * ptr;
 };
 
 };

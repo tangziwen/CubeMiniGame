@@ -7,20 +7,12 @@
 #include "Base/TAssert.h"
 #define MAX_DEEP 5
 namespace tzw {
-static int g_nodeIndex = 0;
-void OctreeNode::genId()
-{
-	m_index = g_nodeIndex;
-	g_nodeIndex += 1;
-    TAssert(g_nodeIndex >=0, "error");
-}
 OctreeNode::OctreeNode()
 {
     for(int i =0;i<8;i++)
     {
         m_child[i] = nullptr;
     }
-	genId();
 }
 
 OctreeScene::OctreeScene(): m_root(nullptr)
@@ -42,6 +34,7 @@ void OctreeScene::subDivide(OctreeNode *node, int level)
     for(int i =0;i<8;i++)
     {
 		auto child = new OctreeNode();
+        child->m_index = static_cast<int>(m_nodeList.size());
 		m_nodeList.push_back(child);
         child->aabb = subAABBList[i];
 		node->m_child[i] = child;
@@ -79,28 +72,17 @@ void OctreeScene::addObj(Drawable3D *obj)
 
 bool OctreeScene::addObj_R(OctreeNode *node, Drawable3D *obj)
 {
-    if(node->aabb.isCanCotain(obj->getAABB()))
+    if (!node->aabb.isCanCotain(obj->getAABB())) return false;
+    if (node->m_child[0])
     {
-        if(!node->m_child[0])//terminal node
-        {
-            node->m_drawlist.push_back(obj);
-			obj->setOctNodeIndex(node->m_index);
-            return true;
-        }else {
-            for(int i =0;i<8;i++)
-            {
-                if(addObj_R(node->m_child[i],obj))
-                {
-                    return true;
-                }
-            }
-			// the children can containt that ,so we only can put it in parent.
-			node->m_drawlist.push_back(obj);
-            obj->setOctNodeIndex(node->m_index);
-			return true;
-        }
+        for (auto* child : node->m_child)
+            if (addObj_R(child, obj)) return true;
     }
-    return false;
+
+    if (node->m_drawlist.empty()) m_occupiedNodes.emplace(node->m_index, node);
+    node->m_drawlist.push_back(obj);
+    obj->setOctNodeIndex(node->m_index);
+    return true;
 }
 
 void OctreeScene::removeObj(Drawable3D *obj)
@@ -131,6 +113,8 @@ bool OctreeScene::removeObj_R(OctreeNode *node, Drawable3D *obj)
     if(result != node->m_drawlist.end())
     {
         node->m_drawlist.erase(result);
+        if (node->m_drawlist.empty()) m_occupiedNodes.erase(node->m_index);
+        obj->setOctNodeIndex(-1);
         return true;
     }else
     {
@@ -179,7 +163,7 @@ bool OctreeScene::hitByRay_R(OctreeNode *node, const Ray &ray, vec3 &hitPoint)
 
 void OctreeScene::updateObj(Drawable3D *obj)
 {
-	if(obj->getOctNodeIndex() >= 0)
+	if(isInOctree(obj) && obj->getOctNodeIndex() >= 0)
 	{
 		auto node = getNodeByIndex(obj->getOctNodeIndex());
 		if(node->aabb.isCanCotain(obj->getAABB()))// no need to update;
@@ -272,9 +256,9 @@ void OctreeScene::cullingByCameraFlag_R(OctreeNode* node, Camera* camera, uint32
         for(int i=0;i<node->m_drawlist.size();i++)
         {
             Drawable3D * obj = node->m_drawlist[i];
-            if(!camera->isOutOfFrustum(obj->getAABB()))
+            if((obj->getDrawableFlag() & itemFlags) && !camera->isOutOfFrustum(obj->getAABB()))
             {
-				if((obj->getDrawableFlag() & itemFlags) && obj->getDrawPassForRequest(obj->getMaterial(), drawPassMask))
+				if(obj->getDrawPassForRequest(obj->getMaterial(), drawPassMask))
             	{
             		resultList.push_back (obj);
             	}
@@ -295,6 +279,7 @@ void OctreeScene::cullingByCameraView_R(OctreeNode* node, Camera* camera, Render
 		for(int i=0;i<node->m_drawlist.size();i++)
 		{
 			Drawable3D * obj = node->m_drawlist[i];
+            if (obj->usesRenderProxy()) continue;
 			if(!camera->isOutOfFrustum(obj->getAABB()))
 			{
 				if((obj->getDrawableFlag() & itemFlags) && obj->acceptsRenderView(viewType) && obj->getDrawPassForRequest(obj->getMaterial(), drawPassMask))
@@ -341,6 +326,7 @@ void OctreeScene::cullingViewImp_R(OctreeNode *node, RenderViewType viewType, ui
 	{
 		for(auto drawObj : node->m_drawlist)
 		{
+            if (drawObj->usesRenderProxy()) continue;
 			if((drawObj->getDrawableFlag() & itemFlags)
 				&& drawObj->acceptsRenderView(viewType)
 				&& drawObj->getDrawPassForRequest(drawObj->getMaterial(), drawPassMask))
