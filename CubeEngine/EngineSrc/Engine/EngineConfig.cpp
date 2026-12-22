@@ -3,6 +3,7 @@
 #include "rapidjson/document.h"
 #include "rapidjson/prettywriter.h"
 #include "rapidjson/stringbuffer.h"
+#include <type_traits>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -94,6 +95,66 @@ bool readBool(const rapidjson::Value& group, const char* name, bool defaultValue
     return defaultValue;
 }
 
+void readSDFGI(const rapidjson::Value& rendering, SDFGISettings& settings)
+{
+    if (!rendering.HasMember("SDFGI")) return;
+    const auto& section = rendering["SDFGI"];
+    if (!section.IsObject())
+    {
+        tlogError("Expected an object for Rendering.SDFGI in %s", EngineConfig::FILE_NAME);
+        return;
+    }
+    auto read = [&](const char* key, auto& value, float low, float high)
+    {
+        if (!section.HasMember(key)) return;
+        const auto& v = section[key];
+        if (!v.IsNumber() || v.GetDouble() < low || v.GetDouble() > high ||
+            (std::is_integral_v<std::decay_t<decltype(value)>> && !v.IsInt()))
+        {
+            tlogError("Invalid Rendering.SDFGI.%s in %s, expected %g to %g", key, EngineConfig::FILE_NAME, low, high);
+            return;
+        }
+        value = static_cast<std::decay_t<decltype(value)>>(v.GetDouble());
+    };
+    read("HorizontalRange", settings.volume.horizontalRange, 4, 256);
+    read("VerticalRange", settings.volume.verticalRange, 4, 256);
+    read("VoxelsPerMeter", settings.volume.voxelsPerMeter, 0.25, 16);
+    const auto grid = settings.volume.gridSize();
+    if (grid.cellSize * settings.volume.voxelsPerMeter > 1.00001f)
+        tlog("Rendering.SDFGI: limiting density to %.3f voxels/m to fit 256 cells per axis.", 1.f / grid.cellSize);
+    read("MaxRayDistance", settings.maxRayDistance, 0.25, 512);
+    read("MaxRaySteps", settings.maxRaySteps, 1, 512);
+    read("RaysPerPixel", settings.raysPerPixel, 1, 4);
+    read("HistoryWeight", settings.historyWeight, 0, 0.99f);
+    read("NormalBias", settings.normalBias, 0, 4);
+    read("EdgeFadeDistance", settings.edgeFadeDistance, 0, 128);
+    read("Intensity", settings.intensity, 0, 4);
+}
+
+void writeSDFGI(rapidjson::Document& doc, const SDFGISettings& settings)
+{
+    auto& rendering = doc["Rendering"];
+    if (!rendering.HasMember("SDFGI"))
+        rendering.AddMember("SDFGI", rapidjson::Value(rapidjson::kObjectType), doc.GetAllocator());
+    auto& section = rendering["SDFGI"];
+    if (!section.IsObject()) section.SetObject();
+    auto write = [&](const char* key, auto value)
+    {
+        if (section.HasMember(key)) section[key] = value;
+        else section.AddMember(rapidjson::StringRef(key), value, doc.GetAllocator());
+    };
+    write("HorizontalRange", settings.volume.horizontalRange);
+    write("VerticalRange", settings.volume.verticalRange);
+    write("VoxelsPerMeter", settings.volume.voxelsPerMeter);
+    write("MaxRayDistance", settings.maxRayDistance);
+    write("MaxRaySteps", settings.maxRaySteps);
+    write("RaysPerPixel", settings.raysPerPixel);
+    write("HistoryWeight", settings.historyWeight);
+    write("NormalBias", settings.normalBias);
+    write("EdgeFadeDistance", settings.edgeFadeDistance);
+    write("Intensity", settings.intensity);
+}
+
 rapidjson::Value& getOption(rapidjson::Document& doc, const char* groupName, const char* name)
 {
     rapidjson::Value& group = doc[groupName];
@@ -131,8 +192,17 @@ bool EngineConfig::unserialize(const std::filesystem::path& rootDir)
     settings.setBloomEnabled(readBool(rendering, "BloomEnable", settings.bloomEnabled()));
     settings.setFogEnabled(readBool(rendering, "FogEnable", settings.fogEnabled()));
     settings.setSSREnabled(readBool(rendering, "SSREnable", settings.ssrEnabled()));
-    settings.setSSGIEnabled(readBool(rendering, "SSGIEnable", settings.ssgiEnabled()));
+    settings.setGIEnabled(readBool(rendering, "GIEnable", settings.giEnabled()));
+    if (rendering.HasMember("GIMethod"))
+    {
+        const auto& method = rendering["GIMethod"];
+        if (method == "SDFGI")
+            settings.setGIMethod(GIMethod::SDFGI);
+        else if (method != "SSGI")
+            tlogError("Expected SSGI or SDFGI for Rendering.GIMethod in %s, using SSGI", FILE_NAME);
+    }
 
+    readSDFGI(rendering, settings.sdfgi());
     config.m_isGraphicsDebugCheck = readBool(doc["Debug"], "IsGraphicsDebugCheck", false);
     config.m_shaderDebug.enabled = readBool(doc["Debug"], "ShaderDebugInfo", false);
     config.m_shaderDebug.disableOptimization = readBool(doc["Debug"], "DisableShaderOptimization", false);
@@ -163,7 +233,10 @@ bool EngineConfig::serializeOptions(const std::filesystem::path& rootDir) const
     getOption(doc, "Rendering", "BloomEnable").SetBool(m_renderSettings.bloomEnabled());
     getOption(doc, "Rendering", "FogEnable").SetBool(m_renderSettings.fogEnabled());
     getOption(doc, "Rendering", "SSREnable").SetBool(m_renderSettings.ssrEnabled());
-    getOption(doc, "Rendering", "SSGIEnable").SetBool(m_renderSettings.ssgiEnabled());
+    getOption(doc, "Rendering", "GIEnable").SetBool(m_renderSettings.giEnabled());
+    getOption(doc, "Rendering", "GIMethod").SetString(
+        m_renderSettings.giMethod() == GIMethod::SDFGI ? "SDFGI" : "SSGI", doc.GetAllocator());
+    writeSDFGI(doc, m_renderSettings.sdfgi());
     getOption(doc, "Localization", "Language").SetString(m_language, doc.GetAllocator());
 
     rapidjson::StringBuffer buffer;

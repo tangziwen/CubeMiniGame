@@ -228,6 +228,7 @@ set(ENGINE_SOURCES
     Rendering/SceneView.cpp
     Rendering/ShadowView.cpp
     Rendering/SSGI.cpp
+    Rendering/SDFGI.cpp
     Rendering/TSAA.cpp
     Scene/OctreeScene.cpp
     Scene/Scene.cpp
@@ -505,6 +506,7 @@ set(ENGINE_HEADERS
     Rendering/SceneView.h
     Rendering/ShadowView.h
     Rendering/SSGI.h
+    Rendering/SDFGI.h
     Rendering/TSAA.h
     Scene/OctreeScene.h
     Scene/Scene.h

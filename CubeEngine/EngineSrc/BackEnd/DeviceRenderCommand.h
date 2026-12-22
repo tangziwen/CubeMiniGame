@@ -26,7 +26,7 @@ enum class DeviceTextureUsage
 {
 	Unknown,
 	None,
-	FragmentShaderRead,
+	SampledShaderRead,
 	ComputeStorageRead,
 	ComputeStorageWrite,
 	ComputeStorageReadWrite,

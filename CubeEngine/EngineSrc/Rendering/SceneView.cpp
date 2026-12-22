@@ -149,6 +149,7 @@ void SceneView::resize(vec2 size)
         m_renderGraph.resizeOwnedFrameBuffer(target, size);
     m_renderGraph.resizeOwnedTexture(m_sceneColorCopyResource, size);
     m_bloom.init(m_renderGraph, size);
+    m_sdfgi.resize(m_renderGraph, size);
     m_outputTexture = nullptr;
     m_tsaaHistoryInitialized[0] = m_tsaaHistoryInitialized[1] = false;
     m_tsaa.resetHistory();
@@ -485,6 +486,9 @@ RenderGraphNode SceneView::buildRenderGraph()
 
 	if(settings.ssrEnabled())
 	{
+		// SDFGI supplies diffuse IBL on a miss. Keep specular IBL in SSR.
+		m_ssrMat->setVar("TU_DiffuseIBLScale", settings.sdfgiEnabled() ? 0.f : m_viewData.iblIntensity);
+		m_ssrMat->setVar("TU_SpecularIBLScale", m_viewData.iblIntensity);
 		RenderGraphRasterPassDesc ssrPass;
 		ssrPass.camera = camera();
 		ssrPass.viewData = &m_viewData;
@@ -543,6 +547,25 @@ RenderGraphNode SceneView::buildRenderGraph()
 			.dependsOn(sceneColorCopyNode);
 		sceneChainNode = ssgiNode;
 	}
+
+    if (settings.sdfgiEnabled())
+    {
+        auto* environment = m_ssrMat->getTex("environmentMap");
+        auto irradiance = m_renderGraph.importSampledTexture("IBL.Irradiance", environment->handle());
+        SDFGI::Inputs inputs{m_gBufferDepthResource, m_gBufferBaseColorResource, m_gBufferNormalResource,
+            m_gBufferColorResources[3], m_sceneColorResource, irradiance,
+            settings.ssrEnabled() ? m_hbaoOutputResource : RenderGraphResourceHandle::invalid(),
+            m_viewData, m_shadowTextureResources,
+            m_lightMatrices, m_pointLights};
+        sceneChainNode = m_sdfgi.buildRenderGraph(m_renderGraph, sceneChainNode, inputs, settings.sdfgi(), viewIndex());
+        if (settings.sdfgi().debugView != SDFGIDebugView::None)
+        {
+            m_outputTexture = m_sceneColorResource->get<DeviceTexture>();
+            return sceneChainNode;
+        }
+    }
+    else
+        m_sdfgi.reset();
 
 	if(settings.fogEnabled())
 	{
@@ -800,6 +823,7 @@ void SceneView::collect()
     auto* debug = DebugSystem::shared();
     m_wireframeMaterial = debug->isWireframeOverlayEnabled() ? debug->getDebugWireframeMaterial()->syncRenderProxy().get() : nullptr;
     if (!cam || !currScene) return;
+    m_viewData.iblIntensity = currScene->getAmbient()->intensity();
     if (auto* sun = currScene->getDirectionLight())
     {
         m_viewData.sunDirection = sun->dir();
@@ -817,6 +841,11 @@ void SceneView::onGraphExecuted()
 {
 	RenderSettings defaultSettings;
 	const auto& settings = m_renderSettings ? *m_renderSettings : defaultSettings;
+    if (settings.sdfgiEnabled())
+    {
+        m_sdfgi.onGraphExecuted();
+        if (settings.sdfgi().debugView != SDFGIDebugView::None) return;
+    }
 	if(settings.aaEnabled())
 	{
 		m_tsaaHistoryInitialized[m_tsaa.targetBufferIndex()] = true;
@@ -977,9 +1006,11 @@ void SceneView::executeTSAAPass(RenderGraphPassContext& graphContext)
 
 void SceneView::preTick(const RenderSettings& settings)
 {
+    if (settings.sdfgiEnabled())
+        m_sdfgi.resizeVolume(m_renderGraph, settings.sdfgi().volume.gridSize());
 	auto scene = g_GetCurrScene();
 	setCamera(m_viewCamera ? m_viewCamera : (scene ? scene->defaultCamera() : nullptr));
-    if(settings.aaEnabled())
+    if (settings.aaEnabled() && !(settings.sdfgiEnabled() && settings.sdfgi().debugView != SDFGIDebugView::None))
     {
         m_tsaa.preTick(camera());
 	}

@@ -18,6 +18,7 @@ struct RenderViewData
     vec4 cameraInfo;
     vec3 sunDirection;
     vec3 sunColor;
+    float iblIntensity = 1.f;
 };
 
 struct PointLightRenderProxy

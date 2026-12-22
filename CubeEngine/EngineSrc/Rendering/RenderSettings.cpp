@@ -1,7 +1,21 @@
 #include "RenderSettings.h"
+#include <algorithm>
+#include <cmath>
 
 namespace tzw
 {
+SDFGIGridSize SDFGIVolumeSettings::gridSize() const
+{
+    // A distance-transform seed stores each coordinate in eight bits.
+    constexpr int limit = 256;
+    const float width = std::clamp(horizontalRange, 4.f, 256.f);
+    const float height = std::clamp(verticalRange, 4.f, 256.f);
+    const float density = std::min(std::clamp(voxelsPerMeter, 0.25f, 16.f), limit / std::max(width, height));
+    // A depth of one denotes a 2D texture in the backend.
+    return {std::clamp(int(std::ceil(width * density)), 2, limit),
+            std::clamp(int(std::ceil(height * density)), 2, limit), 1.f / density};
+}
+
 bool RenderSettings::renderThreadEnabled() const
 {
     return m_renderThreadEnabled;
@@ -62,13 +76,23 @@ void RenderSettings::setSSREnabled(bool enabled)
 	m_ssrEnabled = enabled;
 }
 
-bool RenderSettings::ssgiEnabled() const
+void RenderSettings::setGIEnabled(bool enabled)
 {
-	return m_ssgiEnabled;
+    m_giEnabled = enabled;
+    if (!enabled)
+    {
+        m_sdfgi.debugView = SDFGIDebugView::None;
+        m_sdfgi.freeze = false;
+    }
 }
 
-void RenderSettings::setSSGIEnabled(bool enabled)
+void RenderSettings::setGIMethod(GIMethod method)
 {
-	m_ssgiEnabled = enabled;
+    m_giMethod = method;
+    if (method != GIMethod::SDFGI)
+    {
+        m_sdfgi.debugView = SDFGIDebugView::None;
+        m_sdfgi.freeze = false;
+    }
 }
 }

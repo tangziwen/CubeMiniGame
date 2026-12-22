@@ -18,7 +18,20 @@
 		"AAEnable": true,
 		"ShadowEnable": true,
 		"SSREnable": true,
-		"SSGIEnable": true
+		"GIEnable": true,
+		"GIMethod": "SDFGI",
+		"SDFGI": {
+			"HorizontalRange": 50,
+			"VerticalRange": 25,
+			"VoxelsPerMeter": 4,
+			"MaxRayDistance": 75,
+			"MaxRaySteps": 96,
+			"RaysPerPixel": 1,
+			"HistoryWeight": 0.9,
+			"NormalBias": 1.1,
+			"EdgeFadeDistance": 1.5,
+			"Intensity": 1
+		}
 	},
 	"Asset": {
 		"SearchPaths": [

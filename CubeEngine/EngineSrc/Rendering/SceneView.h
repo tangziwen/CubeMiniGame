@@ -5,6 +5,7 @@
 #include "RenderGraph.h"
 #include "Rendering/RenderView.h"
 #include "SSGI.h"
+#include "SDFGI.h"
 #include "RenderViewData.h"
 #include "TSAA.h"
 #include <cstddef>
@@ -58,6 +59,7 @@ private:
     MaterialBinding* m_wireframeMaterial = nullptr;
 	TSAA m_tsaa;
 	SSGI m_ssgi;
+    SDFGI m_sdfgi;
 	Bloom m_bloom;
 	OutlinePass m_outlinePass;
 	const RenderSettings* m_renderSettings;

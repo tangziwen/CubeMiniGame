@@ -7,6 +7,7 @@
 #include "EngineSrc/Game/FPSCamera.h"
 #include "EngineSrc/Game/OrbitCamera.h"
 #include "Game/ConsolePanel.h"
+#include "Rendering/GraphicsRenderer.h"
 #include "Event/EventMgr.h"
 #include "Technique/MaterialPool.h"
 #include "3D/Sky.h"
@@ -222,6 +223,7 @@ void GameUISystem::windowFields(WindowType type, GUIWindow& f)
         f.addButton("inventory", u8"背包", [this] { setWindowShow(WindowType::INVENTORY, true); });
         f.addButton("vehicles", u8"载具存取", [this] { setWindowShow(WindowType::VEHICLE_FILE_BROWSER, true); });
         f.addButton("paint", u8"喷漆", [this] { setWindowShow(WindowType::PAINTER, true); });
+        f.addButton("giDebug", u8"光照调试", [this] { setWindowShow(WindowType::QUICK_DEBUG, true); });
         f.addButton("world", TRC("WorldSetting"), [this] { setWindowShow(WindowType::WORLD_SETTING, true); });
         f.addButton("options", TRC(u8"选项"), [this] { setWindowShow(WindowType::OPTION_MENU, true); });
         f.addButton("help", TRC("Help"), [this] { setWindowShow(WindowType::HELP_PAGE, true); });
@@ -339,6 +341,38 @@ void GameUISystem::windowFields(WindowType type, GUIWindow& f)
     }
     case WindowType::QUICK_DEBUG:
     {
+        auto& settings = GraphicsRenderer::shared()->renderSettings();
+        auto& gi = settings.sdfgi();
+        using View = SDFGIDebugView;
+        std::vector<GUIChoice> choices;
+        auto addView = [&](View view, const char* label)
+        {
+            choices.push_back({std::to_string(int(view)), label, [&settings, view]
+            {
+                if (view != View::None)
+                {
+                    settings.setGIEnabled(true);
+                    settings.setGIMethod(GIMethod::SDFGI);
+                }
+                settings.sdfgi().debugView = view;
+            }});
+        };
+        addView(View::None, u8"正常渲染");
+        addView(View::DistanceXZ, u8"距离场 · 水平切片 XZ");
+        addView(View::DistanceXY, u8"距离场 · 垂直切片 XY");
+        addView(View::VoxelCells, u8"体素方格");
+        addView(View::Surface, u8"体素表面颜色");
+        addView(View::Normal, u8"体素法线");
+        addView(View::Lighting, u8"体素直接光");
+        addView(View::Steps, u8"射线步数");
+        addView(View::Indirect, u8"仅间接光");
+        f.addDropDown("sdfgiView", "SDFGI", std::move(choices),
+                      std::to_string(int(settings.sdfgiEnabled() ? gi.debugView : View::None)));
+        f.addSlider("slice", u8"切片位置 (%)", gi.slice * 100, 0, 100, [&gi](float v) { gi.slice = v * 0.01f; }, 0);
+        f.addNote(u8"白色为表面，蓝色为正距，橙色为负距");
+        f.addSlider("bounce", u8"间接光强度", gi.intensity, 0, 4, [&gi](float v) { gi.intensity = v; });
+        f.addCheckBox("freeze", u8"冻结体素，移动相机观察", gi.freeze, [&gi](bool v) { gi.freeze = v; });
+        f.addButton("clearGI", u8"重新扫描", [&gi] { ++gi.resetIndex; });
         auto* ambient = g_GetCurrScene()->getAmbient();
         f.addSlider("ibl", "IBL", ambient->intensity(), 0, 5, [ambient](float v) { ambient->setIntensity(v); });
         break;
@@ -466,7 +500,7 @@ GUIWindow* GameUISystem::dialogFor(WindowType page)
     if (!dialog)
     {
         const char* titles[] = {u8"背包", u8"节点编辑器", u8"载具",     u8"游戏菜单", u8"帮助",     u8"部件属性",
-                                u8"喷漆", u8"主菜单",     u8"设置",     u8"调试",     u8"世界设置", u8"玩家",
+                                u8"喷漆", u8"主菜单",     u8"设置",     u8"光照调试",     u8"世界设置", u8"玩家",
                                 u8"关于", u8"控制台",     u8"创建世界", u8"读取世界"};
         dialog = GUIWindow::create(titles[static_cast<size_t>(page)], {390, 480}, GUIDock::Center, 1200);
         dialog->setModal(page != WindowType::NODE_EDITOR);

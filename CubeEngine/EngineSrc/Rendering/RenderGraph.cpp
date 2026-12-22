@@ -174,9 +174,9 @@ RenderGraphResourceState stateForLayout(RenderGraphResourceLayout layout, bool)
 	case RenderGraphResourceLayout::DepthAttachment:
 		return makeState(layout, RenderGraphResourceUsage::DepthAttachmentWrite);
 	case RenderGraphResourceLayout::DepthRead:
-		return makeState(layout, RenderGraphResourceUsage::FragmentShaderRead);
+		return makeState(layout, RenderGraphResourceUsage::SampledShaderRead);
 	case RenderGraphResourceLayout::ShaderRead:
-		return makeState(layout, RenderGraphResourceUsage::FragmentShaderRead);
+		return makeState(layout, RenderGraphResourceUsage::SampledShaderRead);
 	case RenderGraphResourceLayout::TransferSrc:
 		return makeState(layout, RenderGraphResourceUsage::TransferRead);
 	case RenderGraphResourceLayout::TransferDst:
@@ -196,9 +196,9 @@ RenderGraphResourceState beforeStateForAccess(const RenderGraphResourceAccess& a
 	switch(access.type)
 	{
 	case RenderGraphResourceAccessType::ReadColor:
-		return makeState(RenderGraphResourceLayout::ShaderRead, RenderGraphResourceUsage::FragmentShaderRead);
+		return makeState(RenderGraphResourceLayout::ShaderRead, RenderGraphResourceUsage::SampledShaderRead);
 	case RenderGraphResourceAccessType::ReadDepth:
-		return makeState(RenderGraphResourceLayout::DepthRead, RenderGraphResourceUsage::FragmentShaderRead);
+		return makeState(RenderGraphResourceLayout::DepthRead, RenderGraphResourceUsage::SampledShaderRead);
 	case RenderGraphResourceAccessType::WriteColor:
 		return makeState(RenderGraphResourceLayout::ColorAttachment, RenderGraphResourceUsage::ColorAttachmentWrite);
 	case RenderGraphResourceAccessType::WriteDepth:
@@ -241,7 +241,7 @@ bool isUnknownState(const RenderGraphResourceState& state)
 
 bool stateReads(RenderGraphResourceUsage usage)
 {
-	return usage == RenderGraphResourceUsage::FragmentShaderRead
+	return usage == RenderGraphResourceUsage::SampledShaderRead
 		|| usage == RenderGraphResourceUsage::ComputeStorageRead
 		|| usage == RenderGraphResourceUsage::ComputeStorageReadWrite
 		|| usage == RenderGraphResourceUsage::TransferRead;
@@ -700,6 +700,18 @@ bool RenderGraphPassContext::bindItemUniform(uint32_t binding, const void* data,
     if(!descriptor || !descriptor->updateUniformByBinding(binding, data, size)) return false;
     bindSinglePipelineDescriptor(descriptor);
     return true;
+}
+
+bool RenderGraphPassContext::bindMaterialUniform(uint32_t binding, const void* data, size_t size)
+{
+    auto descriptor = materialDescriptor();
+    return descriptor && descriptor->updateUniformByBinding(binding, data, size);
+}
+
+void RenderGraphPassContext::bindStorageImage(uint32_t binding, RenderGraphResourceHandle handle)
+{
+    auto descriptor = materialDescriptor();
+    if (descriptor) descriptor->updateDescriptorByBindingAsStorageImage(binding, handle->get<DeviceTexture>());
 }
 
 void RenderGraphPassContext::bindTexture(uint32_t binding, RenderGraphResourceHandle handle)
@@ -1192,6 +1204,7 @@ RenderGraphResourceHandle RenderGraph::registerTextureResource(const RenderGraph
 			|| (existing->desc.format != desc.format && desc.format != ImageFormat::Surface
 				&& existing->desc.format != ImageFormat::Surface)
 			|| existing->desc.usage != desc.usage
+			|| existing->desc.depth != desc.depth
 			|| existing->desc.imported != imported
 			|| sizeConflict
 			|| layoutConflict)
@@ -1340,6 +1353,7 @@ RenderGraphResourceHandle RenderGraph::importSampledTexture(const std::string& n
 		desc.role = texture->getTextureRole();
 		desc.usage = texture->getTextureUsage();
 		desc.size = vec2(texture->m_metaInfo.width, texture->m_metaInfo.height);
+		desc.depth = texture->m_metaInfo.depth;
 	}
 	desc.initialColorLayout = RenderGraphResourceLayout::ShaderRead;
 	desc.initialDepthLayout = RenderGraphResourceLayout::DepthRead;
@@ -1348,7 +1362,7 @@ RenderGraphResourceHandle RenderGraph::importSampledTexture(const std::string& n
 
 RenderGraphResourceHandle RenderGraph::createTexture(const RenderGraphResourceDesc& desc)
 {
-    if(!std::isfinite(desc.size.x) || !std::isfinite(desc.size.y)
+    if(!desc.depth || !std::isfinite(desc.size.x) || !std::isfinite(desc.size.y)
         || desc.size.x < 1 || desc.size.y < 1
         || std::floor(desc.size.x) != desc.size.x || std::floor(desc.size.y) != desc.size.y
         || static_cast<double>(desc.size.x) > std::numeric_limits<uint32_t>::max()
@@ -1359,6 +1373,7 @@ RenderGraphResourceHandle RenderGraph::createTexture(const RenderGraphResourceDe
     DeviceTextureDesc textureDesc;
     textureDesc.width = static_cast<uint32_t>(desc.size.x);
     textureDesc.height = static_cast<uint32_t>(desc.size.y);
+    textureDesc.depth = desc.depth;
     textureDesc.format = desc.format;
     textureDesc.role = desc.role;
     textureDesc.usage = desc.usage;
@@ -1371,14 +1386,14 @@ RenderGraphResourceHandle RenderGraph::createTexture(const RenderGraphResourceDe
     return handle;
 }
 
-DeviceShaderCollection* RenderGraph::createComputeShader(const std::string& path)
+DeviceShaderCollection* RenderGraph::createComputeShader(const std::string& path, const std::string& entry)
 {
     Data data = Tfile::shared()->getData(path, false);
     if(!data.getBytes() || !data.getSize()) return nullptr;
     std::unique_ptr<DeviceShaderCollection> shader(Engine::shared()->getRenderBackEnd()->createShader_imp());
     if(!shader || !shader->create()) return nullptr;
     shader->addShader(static_cast<const unsigned char*>(data.getBytes()), data.getSize(),
-        DeviceShaderType::ComputeShader, {path, "CSMain"});
+        DeviceShaderType::ComputeShader, {path, entry});
     if(!shader->finish()) return nullptr;
     auto result = shader.get();
     m_ownedShaders.emplace_back(std::move(shader));
@@ -1387,7 +1402,7 @@ DeviceShaderCollection* RenderGraph::createComputeShader(const std::string& path
 
 RenderGraphResourceHandle RenderGraph::createTexture(const RenderGraphResourceDesc& desc, const unsigned char* pixels)
 {
-	if(!pixels || desc.size.x <= 0 || desc.size.y <= 0) return RenderGraphResourceHandle::invalid();
+	if(!pixels || desc.depth != 1 || desc.size.x <= 0 || desc.size.y <= 0) return RenderGraphResourceHandle::invalid();
 	auto texture = Engine::shared()->getRenderBackEnd()->loadTextureRaw_imp(pixels,
 		static_cast<int>(desc.size.x), static_cast<int>(desc.size.y), desc.format, 0);
 	auto initializedDesc = desc;
@@ -1423,6 +1438,7 @@ RenderGraphResourceHandle RenderGraph::importFrameBuffer(const RenderGraphResour
 
 RenderGraphResourceHandle RenderGraph::createFrameBuffer(const RenderGraphResourceDesc& desc, DeviceRenderPass* renderPass)
 {
+	if(desc.depth != 1) return RenderGraphResourceHandle::invalid();
 	auto frameBuffer = Engine::shared()->getRenderBackEnd()->createFrameBuffer_imp();
 	frameBuffer->init(static_cast<int>(desc.size.x), static_cast<int>(desc.size.y), renderPass);
 
@@ -1444,6 +1460,7 @@ RenderGraphResourceHandle RenderGraph::createFrameBuffer(const RenderGraphResour
 RenderGraphResourceHandle RenderGraph::createFrameBuffer(const RenderGraphResourceDesc& desc, const DeviceAttachmentInfoList& attachments,
 	DeviceRenderPass::OpType opType, bool isNeedTransitionToRead, bool isOutputToScreen)
 {
+	if(desc.depth != 1) return RenderGraphResourceHandle::invalid();
 	auto renderPass = Engine::shared()->getRenderBackEnd()->createDeviceRenderpass_imp();
 	renderPass->init(attachments, opType, isNeedTransitionToRead, isOutputToScreen);
 	auto handle = createFrameBuffer(desc, renderPass);
@@ -1659,13 +1676,20 @@ void RenderGraph::resizeOwnedFrameBuffer(RenderGraphResourceHandle target, vec2 
 void RenderGraph::resizeOwnedTexture(RenderGraphResourceHandle target, vec2 size)
 {
     auto targetResource = resource(target);
-    if (!targetResource || !targetResource->ownsTexture || size.x < 1 || size.y < 1) return;
+    if (targetResource) resizeOwnedTexture(target, size, targetResource->desc.depth);
+}
+
+void RenderGraph::resizeOwnedTexture(RenderGraphResourceHandle target, vec2 size, uint32_t depth)
+{
+    auto targetResource = resource(target);
+    if (!targetResource || !targetResource->ownsTexture || size.x < 1 || size.y < 1 || !depth) return;
     auto& entry = *targetResource;
-    if (entry.desc.size.x == size.x && entry.desc.size.y == size.y) return;
+    if (entry.desc.size.x == size.x && entry.desc.size.y == size.y && entry.desc.depth == depth) return;
     clear();
     DeviceTextureDesc desc;
     desc.width = static_cast<uint32_t>(size.x);
     desc.height = static_cast<uint32_t>(size.y);
+    desc.depth = depth;
     desc.format = entry.desc.format;
     desc.role = entry.desc.role;
     desc.usage = entry.desc.usage;
@@ -1675,6 +1699,7 @@ void RenderGraph::resizeOwnedTexture(RenderGraphResourceHandle target, vec2 size
     entry.texture = replacement;
     entry.depthTexture = desc.role == TextureRoleEnum::AS_DEPTH ? replacement : nullptr;
     entry.desc.size = size;
+    entry.desc.depth = depth;
     entry.contentsInitialized = false;
     entry.currentColorState = stateForLayout(RenderGraphResourceLayout::Undefined, false);
     entry.currentDepthState = stateForLayout(RenderGraphResourceLayout::Undefined, true);

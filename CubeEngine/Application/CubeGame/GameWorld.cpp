@@ -1,6 +1,7 @@
 #include "GameWorld.h"
 #include "GameState.h"
 #include "Game/EditorCamera.h"
+#include "Rendering/GraphicsRenderer.h"
 #include "EngineSrc/3D/Terrain/GameMap.h"
 #include "EngineSrc/3D/Terrain/GameMapConfig.h"
 #include "EngineSrc/Event/EventMgr.h"
@@ -209,6 +210,9 @@ void GameWorld::onFrameUpdate(float delta)
 		EditorCamera* editor = m_player ? m_player->editorCamera() : nullptr;
 		const vec3* focus = editor && viewCamera == editor && editor->mode() == EditorCamera::Mode::CityBuilder
 			? &editor->focusPosition() : nullptr;
+		auto& gi = GraphicsRenderer::shared()->renderSettings().sdfgi();
+		gi.hasFocus = focus != nullptr;
+		if (focus) gi.focus = *focus;
 		m_terrainRuntime->update(viewerPosition, m_mainRoot, delta, focus);
 	}
 	if (m_railSystem)
@@ -483,6 +487,11 @@ GameUISystem *GameWorld::getMainMenu() const
 
 void GameWorld::unloadGame()
 {
+	auto& gi = GraphicsRenderer::shared()->renderSettings().sdfgi();
+	gi.hasFocus = false;
+	gi.freeze = false;
+	gi.debugView = SDFGIDebugView::None;
+	++gi.resetIndex;
 	GameState::shared()->returnToBuilder();
 	m_vegetation.reset();
 	if (m_terrainRuntime)
@@ -508,6 +517,7 @@ void GameWorld::setCurrentState(const int &currentState)
 	m_currentState = currentState;
 	if (currentState == GAME_STATE_RUNNING)
 	{
+		++GraphicsRenderer::shared()->renderSettings().sdfgi().resetIndex;
 		GameState::shared()->returnToBuilder();
 		m_mainMenu->refreshCursorAndCrosshair();
 	}

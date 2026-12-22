@@ -60,7 +60,10 @@ bool checkConfig()
 
     std::ofstream("EngineConfig.json") << R"({
         "Engine":"CubeEngine","Window":{"Width":1280,"Height":720,"IsFullScreen":true,"BorderlessFullscreen":true},
-        "Rendering":{"RenderThreadEnable":false,"ShadowEnable":false,"AAEnable":false,"SkyEnable":true},
+        "Rendering":{"RenderThreadEnable":false,"ShadowEnable":false,"AAEnable":false,"SkyEnable":true,"GIMethod":"SDFGI","GIEnable":true,
+                     "SDFGI":{"HorizontalRange":33,"VerticalRange":17,"VoxelsPerMeter":3,"MaxRaySteps":61,
+                              "RaysPerPixel":2,"MaxRayDistance":42,"HistoryWeight":0.75,"NormalBias":1.25,
+                              "EdgeFadeDistance":2,"Intensity":1.5,"Future":17}},
         "Asset":{"SearchPaths":[
             {"Path":"local","Type":"discrete"},
             {"Path":"z.pkg","Type":"package"},
@@ -108,6 +111,7 @@ bool checkConfig()
     EngineConfig saved;
     if (!saved.unserialize(root) || saved.m_language != "English" || !saved.m_isGraphicsDebugCheck ||
         !saved.m_shaderDebug.enabled || !saved.m_shaderDebug.disableOptimization ||
+        !saved.m_renderSettings.sdfgiEnabled() || saved.m_renderSettings.ssgiEnabled() ||
         saved.m_renderSettings.renderThreadEnabled() ||
         saved.m_renderSettings.shadowsEnabled() || saved.m_renderSettings.aaEnabled() ||
         saved.m_searchPaths.size() != 4 ||
@@ -123,7 +127,27 @@ bool checkConfig()
     rapidjson::Document doc;
     doc.Parse(text.c_str());
     if (doc.HasParseError() || !doc.HasMember("Future") || doc["Future"]["Keep"].GetInt() != 42 ||
-        !doc["Rendering"]["SkyEnable"].GetBool())
+        !doc["Rendering"]["SkyEnable"].GetBool() || doc["Rendering"]["GIMethod"] != "SDFGI" ||
+        !doc["Rendering"]["GIEnable"].GetBool())
+        return false;
+    const auto& gi = saved.m_renderSettings.sdfgi();
+    const auto grid = gi.volume.gridSize();
+    if (grid.width != 99 || grid.height != 51 || grid.cellSize != 1.f / 3 ||
+        gi.maxRaySteps != 61 || gi.raysPerPixel != 2 || gi.maxRayDistance != 42 ||
+        gi.historyWeight != 0.75f || gi.normalBias != 1.25f || gi.edgeFadeDistance != 2 ||
+        gi.intensity != 1.5f || doc["Rendering"]["SDFGI"]["Future"].GetInt() != 17)
+        return false;
+    saved.m_renderSettings.sdfgi().volume.voxelsPerMeter = 16;
+    saved.m_renderSettings.sdfgi().historyWeight = 0.99f;
+    saved.m_renderSettings.setGIMethod(GIMethod::SSGI);
+    if (!saved.serializeOptions(root) || !saved.unserialize(root) ||
+        !saved.m_renderSettings.ssgiEnabled() || saved.m_renderSettings.sdfgiEnabled() ||
+        saved.m_renderSettings.sdfgi().volume.gridSize().width != 256 ||
+        saved.m_renderSettings.sdfgi().historyWeight != 0.99f)
+        return false;
+    if (SDFGIVolumeSettings{4.f, 4.f, 0.25f}.gridSize().width < 2) return false;
+    saved.m_renderSettings.setGIEnabled(false);
+    if (saved.m_renderSettings.ssgiEnabled() || saved.m_renderSettings.sdfgiEnabled())
         return false;
 
     std::ofstream("EngineConfig.json") << R"({

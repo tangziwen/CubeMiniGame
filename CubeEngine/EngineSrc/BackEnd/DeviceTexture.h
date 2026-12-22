@@ -17,6 +17,7 @@ enum class TextureUsageEnum
 {
 	SAMPLE_ONLY,
 	SAMPLE_AND_ATTACHMENT,
+    SAMPLE_AND_STORAGE,
 	
 };
 	
@@ -27,6 +28,7 @@ struct DeviceTextureDesc
     ImageFormat format = ImageFormat::RGBA8_UNorm;
     TextureRoleEnum role = TextureRoleEnum::AS_COLOR;
     TextureUsageEnum usage = TextureUsageEnum::SAMPLE_AND_ATTACHMENT;
+    uint32_t depth = 1;
 };
 
 struct ImageMetaInfo
@@ -37,6 +39,7 @@ struct ImageMetaInfo
 	int dds_mipMapLevel;
 	bool samplesLinearColor = false; // HDR or hardware-decoded sRGB color input.
 	ImageFormat m_imageFormat;
+    uint32_t depth = 1;
 };
 
 

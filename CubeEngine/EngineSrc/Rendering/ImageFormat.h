@@ -20,6 +20,7 @@ enum class ImageFormat
     RGB16_Float,
     D32_Float,
     D32_Float_S8_UInt,
+    R32_UInt,
 };
 size_t ImageFormatGetSize(ImageFormat format);
 bool ImageFormatIsDepth(ImageFormat format);

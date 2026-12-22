@@ -17,6 +17,9 @@
 #include "Technique/MaterialPool.h"
 
 #include "SOIL2/stb_image.h"
+#include "SOIL2/stb_image_write.h"
+#include <filesystem>
+#include <fstream>
 #include "vk/DeviceTextureVK.h"
 #include "vk/DeviceShaderCollectionVK.h"
 #include "vk/DeviceBufferVK.h"
@@ -654,6 +657,8 @@ VkApplicationInfo appInfo = {};
         SwapChainCreateInfo.imageColorSpace  = GetSurfaceFormat().colorSpace;
         SwapChainCreateInfo.imageExtent      = SurfaceCaps.currentExtent;
         SwapChainCreateInfo.imageUsage       = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+        if (SurfaceCaps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
+            SwapChainCreateInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         SwapChainCreateInfo.preTransform     = SurfaceCaps.currentTransform;
         SwapChainCreateInfo.imageArrayLayers = 1;
         SwapChainCreateInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -1089,6 +1094,7 @@ VkApplicationInfo appInfo = {};
             return VK_FORMAT_D24_UNORM_S8_UINT;
         case ImageFormat::D16_UNorm_S8_UInt:
             return VK_FORMAT_D16_UNORM_S8_UINT;
+        case ImageFormat::R32_UInt: return VK_FORMAT_R32_UINT;
         case ImageFormat::RGBA16_Float:
             return VK_FORMAT_R16G16B16A16_SFLOAT;
         case ImageFormat::RGB16_UNorm: return VK_FORMAT_R16G16B16_UNORM;
@@ -1234,6 +1240,47 @@ bool VKRenderBackEnd::recreateSwapChain()
     return true;
 }
 
+bool VKRenderBackEnd::requestScreenshot(const std::string& path)
+{
+    waitForFrameResources();
+    const auto format = GetSurfaceFormat().format;
+    if (path.empty() || !m_screenshotPath.empty() || !(GetSurfaceCaps().supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+        return false;
+    if (format != VK_FORMAT_B8G8R8A8_UNORM && format != VK_FORMAT_B8G8R8A8_SRGB &&
+        format != VK_FORMAT_R8G8B8A8_UNORM && format != VK_FORMAT_R8G8B8A8_SRGB) return false;
+    m_screenshotPath = path;
+    return true;
+}
+
+static void copyPresentedFrame(VkCommandBuffer cmd, VkImage image, VkExtent2D size, VkBuffer buffer)
+{
+    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    barrier.image = image;
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    barrier.oldLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         0, 0, nullptr, 0, nullptr, 1, &barrier);
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {size.width, size.height, 1};
+    vkCmdCopyImageToBuffer(cmd, image, barrier.newLayout, buffer, 1, &region);
+    std::swap(barrier.oldLayout, barrier.newLayout);
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.dstAccessMask = 0;
+    VkBufferMemoryBarrier host{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+    host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    host.srcQueueFamilyIndex = host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    host.buffer = buffer;
+    host.size = VK_WHOLE_SIZE;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                         0, 0, nullptr, 1, &host, 1, &barrier);
+}
+
 bool VKRenderBackEnd::executeCommandList(const DeviceCommandList& list)
 {
     if (!list.isReady()) return false;
@@ -1241,12 +1288,47 @@ bool VKRenderBackEnd::executeCommandList(const DeviceCommandList& list)
     m_renderPath->prepare(command);
     command->startRecord();
     if (!command->executeCommandList(list)) return false;
+    VkBuffer readback = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    const auto size = GetSurfaceCaps().currentExtent;
+    const size_t bytes = size_t(size.width) * size.height * 4;
+    if (!m_screenshotPath.empty())
+    {
+        createVKBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, readback, memory);
+        copyPresentedFrame(command->getVK(), m_images[m_imageIndex], size, readback);
+    }
     command->endRecord();
     endFrame(m_renderPath);
 
     // One frame owns the mutable device buffers until its fence signals.
     VkFence fence = imagesInFlight[m_imageIndex];
     VK_CHECK_RESULT(vkWaitForFences(m_device, 1, &fence, VK_TRUE, UINT64_MAX));
+    if (readback)
+    {
+        void* data = nullptr;
+        VK_CHECK_RESULT(vkMapMemory(m_device, memory, 0, bytes, 0, &data));
+        auto* pixels = static_cast<unsigned char*>(data);
+        const auto format = GetSurfaceFormat().format;
+        const bool bgra = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_B8G8R8A8_UNORM;
+        for (size_t offset = 0; offset < bytes; offset += 4)
+        {
+            if (bgra) std::swap(pixels[offset], pixels[offset + 2]);
+            pixels[offset + 3] = 255;
+        }
+        std::ofstream file(std::filesystem::u8path(m_screenshotPath), std::ios::binary);
+        auto write = [](void* out, void* chunk, int length)
+        {
+            static_cast<std::ofstream*>(out)->write(static_cast<const char*>(chunk), length);
+        };
+        const bool encoded = file && stbi_write_png_to_func(write, &file, size.width, size.height, 4, pixels, size.width * 4);
+        file.close();
+        if (!encoded || !file) tlogError("Cannot save screenshot %s", m_screenshotPath.c_str());
+        vkUnmapMemory(m_device, memory);
+        vkDestroyBuffer(m_device, readback, nullptr);
+        vkFreeMemory(m_device, memory, nullptr);
+        m_screenshotPath.clear();
+    }
     return true;
 }
 
@@ -1559,14 +1641,14 @@ const VkSurfaceFormatKHR& VKRenderBackEnd::GetSurfaceFormat() const
     }
 
 void VKRenderBackEnd::createImage(uint32_t width, uint32_t height, VkFormat format, VkImageTiling tiling,
-	VkImageUsageFlags usage, VkMemoryPropertyFlags properties, VkImage& image, VkDeviceMemory& imageMemory, int mipLevels)
+	VkImageUsageFlags usage, VkMemoryPropertyFlags properties, VkImage& image, VkDeviceMemory& imageMemory, int mipLevels, uint32_t depth)
 {
     VkImageCreateInfo imageInfo{};
     imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    imageInfo.imageType = VK_IMAGE_TYPE_2D;
+    imageInfo.imageType = depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
     imageInfo.extent.width = width;
     imageInfo.extent.height = height;
-    imageInfo.extent.depth = 1;
+    imageInfo.extent.depth = depth;
     imageInfo.mipLevels = mipLevels;
     imageInfo.arrayLayers = 1;
     imageInfo.format = format;
@@ -1630,13 +1712,13 @@ void VKRenderBackEnd::createTextureSampler()
     }
 }
 
-VkImageView VKRenderBackEnd::createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags,int baseMipLevel, int levelCount, VkComponentSwizzle alpha)
+VkImageView VKRenderBackEnd::createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags,int baseMipLevel, int levelCount, VkComponentSwizzle alpha, uint32_t depth)
 	{
     VkImageViewCreateInfo viewInfo{};
     viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
     viewInfo.image = image;
     viewInfo.components.a = alpha;
-    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    viewInfo.viewType = depth > 1 ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D;
     viewInfo.format = format;
     if(aspectFlags==0)
     {
@@ -1712,10 +1794,15 @@ void VKRenderBackEnd::initDevice(GLFWwindow * window)
 
     DeviceTexture* VKRenderBackEnd::createTexture_imp(const DeviceTextureDesc& desc)
     {
-        if(!desc.width || !desc.height || desc.format == ImageFormat::Surface
+        if(!desc.width || !desc.height || !desc.depth
+            || (desc.depth > 1 && (desc.usage == TextureUsageEnum::SAMPLE_AND_ATTACHMENT || desc.role == TextureRoleEnum::AS_DEPTH))
+            || (desc.usage == TextureUsageEnum::SAMPLE_AND_STORAGE && desc.role == TextureRoleEnum::AS_DEPTH)
+            || desc.format == ImageFormat::Surface
             || ImageFormatIsDepth(desc.format) != (desc.role == TextureRoleEnum::AS_DEPTH)) return nullptr;
         VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        if(desc.usage == TextureUsageEnum::SAMPLE_AND_ATTACHMENT)
+        if(desc.usage == TextureUsageEnum::SAMPLE_AND_STORAGE)
+            usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        else if(desc.usage == TextureUsageEnum::SAMPLE_AND_ATTACHMENT)
         {
             usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
             usage |= desc.role == TextureRoleEnum::AS_DEPTH ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
@@ -1723,15 +1810,16 @@ void VKRenderBackEnd::initDevice(GLFWwindow * window)
         }
         VkImageFormatProperties properties{};
         const auto result = vkGetPhysicalDeviceImageFormatProperties(GetPhysDevice(), getFormat(desc.format),
-            VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, usage, 0, &properties);
-        if(result != VK_SUCCESS || desc.width > properties.maxExtent.width || desc.height > properties.maxExtent.height)
+            desc.depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, usage, 0, &properties);
+        if(result != VK_SUCCESS || desc.width > properties.maxExtent.width || desc.height > properties.maxExtent.height
+            || desc.depth > properties.maxExtent.depth)
         {
-            tlogError("Unsupported empty texture format/usage/extent: format=%u, size=%ux%u.",
-                static_cast<unsigned>(desc.format), desc.width, desc.height);
+            tlogError("Unsupported empty texture format/usage/extent: format=%u, size=%ux%ux%u.",
+                static_cast<unsigned>(desc.format), desc.width, desc.height, desc.depth);
             return nullptr;
         }
         auto texture = new DeviceTextureVK();
-        texture->initEmpty(desc.width, desc.height, desc.format, desc.role, desc.usage, 1, VK_IMAGE_LAYOUT_UNDEFINED);
+        texture->initEmpty(desc.width, desc.height, desc.format, desc.role, desc.usage, 1, VK_IMAGE_LAYOUT_UNDEFINED, desc.depth);
         return texture;
     }
 

@@ -1287,16 +1287,27 @@ void testOwnedEmptyTexture()
     expect(backend.destroyedTextures == 1, "repeated clear must not destroy borrowed or already released textures");
 
     backend.setFrameWait([] {});
+    desc.depth = 0;
+    expect(!graph.createTexture(desc).isValid(), "volume depth cannot be zero");
+    desc.depth = 17;
+    desc.format = ImageFormat::R32_UInt;
+    desc.usage = TextureUsageEnum::SAMPLE_AND_STORAGE;
     auto resized = graph.createTexture(desc);
+    expect(backend.lastTextureDesc.depth == 17 && backend.lastTextureDesc.usage == desc.usage &&
+        backend.lastTextureDesc.format == desc.format && ImageFormatGetSize(desc.format) == 4,
+        "storage volume must preserve format, usage and depth");
     auto* oldTexture = resized->get<DeviceTexture>();
     importTexture(graph, source, "Borrowed");
     graph.resizeOwnedTexture(resized, vec2(91, 73));
+    expect(backend.lastTextureDesc.depth == 17, "resizing a volume must preserve its depth");
+    graph.resizeOwnedTexture(resized, vec2(91, 73), 31);
+    expect(backend.lastTextureDesc.depth == 31 && resized->desc.depth == 31, "volume depth can change independently");
     expect(oldTexture != resized->get<DeviceTexture>() && backend.destroyedTextures == 1,
         "resizing preserves the previous frame's texture until handoff");
     graph.clearResources();
     expect(backend.destroyedTextures == 1, "clearing a live graph only retires its owned textures");
     backend.releaseRetiredResources();
-    expect(backend.destroyedTextures == 3, "the old and replacement textures retire once while borrowed textures survive");
+    expect(backend.destroyedTextures == 4, "the old and replacement textures retire once while borrowed textures survive");
     backend.setFrameWait({});
 }
 

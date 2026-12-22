@@ -62,8 +62,9 @@ bool toVkState(const DeviceTextureState& state, VkImageLayout& layout, VkPipelin
 
 	switch(state.usage)
 	{
-	case DeviceTextureUsage::FragmentShaderRead:
-		stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+	case DeviceTextureUsage::SampledShaderRead:
+		// RenderGraph sampled color and depth accesses are shared by raster and compute passes.
+		stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
 		access = VK_ACCESS_SHADER_READ_BIT;
 		return true;
 	case DeviceTextureUsage::ComputeStorageRead:

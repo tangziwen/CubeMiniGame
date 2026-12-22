@@ -75,7 +75,7 @@ void DeviceTextureVK::useOpaqueSampledView()
     if (m_opaqueSampledView) return;
     auto backend = VKRenderBackEnd::shared();
     m_opaqueSampledView = backend->createImageView(m_textureImage, backend->getFormat(m_metaInfo.m_imageFormat),
-        VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_COMPONENT_SWIZZLE_ONE);
+        VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_COMPONENT_SWIZZLE_ONE, m_metaInfo.depth);
 }
 
 const VkImageView DeviceTextureVK::getImageView()
@@ -254,7 +254,7 @@ VkImageAspectFlags DeviceTextureVK::getImageAspectFlag()
     return flag;
 }
 
-void DeviceTextureVK::initEmpty(size_t texWidth, size_t texHeight, ImageFormat format, TextureRoleEnum texRole, TextureUsageEnum texUsage, int mipLevels, int initLayout)
+void DeviceTextureVK::initEmpty(size_t texWidth, size_t texHeight, ImageFormat format, TextureRoleEnum texRole, TextureUsageEnum texUsage, int mipLevels, int initLayout, uint32_t depth)
 {
 
     auto backEnd = VKRenderBackEnd::shared();
@@ -267,6 +267,7 @@ void DeviceTextureVK::initEmpty(size_t texWidth, size_t texHeight, ImageFormat f
 	m_metaInfo.height = texHeight;
     m_textureRole = texRole;
 	m_textureUsage = texUsage;
+    m_metaInfo.depth = depth;
     VkBuffer stagingBuffer = VK_NULL_HANDLE;
     VkDeviceMemory stagingBufferMemory = VK_NULL_HANDLE;
     VkFormat vkformat = backEnd->getFormat(format);
@@ -286,6 +287,9 @@ void DeviceTextureVK::initEmpty(size_t texWidth, size_t texHeight, ImageFormat f
     		m_isDepth = true;
     	}
         break;
+    case TextureUsageEnum::SAMPLE_AND_STORAGE:
+        usageFlag |= VK_IMAGE_USAGE_STORAGE_BIT;
+        break;
     case TextureUsageEnum::SAMPLE_AND_ATTACHMENT:
         if(m_textureRole == TextureRoleEnum::AS_COLOR)
         {
@@ -303,7 +307,7 @@ void DeviceTextureVK::initEmpty(size_t texWidth, size_t texHeight, ImageFormat f
     {
         mipLevels = static_cast<uint32_t>(std::floor(std::log2(std::max(texWidth, texHeight)))) + 1;
     }
-    backEnd->createImage(texWidth, texHeight, vkformat, VK_IMAGE_TILING_OPTIMAL, usageFlag | VK_IMAGE_USAGE_SAMPLED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_textureImage, m_textureImageMemory, mipLevels);
+    backEnd->createImage(texWidth, texHeight, vkformat, VK_IMAGE_TILING_OPTIMAL, usageFlag | VK_IMAGE_USAGE_SAMPLED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, m_textureImage, m_textureImageMemory, mipLevels, depth);
     
 	//set layout
     if (initLayout == -1)
@@ -362,13 +366,14 @@ void DeviceTextureVK::initEmpty(size_t texWidth, size_t texHeight, ImageFormat f
     }
     else
     {
-        m_textureImageView = backEnd->createImageView(m_textureImage, vkformat, flag);
+        m_textureImageView = backEnd->createImageView(m_textureImage, vkformat, flag, 0, 1, VK_COMPONENT_SWIZZLE_IDENTITY, depth);
     }
     
     VkSamplerCreateInfo samplerInfo{};
     samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    samplerInfo.magFilter = VK_FILTER_LINEAR;
-    samplerInfo.minFilter = VK_FILTER_LINEAR;
+    const bool integerFormat = format == ImageFormat::R32_UInt;
+    samplerInfo.magFilter = integerFormat ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+    samplerInfo.minFilter = samplerInfo.magFilter;
     samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
     samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
@@ -378,7 +383,7 @@ void DeviceTextureVK::initEmpty(size_t texWidth, size_t texHeight, ImageFormat f
     samplerInfo.unnormalizedCoordinates = VK_FALSE;
     samplerInfo.compareEnable = VK_FALSE;
     samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
-    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    samplerInfo.mipmapMode = integerFormat ? VK_SAMPLER_MIPMAP_MODE_NEAREST : VK_SAMPLER_MIPMAP_MODE_LINEAR;
 
     if (vkCreateSampler(backEnd->getDevice(), &samplerInfo, nullptr, &m_sampler) != VK_SUCCESS) {
         abort();

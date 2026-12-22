@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <set>
+#include <map>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -177,6 +178,32 @@ void checkShader(const fs::path& path, const std::string& source, Stage stage, b
         checkMember(material, "TU_ShadowCascadeCount", 336, sizeof(int));
         expect(names["TU_ShadowMap"].binding == 8 && names["TU_ShadowMap"].arraySize == 3, "CSM array");
     }
+    if (file == "SDFGI.hlsl")
+    {
+        const std::map<std::string, std::set<int>> expected = {
+            {"ClearKeys", {0,7}}, {"Inject", {0,1,7}}, {"Resolve", {0,1,2,3,4,6,7}},
+            {"DistanceX", {0,6,8}}, {"DistanceY", {0,7,8}}, {"DistanceZ", {0,6,7,8}},
+            {"ClearHistory", {0,9}}, {"Trace", {0,1,3,5,6,8,9,10,12,13,12 + DeviceShaderVK::SamplerBindingOffset}},
+            {"Composite", {0,1,2,3,4,10,11,12,13,12 + DeviceShaderVK::SamplerBindingOffset}}, {"Visualize", {0,5,6,8,11}}};
+        std::set<int> slots;
+        for (auto& pair : names) slots.insert(pair.second.binding);
+        expect(slots == expected.at(entryName), entryName + " SDFGI bindings");
+        if (names.count("frame"))
+        {
+            checkMember(names["frame"], "origin", 384, 16);
+            checkMember(names["frame"], "lightColor", 640, 128);
+            checkMember(names["frame"], "ibl", 768, 16);
+            checkMember(names["frame"], "sampling", 800, 16);
+        }
+        for (const auto& image : resources.storage_images)
+        {
+            const auto& info = module.get_type(image.type_id).image;
+            const bool volume = module.get_decoration(image.id, spv::DecorationBinding) < 9;
+            expect(info.dim == (volume ? spv::Dim3D : spv::Dim2D) &&
+                info.format == (volume ? spv::ImageFormatR32ui : spv::ImageFormatRgba16f),
+                entryName + " storage texture dimension and format");
+        }
+    }
     if (file == "BrightPass.hlsl")
     {
         checkMember(names["t_shaderUnifom"], "TU_OutSize", 8, sizeof(vec2));
@@ -203,11 +230,18 @@ int main(int argc, char** argv)
         if (entry.path().extension() != ".hlsl") continue;
         std::ifstream file(entry.path(), std::ios::binary);
         const std::string source((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-        constexpr Stage stages[] = {
+        std::vector<Stage> stages = {
             {DeviceShaderType::VertexShader, "VSMain"},
             {DeviceShaderType::FragmentShader, "PSMain"},
             {DeviceShaderType::ComputeShader, "CSMain"}
         };
+        if (entry.path().filename() == "SDFGI.hlsl")
+        {
+            stages.clear();
+            for (const char* name : {"ClearKeys", "Inject", "Resolve", "DistanceX", "DistanceY",
+                                    "DistanceZ", "ClearHistory", "Trace", "Composite", "Visualize"})
+                stages.push_back({DeviceShaderType::ComputeShader, name});
+        }
         const int before = count;
         for (const Stage& stage : stages)
         {

@@ -136,6 +136,7 @@ struct RenderGraphResourceDesc
 	TextureUsageEnum usage = TextureUsageEnum::SAMPLE_AND_ATTACHMENT;
 	vec2 size = vec2(0, 0);
 	bool imported = true;
+	uint32_t depth = 1;
 	RenderGraphResourceLayout initialColorLayout = RenderGraphResourceLayout::ColorAttachment;
 	RenderGraphResourceLayout initialDepthLayout = RenderGraphResourceLayout::DepthAttachment;
 };
@@ -274,7 +275,9 @@ public:
 	void drawQueue(RenderQueue* renderQueue, MaterialTechniqueType techniqueType = MaterialTechniqueType::Default);
 	void drawSceneQueue(MaterialTechniqueType techniqueType = MaterialTechniqueType::Default);
 	bool bindItemUniform(uint32_t binding, const void* data, size_t size);
-	void bindTexture(uint32_t binding, RenderGraphResourceHandle resource);
+	bool bindMaterialUniform(uint32_t binding, const void* data, size_t size);
+    void bindStorageImage(uint32_t binding, RenderGraphResourceHandle resource);
+    void bindTexture(uint32_t binding, RenderGraphResourceHandle resource);
 	void bindTextures(uint32_t binding, const std::vector<RenderGraphResourceHandle>& resources);
 	void drawScreenQuad();
 	void drawSphere();
@@ -392,7 +395,7 @@ public:
 	RenderGraphResourceHandle createTexture(const RenderGraphResourceDesc& desc);
 	RenderGraphResourceHandle createTexture(const RenderGraphResourceDesc& desc, const unsigned char* pixels);
 	// Borrowed until clearResources(); compiled stages are released before these shaders.
-	DeviceShaderCollection* createComputeShader(const std::string& path);
+	DeviceShaderCollection* createComputeShader(const std::string& path, const std::string& entry = "CSMain");
 	RenderGraphPassHandle addRasterPass(const RenderGraphRasterPassDesc& desc, std::function<void(RenderGraphPassContext&)> execute = nullptr);
 	RenderGraphPassHandle addFullscreenPass(const RenderGraphRasterPassDesc& desc, std::function<void(RenderGraphPassContext&)> execute = nullptr);
 	RenderGraphPassHandle addComputePass(const RenderGraphComputePassDesc& desc, std::function<void(RenderGraphPassContext&)> execute = nullptr);
@@ -410,6 +413,7 @@ public:
 	void resizeOwnedFrameBuffers(vec2 size);
     void resizeOwnedFrameBuffer(RenderGraphResourceHandle target, vec2 size);
     void resizeOwnedTexture(RenderGraphResourceHandle target, vec2 size);
+    void resizeOwnedTexture(RenderGraphResourceHandle target, vec2 size, uint32_t depth);
     void refreshSwapChainFrameBuffers(std::vector<RenderGraphResourceHandle>& targets);
 	void setResourceLayout(RenderGraphResourceHandle handle, RenderGraphResourceLayout colorLayout, RenderGraphResourceLayout depthLayout = RenderGraphResourceLayout::Unknown);
 	DeviceFrameBuffer* passFrameBuffer(RenderGraphPassHandle handle) const;

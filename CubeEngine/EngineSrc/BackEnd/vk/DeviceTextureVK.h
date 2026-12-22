@@ -20,7 +20,7 @@ public:
 	const VkSampler getSampler();
 	bool getIsDepth();
 	void initDataRaw(const unsigned char * buff, size_t w, size_t h, ImageFormat format);
-	void initEmpty(size_t w, size_t h, ImageFormat format, TextureRoleEnum rtFlag = TextureRoleEnum::AS_COLOR, TextureUsageEnum texUsage = TextureUsageEnum::SAMPLE_ONLY,int mipLevels = 1, int initLayout = -1);
+	void initEmpty(size_t w, size_t h, ImageFormat format, TextureRoleEnum rtFlag = TextureRoleEnum::AS_COLOR, TextureUsageEnum texUsage = TextureUsageEnum::SAMPLE_ONLY,int mipLevels = 1, int initLayout = -1, uint32_t depth = 1);
 	void generateMipmaps(VkImage image, VkFormat imageFormat, int32_t texWidth, int32_t texHeight, uint32_t mipLevels);
 	VkImageAspectFlags getImageAspectFlag();
 private:

@@ -26,8 +26,8 @@ bool configureComputeMaterial(RenderGraphPassContext& graphContext, ShadingParam
 	material->setShadingParams(params);
 	material->updateMaterialDescriptorSet();
 	material->updateUniform();
-	descriptor->updateDescriptorByBindingAsStorageImage(1, input->get<DeviceTexture>());
-	descriptor->updateDescriptorByBindingAsStorageImage(2, output->get<DeviceTexture>());
+	graphContext.bindStorageImage(1, input);
+	graphContext.bindStorageImage(2, output);
 	graphContext.bindSinglePipelineDescriptorCompute();
 	return true;
 }

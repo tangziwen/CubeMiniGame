@@ -128,8 +128,8 @@ public:
     const VkPhysicalDevice& GetPhysDevice();
     const VulkanPhysicalDevices GetPhysDeviceWrapper();
     VkPhysicalDeviceProperties GetPhysDeviceProperties();
-	void createImage(uint32_t width, uint32_t height, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkMemoryPropertyFlags properties, VkImage& image, VkDeviceMemory& imageMemory, int mipLevels = 1);
-	VkImageView VKRenderBackEnd::createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags = VK_IMAGE_ASPECT_COLOR_BIT,int baseMipLevel = 0, int levelCount = 1, VkComponentSwizzle alpha = VK_COMPONENT_SWIZZLE_IDENTITY);
+	void createImage(uint32_t width, uint32_t height, VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, VkMemoryPropertyFlags properties, VkImage& image, VkDeviceMemory& imageMemory, int mipLevels = 1, uint32_t depth = 1);
+	VkImageView VKRenderBackEnd::createImageView(VkImage image, VkFormat format, VkImageAspectFlags aspectFlags = VK_IMAGE_ASPECT_COLOR_BIT,int baseMipLevel = 0, int levelCount = 1, VkComponentSwizzle alpha = VK_COMPONENT_SWIZZLE_IDENTITY, uint32_t depth = 1);
     void createVKBuffer(size_t size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties, VkBuffer&buffer, VkDeviceMemory& bufferMemory);
     DeviceMemoryPoolVK * getMemoryPool();
     DeviceTexture* createTexture_imp(const DeviceTextureDesc& desc) override;
@@ -157,6 +157,7 @@ public:
     void beginDebugRegion(VkCommandBuffer cmd, const char * labelStr);
     void endDebugRegion(VkCommandBuffer cmd);
     bool isSwapChainSRGB() const override;
+    bool requestScreenshot(const std::string& path) override;
     bool isWireframeRasterModeSupported() const override;
 
     void setIsEnableValidation(bool newVal) {m_isEnableValidation = newVal;};
@@ -229,6 +230,7 @@ private:
     VkCommandPool m_cmdBufPool;
     VkCommandPool m_generalCmdBufPool;
     std::vector<VkImage> m_images;
+    std::string m_screenshotPath;
     VkDevice m_device;
     unsigned m_gfxDevIndex;
     unsigned m_gfxQueueFamily;

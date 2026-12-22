@@ -33,6 +33,8 @@ public:
 	// Creates an empty texture in Undefined state; the caller owns it.
 	virtual DeviceTexture* createTexture_imp(const DeviceTextureDesc& desc) { return nullptr; }
 	virtual bool isSwapChainSRGB() const { return false; }
+    // Queue a PNG of the next presented frame, after screen composition.
+    virtual bool requestScreenshot(const std::string& path) { return false; }
 	virtual bool isWireframeRasterModeSupported() const { return false; }
 	virtual DeviceShaderCollection * createShader_imp() = 0;
 	virtual DeviceBuffer * createBuffer_imp() = 0;

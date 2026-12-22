@@ -23,6 +23,8 @@ struct UniformBufferObjectMat
     float4x4 TU_viewProjectInverted;
     float4 TU_camInfo;
     float2 TU_IBLGamma;
+    float TU_DiffuseIBLScale;
+    float TU_SpecularIBLScale;
 };
 ConstantBuffer<UniformBufferObjectMat> t_shaderUnifom : register(b0);
 
@@ -216,12 +218,16 @@ PSOutput PSMain(PSInput input)
     const float MAX_REFLECTION_LOD = 8.0;
     float3 reflectionVector = normalize(reflect(viewDir, normal));
 
-    float3 irradiance = dualParobolidSampleLOD(environmentMap, environmentMapSampler, normal, 0).rgb;
+    float3 ambientDiffuse = 0;
+    if (t_shaderUnifom.TU_DiffuseIBLScale > 0)
+    {
+        float3 irradiance = dualParobolidSampleLOD(environmentMap, environmentMapSampler, normal, 0).rgb;
+        irradiance = pow(max(irradiance, (float3)(0.0)), (float3)(t_shaderUnifom.TU_IBLGamma.x));
+        ambientDiffuse = diffuseColor * irradiance * t_shaderUnifom.TU_DiffuseIBLScale;
+    }
     float3 prefilteredColor = dualParobolidSampleLOD(prefilterMap, prefilterMapSampler, reflectionVector,Roughness *MAX_REFLECTION_LOD).rgb;
-    irradiance = pow(max(irradiance, (float3)(0.0)), (float3)(t_shaderUnifom.TU_IBLGamma.x));
     prefilteredColor = pow(max(prefilteredColor, (float3)(0.0)), (float3)(t_shaderUnifom.TU_IBLGamma.y));
-    float3 ambientDiffuse = diffuseColor * irradiance;
-    float3 ambientSpecular =  EnvBRDFApprox(F0, Roughness, NoV) * prefilteredColor;
+    float3 ambientSpecular =  EnvBRDFApprox(F0, Roughness, NoV) * prefilteredColor * t_shaderUnifom.TU_SpecularIBLScale;
     float3 ambient = (ambientDiffuse * AO + lerp(ambientSpecular, F0 * reflectColor, isHit) * AO);
 
     output.out_Color = float4(ambient, 1.0);

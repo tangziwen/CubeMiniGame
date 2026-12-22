@@ -2,6 +2,8 @@
 #include "GameUISystem.h"
 #include "Base/TranslationMgr.h"
 #include "Rendering/GraphicsRenderer.h"
+#include <algorithm>
+#include <cstdio>
 
 namespace tzw
 {
@@ -18,6 +20,7 @@ void OptionPanel::open()
 {
     auto* engine = Engine::shared();
     m_mode = engine->windowMode();
+    m_volume = GraphicsRenderer::shared()->renderSettings().sdfgi().volume;
     m_resolution = -1;
     auto size = engine->configuredWindowSize();
     for (int i = 0; i < std::size(Sizes); ++i)
@@ -58,7 +61,39 @@ void OptionPanel::fields(GUIWindow& f)
         f.addCheckBox(id, id, current, [&settings, setter](bool enabled) { (settings.*setter)(enabled); });
     };
     using Settings = std::remove_reference_t<decltype(settings)>;
-    toggle("SSGI", settings.ssgiEnabled(), &Settings::setSSGIEnabled);
+    toggle(u8"全局光照", settings.giEnabled(), &Settings::setGIEnabled);
+    f.addDropDown("giMethod", u8"全局光照算法",
+                  {{"SSGI", "SSGI", [&settings] { settings.setGIMethod(GIMethod::SSGI); }},
+                   {"SDFGI", "SDFGI", [&settings] { settings.setGIMethod(GIMethod::SDFGI); }}},
+                  settings.giMethod() == GIMethod::SDFGI ? "SDFGI" : "SSGI");
+    if (settings.sdfgiEnabled())
+    {
+        // Stage grid edits until Save so dragging a slider does not reallocate three volumes every frame.
+        f.addNumber("voxelsPerMeter", u8"每米体素数", m_volume.voxelsPerMeter,
+                    [this](float v) { m_volume.voxelsPerMeter = std::clamp(v, 0.25f, 16.f); });
+        f.addNumber("horizontalRange", u8"水平边长 (m)", m_volume.horizontalRange,
+                    [this](float v) { m_volume.horizontalRange = std::clamp(v, 4.f, 256.f); });
+        f.addNumber("verticalRange", u8"垂直高度 (m)", m_volume.verticalRange,
+                    [this](float v) { m_volume.verticalRange = std::clamp(v, 4.f, 256.f); });
+        auto grid = m_volume.gridSize();
+        char info[192];
+        std::snprintf(info, sizeof(info), u8"%d × %d × %d，%.1f cm/格\n三张体纹理约 %.1f MiB，保存后应用",
+                      grid.width, grid.height, grid.width, grid.cellSize * 100.f,
+                      grid.width * grid.width * grid.height * 12.0 / (1024 * 1024));
+        f.addNote(info);
+        if (m_volume.voxelsPerMeter * grid.cellSize > 1.00001f)
+            f.addNote(u8"单轴最多 256 格，已降低实际密度。缩小范围可提高精度。");
+        auto& gi = settings.sdfgi();
+        f.addInteger("raysPerPixel", u8"每采样点射线数", gi.raysPerPixel,
+                     [&gi](int v) { gi.raysPerPixel = std::clamp(v, 1, 4); });
+        f.addInteger("maxRaySteps", u8"最大追踪步数", gi.maxRaySteps,
+                     [&gi](int v) { gi.maxRaySteps = std::clamp(v, 1, 512); });
+        f.addNumber("maxRayDistance", u8"追踪距离 (m)", gi.maxRayDistance,
+                    [&gi](float v) { gi.maxRayDistance = std::clamp(v, 0.25f, 512.f); });
+        f.addSlider("historyWeight", u8"历史权重", gi.historyWeight, 0, 0.99f,
+                    [&gi](float v) { gi.historyWeight = v; });
+        f.addSlider("giIntensity", u8"间接光强度", gi.intensity, 0, 4, [&gi](float v) { gi.intensity = v; });
+    }
     toggle("SSR", settings.ssrEnabled(), &Settings::setSSREnabled);
     toggle("Bloom", settings.bloomEnabled(), &Settings::setBloomEnabled);
     toggle(u8"阴影", settings.shadowsEnabled(), &Settings::setShadowsEnabled);
@@ -73,6 +108,7 @@ void OptionPanel::fields(GUIWindow& f)
                     if (size.x != current.x || size.y != current.y || m_mode != engine->windowMode())
                         engine->changeScreenSetting(int(size.x), int(size.y), m_mode);
                     TranslationMgr::shared()->load(Languages[m_language]);
+                    GraphicsRenderer::shared()->renderSettings().sdfgi().volume = m_volume;
                     engine->saveConfig();
                     GameUISystem::shared()->setWindowShow(WindowType::OPTION_MENU, false);
                 });

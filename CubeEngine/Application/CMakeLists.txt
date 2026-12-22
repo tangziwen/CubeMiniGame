@@ -110,6 +110,8 @@ set(APP_SOURCES
     CubeGame/Vehicle.cpp
     CubeGame/VehicleBroswer.cpp
     CubeEditor/CubeEditor.cpp
+    CornellBoxEntry.cpp
+    CornellBoxEntry.h
     GameEntry.cpp
     PTMGame/PTMAlchemyDepartment.cpp
     PTMGame/PTMArmy.cpp

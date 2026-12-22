@@ -9,6 +9,7 @@ size_t tzw::ImageFormatGetSize(ImageFormat format)
     case ImageFormat::D16_UNorm: return 2;
     case ImageFormat::RGB8_UNorm:
     case ImageFormat::D16_UNorm_S8_UInt: return 3;
+    case ImageFormat::R32_UInt:
     case ImageFormat::RGBA8_UNorm:
     case ImageFormat::RGBA8_SNorm:
     case ImageFormat::D24_UNorm_S8_UInt:
