@@ -11,7 +11,7 @@
 #include <rapidjson/rapidjson.h>
 #include <rapidjson/document.h>
 
-#include "Rendering/GraphicsRenderer.h"
+#include "Texture/TextureMgr.h"
 #include "Utility/log/Log.h"
 #include "Utility/file/Tfile.h"
 
@@ -208,18 +208,6 @@ void GameItemMgr::loadFromFile(std::string filePath)
 				}
 			}
 
-			if(!gameItem->isSpecialFunctionItem()) 
-			{
-				auto part = new GamePart();
-				part->initFromItem(gameItem);
-
-				gameItem->m_thumbNail = new ThumbNail(part->getNode());
-				GraphicsRenderer::shared()->updateThumbNail(gameItem->m_thumbNail);
-				//Renderer::shared()->updateThumbNail(gameItem->m_thumbNail);
-			} else
-			{
-				gameItem->m_thumbNail = nullptr;
-			}
 			if(item.HasMember("Icon"))
 			{
 				gameItem->m_texture = TextureMgr::shared()->getByPath(item["Icon"].GetString());

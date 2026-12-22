@@ -125,6 +125,7 @@ bool EngineConfig::unserialize(const std::filesystem::path& rootDir)
 
     const rapidjson::Value& rendering = doc["Rendering"];
     RenderSettings& settings = config.m_renderSettings;
+    settings.setRenderThreadEnabled(readBool(rendering, "RenderThreadEnable", settings.renderThreadEnabled()));
     settings.setShadowsEnabled(readBool(rendering, "ShadowEnable", settings.shadowsEnabled()));
     settings.setAAEnabled(readBool(rendering, "AAEnable", settings.aaEnabled()));
     settings.setBloomEnabled(readBool(rendering, "BloomEnable", settings.bloomEnabled()));
@@ -156,6 +157,7 @@ bool EngineConfig::serializeOptions(const std::filesystem::path& rootDir) const
     getOption(doc, "Window", "Height").SetInt(m_height);
     getOption(doc, "Window", "IsFullScreen").SetBool(m_windowMode != WindowMode::Windowed);
     getOption(doc, "Window", "BorderlessFullscreen").SetBool(m_windowMode == WindowMode::Borderless);
+    getOption(doc, "Rendering", "RenderThreadEnable").SetBool(m_renderSettings.renderThreadEnabled());
     getOption(doc, "Rendering", "ShadowEnable").SetBool(m_renderSettings.shadowsEnabled());
     getOption(doc, "Rendering", "AAEnable").SetBool(m_renderSettings.aaEnabled());
     getOption(doc, "Rendering", "BloomEnable").SetBool(m_renderSettings.bloomEnabled());

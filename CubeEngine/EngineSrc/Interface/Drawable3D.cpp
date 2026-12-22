@@ -1,5 +1,5 @@
 #include "Drawable3D.h"
-#include "Rendering/DrawableProxy.h"
+#include "Rendering/DrawableRenderProxy.h"
 #include "../Technique/MaterialInstance.h"
 #include "../Scene/Scene.h"
 #include <algorithm>
@@ -22,6 +22,7 @@ Drawable3D::Drawable3D()
 
 DrawableState& Drawable3D::captureProxyState(DrawableFrame& frame)
 {
+    if (!m_drawableProxy) m_drawableProxy = std::make_shared<DrawableRenderProxy>();
     auto& entry = frame.entries.emplace_back();
     entry.proxy = m_drawableProxy;
     auto& state = entry.state;
@@ -34,6 +35,30 @@ DrawableState& Drawable3D::captureProxyState(DrawableFrame& frame)
     state.viewMask = m_renderViewMask;
     state.castShadow = m_castShadow;
     state.direct = !getIsAccpectOcTtree();
+    return state;
+}
+
+void Drawable3D::syncRenderProxy(DrawableFrame& frame)
+{
+    Mesh* mesh = getMesh();
+    if (mesh && m_material)
+        syncMeshProxy(frame, mesh);
+}
+
+DrawableState& Drawable3D::syncMeshProxy(DrawableFrame& frame, Mesh* mesh,
+    const std::shared_ptr<Mesh>& meshOwner)
+{
+    auto& state = captureProxyState(frame);
+    // Primitive colors are already stored in the vertex stream.
+    state.tint = vec4(1, 1, 1, 1);
+    if (m_proxyMesh != mesh || m_proxyMaterial != m_material)
+    {
+        auto& update = frame.updates.emplace_back();
+        update.proxy = m_drawableProxy;
+        update.sections.push_back({mesh, m_material, m_material->weak_from_this().lock(), meshOwner});
+        m_proxyMesh = mesh;
+        m_proxyMaterial = m_material;
+    }
     return state;
 }
 
@@ -108,12 +133,6 @@ bool Drawable3D::getIsHitable() const
 void Drawable3D::setIsHitable(bool val)
 {
 	m_isHitable = val;
-}
-
-void Drawable3D::setUpCommand(RenderCommand & command)
-{
-	Drawable::setUpCommand(command);
-	command.setOutlineColor(m_outlineColor);
 }
 
 int Drawable3D::setOctNodeIndex(int index)
@@ -236,11 +255,6 @@ void Drawable3D::setAcceptsRenderView(RenderViewType viewType, bool enabled)
 	{
 		m_renderViewMask &= ~viewMask;
 	}
-}
-
-void Drawable3D::getInstancedData(std::vector<InstanceRendereData> & instanceDataList)
-{
-    return;
 }
 
 Drawable3DGroup::Drawable3DGroup(Drawable3D **obj, int count)

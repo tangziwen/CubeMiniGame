@@ -32,7 +32,7 @@ namespace tzw
 		{
 			renderQueue->dispatch(m_selfRenderQueue, m_drawPassMask);
 		}
-        for(RenderCommand & a : m_selfRenderQueue->getList())
+        for(const RenderCommand& a : m_selfRenderQueue->getList())
         {
 
             //if(a.batchType() != RenderCommand::RenderBatchType::Single) continue;
@@ -129,17 +129,8 @@ namespace tzw
                 uniformStruct.tint = a.m_transInfo.tint;
             itemBuf.copyFrom(&uniformStruct, sizeof(uniformStruct));
             itemBuf.unMap();
-		    Mesh * mesh = nullptr;
-            if(a.batchType() != RenderCommand::RenderBatchType::Single)
-            {
-                mesh = a.getInstancedMesh()->getMesh();
-            }else
-            {
-                mesh = a.getMesh();
-            }
-            
-            DeviceBuffer* vbo = mesh->getArrayBuf()->bufferId();
-            DeviceBuffer* ibo = mesh->getIndexBuf()->bufferId();
+            auto* vbo = a.m_meshProxy.vertexBuffer;
+            auto* ibo = a.m_meshProxy.indexBuffer;
             if (vbo && ibo)
             {
                 bindPipeline(currPipeLine);
@@ -154,7 +145,7 @@ namespace tzw
                     m_list->append(DeviceCommandList::BindVertex{instanced->getInstanceBuf()->bufferId(), 1});
                     instanceCount = static_cast<uint32_t>(instanced->getInstanceSize());
                 }
-                drawElement(static_cast<uint32_t>(mesh->getIndicesSize()), instanceCount, 0, 0, 0);
+                drawElement(a.m_meshProxy.indexCount, instanceCount, 0, 0, 0);
             }
         }
     }

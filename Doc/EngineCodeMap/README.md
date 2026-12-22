@@ -18,7 +18,7 @@ Use the module list below to choose the smallest useful set of module files.
 ## Module Files
 
 - `2D.md`: retained UI, sprites, labels, world billboards, notifications, ImGui bridge, and old GUI widgets.
-- `3D.md`: 3D scene objects, terrain runtime, primitives, sky/shadow, particles, vegetation, and thumbnails.
+- `3D.md`: 3D scene objects, terrain runtime, primitives, sky/shadow, particles and vegetation.
 - `Action.md`: time-based `Node` mutation actions and action sequencing.
 - `AudioSystem.md`: audio playback wrappers, listener state, sound events, and one-shot sounds.
 - `BackEnd.md`: window/platform bridge, backend abstractions, Vulkan backend objects, and legacy GL backend objects.
@@ -35,7 +35,7 @@ Use the module list below to choose the smallest useful set of module files.
 - `Math.md`: vectors, matrices, quaternions, bounds, rays, planes, frustums, and rectangles.
 - `Mesh.md`: geometry storage, GPU buffer submission, ray intersection, AABB calculation, and instancing payloads.
 - `Rendering.md`: high-level render pipeline orchestration, render queues, post effects, and render-stage routing.
-- `Scene.md`: scene lifetime, root traversal, spatial culling, picking, and render-command collection.
+- `Scene.md`: scene lifetime, root traversal, gameplay queries, picking and proxy synchronization.
 - `ScriptPy.md`: Python embedding bridge, script lifecycle, input forwarding, and binding helpers.
 - `Shader.md`: shader program loading, macro injection, mutation variants, and backend shader collection creation.
 - `Technique.md`: material templates, material instances, shader parameters, render-state identity, and material pools.

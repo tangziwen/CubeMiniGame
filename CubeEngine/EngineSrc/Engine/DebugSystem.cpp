@@ -3,7 +3,6 @@
 #include "Scene/SceneMgr.h"
 #include "2D/LabelNew.h"
 #include "3D/Primitive/LinePrimitive.h"
-#include "Rendering/RenderQueues.h"
 #include "Technique/MaterialInstance.h"
 #include <algorithm>
 #include <cmath>
@@ -224,12 +223,12 @@ void buildFrustum(LinePrimitive* line, const vec3 corners[8], vec3 color)
 
 DebugSystem::DebugSystem()
 	:m_immediateLine(new LinePrimitive()),
-	m_wireframeQueue(new RenderQueue()),
 	m_debugWireframeMaterial(nullptr),
 	m_wireframeOverlayEnabled(true),
 	m_wireframeOverlayDepthTestEnabled(true),
 	m_wireframeOverlayColor(1, 1, 1)
 {
+    m_immediateLine->setIsAccpectOcTtree(false);
 }
 
 DebugSystem::~DebugSystem()
@@ -244,17 +243,15 @@ void DebugSystem::handleDraw(float dt)
 	removeDestroyRequestedPrimitives();
 }
 
-void DebugSystem::doRender(RenderQueue * queue,float dt)
+void DebugSystem::syncProxies(DrawableFrame& frame)
 {
-	if(m_immediateLine->getLineCount() > 0)
-	{
-		m_immediateLine->initBuffer();
-		m_immediateLine->submitDrawCmd(DrawPassType::GBuffer, queue, 0);
-	}
-	for(auto& primitive : m_retainedPrimitives)
-	{
-		primitive->submitDrawCmd(queue, 0);
-	}
+    if (m_immediateLine->getLineCount() > 0)
+    {
+        m_immediateLine->initBuffer();
+        m_immediateLine->syncRenderProxy(frame);
+    }
+    for (auto& primitive : m_retainedPrimitives)
+        primitive->syncProxies(frame);
 }
 
 void DebugSystem::destroyPrimitive(DebugPrimitive* primitive)
@@ -303,29 +300,6 @@ void DebugSystem::setWireframeOverlayColor(vec3 color)
 vec3 DebugSystem::getWireframeOverlayColor() const
 {
 	return m_wireframeOverlayColor;
-}
-
-RenderQueue* DebugSystem::buildWireframeQueue(const RenderQueue* sourceQueue)
-{
-	m_wireframeQueue->clearCommands();
-	if(!sourceQueue)
-	{
-		return m_wireframeQueue.get();
-	}
-
-	MaterialInstance* wireframeMaterial = getDebugWireframeMaterial();
-	for(auto& command : sourceQueue->getList())
-	{
-		if(!command.hasDrawPass(DrawPassType::DebugLayer))
-		{
-			continue;
-		}
-		RenderCommand overlayCommand = command;
-		overlayCommand.setMat(wireframeMaterial);
-		overlayCommand.setDrawPassMask(DrawPassType::DebugLayer);
-		m_wireframeQueue->addRenderCommand(overlayCommand, 0);
-	}
-	return m_wireframeQueue.get();
 }
 
 void DebugSystem::drawBoundingBox(AABB aabb, Matrix44 mat)

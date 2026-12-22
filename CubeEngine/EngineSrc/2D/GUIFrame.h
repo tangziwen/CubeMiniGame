@@ -14,7 +14,7 @@ public:
     static GUIFrame * create(vec4 color,vec2 size);
     static GUIFrame * create(vec4 color);
     static GUIFrame * create(vec2 size);
-	void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg) override;
+    void syncRenderProxy(DrawableFrame& frame) override;
 	void setContentSize(const vec2 &getContentSize) override;
     bool isInTheRect(vec2 touchPos);
 	void setColor(vec4 color) override;

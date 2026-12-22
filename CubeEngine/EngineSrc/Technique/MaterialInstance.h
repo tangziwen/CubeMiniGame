@@ -70,7 +70,7 @@ public:
 private:
 	void applyMaterial(Material * material);
 	Material * m_material;
-	std::unique_ptr<Material> m_uniqueMaterial;
+	std::shared_ptr<Material> m_uniqueMaterial;
 	ShadingParams m_shadingParams;
 	// bool m_isEnableAlphaTest;
 	std::string m_name;

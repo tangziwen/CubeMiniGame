@@ -1,4 +1,5 @@
 #include "GamePartRenderNode.h"
+#include "Rendering/DrawableRenderProxy.h"
 
 
 #include "GamePart.h"
@@ -25,65 +26,35 @@ namespace tzw
 		m_localAABB = GamePartRenderMgr::shared()->getPartLocalAABB(m_visualInfo);
 	}
 
-	void GamePartRenderNode::getInstancedData(std::vector<InstanceRendereData> & dataList)
-	{
-		if(!m_isVisible) return;
-		if(m_infoList.empty() || m_isNeedUpdateRenderInfo)
-		{
-			m_infoList.clear();
-			m_isNeedUpdateRenderInfo = false;
-			GamePartRenderMgr::shared()->getRenderInfo(true, this, m_visualInfo, m_partSurface,  m_infoList);
-		}
-		for(auto info : m_infoList)
-		{
-		
-			InstanceData instance;
-			vec3 normal = vec3(0, 1,0);
-			auto mat = getTransform();
-			instance.transform = mat;
-			instance.extraInfo = (m_isHovering?vec4(0.9, 0.8, 0.1, 1.0): m_color);
-			auto data = InstanceRendereData();
-			data.m_mesh = info.mesh;
-			data.material = info.material;
-			data.data = instance;
-			dataList.push_back(data);
-		}
-	}
-
 	void GamePartRenderNode::setColor(vec4 newColor)
 	{
 		m_color = newColor;
-		m_isNeedUpdateRenderInfo;
 	}
 
-	void GamePartRenderNode::submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg)
-	{
-		if(getIsVisible())
-		{
-			if(m_infoList.empty()  || m_isNeedUpdateRenderInfo)
-			{
-				m_infoList.clear();
-				GamePartRenderMgr::shared()->getRenderInfo(false, this, m_visualInfo, m_partSurface, m_infoList);
-				m_isNeedUpdateRenderInfo = false;
-			}
-			for(auto &info : m_infoList)
-			{
-				const DrawPassTypeMask drawPass = getDrawPassForRequest(info.material, requestedDrawPassMask);
-				if(drawPass == DrawPassType::Unset)
-				{
-					continue;
-				}
-				RenderCommand command(info.mesh, info.material,this,
-					drawPass);
-				setUpCommand(command);
-				if(m_renderMode == RenderMode::AFTER_DEPTH)
-				{
-					command.setDrawPassMask(DrawPassType::AfterDepthClear);
-				}
-				queues->addRenderCommand(command, requirementArg);
-			}
-		}
-	}
+    void GamePartRenderNode::syncRenderProxy(DrawableFrame& frame)
+    {
+        if (!getIsVisible()) return;
+        auto& state = captureProxyState(frame);
+        state.instancing = m_renderMode == RenderMode::COMMON;
+        if (state.instancing)
+            state.tint = m_isHovering ? vec4(0.9f, 0.8f, 0.1f, 1.0f) : m_color;
+        else
+            state.tint = vec4(1, 1, 1, 1);
+        if (m_renderMode == RenderMode::AFTER_DEPTH)
+        {
+            state.drawPassMask = DrawPassType::AfterDepthClear;
+            state.castShadow = false;
+        }
+
+        if (!m_infoList.empty() && !m_isNeedUpdateRenderInfo) return;
+        m_infoList.clear();
+        GamePartRenderMgr::shared()->getRenderInfo(state.instancing, this, m_visualInfo, m_partSurface, m_infoList);
+        auto& update = frame.updates.emplace_back();
+        update.proxy = m_drawableProxy;
+        for (const auto& info : m_infoList)
+            update.sections.push_back({info.mesh, info.material, info.material->weak_from_this().lock(), nullptr});
+        m_isNeedUpdateRenderInfo = false;
+    }
 
 	VisualInfo* GamePartRenderNode::getVisualInfo()
 	{
@@ -113,6 +84,7 @@ namespace tzw
 	void GamePartRenderNode::setSpecifiedMat(MaterialInstance* mat)
 	{
 		m_specifiedMat = mat;
+        m_isNeedUpdateRenderInfo = true;
 	}
 	MaterialInstance* GamePartRenderNode::getSpecifiedMat()
 	{
@@ -133,6 +105,7 @@ namespace tzw
 	void GamePartRenderNode::setState(std::string newState)
 	{
 		m_state = newState;
+        m_isNeedUpdateRenderInfo = true;
 	}
 	bool GamePartRenderNode::getIsHovering()
 	{

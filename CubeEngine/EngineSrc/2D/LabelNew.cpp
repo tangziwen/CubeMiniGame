@@ -179,17 +179,11 @@ void LabelNew::genMesh()
     m_mesh->finish();
 }
 
-void LabelNew::submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg)
+void LabelNew::syncRenderProxy(DrawableFrame& frame)
 {
-	if(getIsVisible() && m_atlas && !m_mesh->isEmpty())
-	{
-	    //m_material->setVar("color", getUniformColor());
-	    m_material->setTex("SpriteTexture",m_atlas->texture());
-	    RenderCommand command(m_mesh,m_material,this, DrawPassType::GUI);
-	    setUpTransFormation(command.m_transInfo);
-	    command.setZorder(getCustomRenderPriority());
-	    queues->addRenderCommand(command, requirementArg);
-    }
+    if (!m_atlas || m_mesh->isEmpty()) return;
+    m_material->setTex("SpriteTexture", m_atlas->texture());
+    syncGUIProxy(frame, m_mesh);
 }
 
 void LabelNew::initAtlas()

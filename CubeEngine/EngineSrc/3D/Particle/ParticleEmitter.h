@@ -18,15 +18,12 @@ public:
 		Y_FIXED,
 	};
 	ParticleEmitter(int maxSpawn);
-	void submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg) override;
-	void setUpTransFormation(TransformationInfo & info) override;
+    void syncRenderProxy(DrawableFrame& frame) override;
 	unsigned int getTypeId() override;
 	void addInitModule(ParticleEmitterModule* module);
 	void addUpdateModule(ParticleEmitterModule* module);
 	void logicUpdate(float dt) override;
 	Mesh * m_mesh{};
-	InstancedMesh * m_instancedMesh;
-	void pushCommand();
 	void initMesh();
 	void setIsState(State state);
 	void setSpawnRate(float newSpawnRate);

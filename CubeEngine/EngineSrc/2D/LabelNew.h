@@ -22,7 +22,7 @@ public:
     int lineCount() const { return static_cast<int>(m_lines.size()); }
     void showLines(int first,int count);
     void genMesh();
-    void submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg) override;
+    void syncRenderProxy(DrawableFrame& frame) override;
     void initAtlas();
 private:
     void wrapLines();

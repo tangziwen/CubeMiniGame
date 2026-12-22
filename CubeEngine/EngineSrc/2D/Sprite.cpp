@@ -90,19 +90,15 @@ void Sprite::initWithColor(vec4 color,vec2 contentSize)
     setRenderRect(m_contentSize, m_lb, m_rt, m_color);
 }
 
-void Sprite::submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg)
+void Sprite::syncRenderProxy(DrawableFrame& frame)
 {
-
-    if(m_isRenderRectDirty)
+    if (m_isRenderRectDirty)
     {
-
         setRenderRect(m_contentSize, m_lb, m_rt, m_color);
         m_isRenderRectDirty = false;
     }
-    RenderCommand command(m_mesh,m_material,this, DrawPassType::GUI);
-    setUpTransFormation(command.m_transInfo);
-    command.setZorder(getCustomRenderPriority());
-    queues->addRenderCommand(command, requirementArg);
+    syncGUIProxy(frame, m_mesh, m_uploadVertices);
+    m_uploadVertices = false;
 }
 
 
@@ -135,7 +131,7 @@ void Sprite::setRenderRect(vec2 size, vec2 lb, vec2 rt, vec4 color)
     }
     else
     {
-        m_mesh->submitVBO();
+        m_uploadVertices = true;
     }
     isFirstTimeUpdateRenderRect = false;
 }
@@ -193,14 +189,6 @@ void Sprite::setUpTechnique()
 
         MaterialPool::shared()->addMaterial(getSpriteManggledName(), m_material);
     }
-}
-
-void Sprite::setUpTransFormation(TransformationInfo& info)
-{
-	auto currCam = g_GetCurrScene()->defaultGUICamera();
-    info.m_projectMatrix = currCam->projection();
-    info.m_viewMatrix = currCam->getViewMatrix();
-    info.m_worldMatrix = getTransform();
 }
 
 void Sprite::setColor(vec4 newColor)

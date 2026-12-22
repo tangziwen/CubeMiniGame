@@ -2,9 +2,10 @@
 #include "Math/vec3.h"
 #include <vector>
 #include "GamePartType.h"
-#include "3D/Thumbnail.h"
+#include <string>
 namespace tzw
 {
+class Texture;
 struct AttachmentInfo
 {
 	AttachmentInfo(vec3 p, vec3 n, vec3 u, std::string locale, float collisionBoxSize);
@@ -64,8 +65,6 @@ struct GameItem
 	vec3 m_tintColor;
 	std::string m_surfaceName;
 	int getTypeInInt();
-	DeviceTexture * getThumbNailTextureId();
-	ThumbNail *m_thumbNail;
 	Texture * m_texture;
 };
 }

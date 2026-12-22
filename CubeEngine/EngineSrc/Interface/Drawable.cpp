@@ -45,19 +45,6 @@ void Drawable::setMaterial(MaterialInstance *technique)
     m_material = technique;
 }
 
-void Drawable::setUpTransFormation(TransformationInfo &info)
-{
-	auto currCam = g_GetCurrScene()->defaultCamera();
-    info.m_projectMatrix = currCam->projection();
-    info.m_viewMatrix = currCam->getViewMatrix();
-    info.m_worldMatrix = getTransform();
-}
-
-void Drawable::setUpCommand(RenderCommand & command)
-{
-	setUpTransFormation(command.m_transInfo);
-}
-
 void Drawable::setColor(vec4 newColor)
 {
 	m_color = newColor;

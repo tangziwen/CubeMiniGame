@@ -45,7 +45,7 @@ namespace tzw
 	}
 
 	GameItem::GameItem(): m_type(), m_visualInfo(), m_physicsInfo(),
-	m_thumbNail(nullptr), m_texture(nullptr),m_tintColor(vec3(1, 1, 1)),
+	m_texture(nullptr),m_tintColor(vec3(1, 1, 1)),
 	m_surfaceName("scuffed-plastic-1")
 	{
 	}
@@ -60,18 +60,4 @@ namespace tzw
 		return (int) m_type;
 	}
 
-	DeviceTexture * GameItem::getThumbNailTextureId()
-	{
-		if(m_thumbNail)
-		{
-			return m_thumbNail->getTexture()->handle();
-		}
-		else if(m_texture)
-		{
-			return m_texture->handle();	
-		}else
-		{
-			return nullptr;
-		}
-	}
 }

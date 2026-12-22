@@ -263,7 +263,6 @@ private:
     VkDebugReportCallbackEXT callback;
     //renderer
     std::unordered_map<MaterialInstance *, DevicePipelineVK *>m_matPipelinePool;
-    std::unordered_map<MaterialInstance *, DevicePipelineVK *>m_thumbNailPipelinePool;
 
     DeviceItemBufferPoolVK * m_itemBufferPool;
     DeviceMemoryPoolVK * m_memoryPool;

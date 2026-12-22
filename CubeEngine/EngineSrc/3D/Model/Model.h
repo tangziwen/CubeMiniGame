@@ -15,8 +15,6 @@ public:
     void syncRenderProxy(DrawableFrame& frame) override;
     void initWithFile(std::string modelFilePath, bool useCache = false);
     static Model * create(std::string modelFilePath, bool useCache = false);
-    void setUpCommand(RenderCommand& command) override;
-	void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg) override;
 	Mesh * getMesh(int id) override;
 	Mesh * getMesh() override;
 	MaterialBinding* getMat(int index) const;

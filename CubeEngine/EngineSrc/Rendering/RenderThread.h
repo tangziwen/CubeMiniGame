@@ -8,18 +8,19 @@
 
 namespace tzw
 {
-// One frame at a time. The producer can reuse scene state once the list is
-// sealed. Device resources remain borrowed through playback and the GPU fence.
+// One submitted frame may overlap the next logic tick. flush() returns
+// ownership of the view state and device resources to the producer.
 class RenderThread
 {
 public:
     ~RenderThread();
-    void submit(std::function<void()> build, std::function<void()> execute);
+    static bool isInRenderThread();
+    void submit(std::function<void()> build, std::function<void()> execute, bool threaded = true);
     void flush();
     void shutdown();
 
 private:
-    enum class Phase { Idle, Build, Execute, Stop };
+    enum class Phase { Idle, Pending, Stop };
     void run();
 
     std::thread m_thread;
@@ -31,3 +32,5 @@ private:
     std::exception_ptr m_failure;
 };
 }
+
+#define IS_IN_RENDER_THREAD() (::tzw::RenderThread::isInRenderThread())

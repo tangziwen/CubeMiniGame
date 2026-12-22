@@ -8,6 +8,6 @@ Light data objects used by scenes and deferred lighting.
 
 - `BaseLight`: color and intensity.
 - `DirectionalLight`: sun direction, latitude/longitude/time, and day-elapse helpers.
-- `PointLight`: `Drawable3D` plus radius; participates in scene/render queries.
+- `PointLight` captures position, radius, color and bounds in `PointLightRenderProxy` for per-view culling in `RenderScene`.
 - `SpotLight`: point light plus direction.
 - `AmbientLight`: global ambient light value.

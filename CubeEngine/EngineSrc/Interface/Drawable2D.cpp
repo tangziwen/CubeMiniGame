@@ -1,6 +1,6 @@
 #include "Drawable2D.h"
 #include "Event/EventMgr.h"
-#include "Scene/SceneMgr.h"
+#include "Rendering/DrawableRenderProxy.h"
 #include "Engine/Engine.h"
 
 namespace tzw {
@@ -34,19 +34,16 @@ vec2 Drawable2D::anchorPoint() const
 }
 
 
-void Drawable2D::setUpTransFormation(TransformationInfo &info)
+void Drawable2D::syncGUIProxy(DrawableFrame& frame, Mesh* mesh, bool uploadVertices)
 {
-	auto currCam = g_GetCurrScene()->defaultGUICamera();
-    info.m_projectMatrix = currCam->projection();
-    info.m_viewMatrix = currCam->getViewMatrix();
-    info.m_worldMatrix = getTransform();
-}
-bool Drawable2D::isOutOfScreen()
-{
-    vec2 screen = vec2(Engine::shared()->windowWidth(), Engine::shared()->windowHeight());
-    vec3 aabb_min = m_worldAABBCache.min();
-    vec3 aabb_max = m_worldAABBCache.max();
-    return (aabb_min.x > screen.x) || (aabb_min.y > screen.y) || (aabb_max.x < 0) || (aabb_max.y < 0);
+    if (!mesh || !m_material) return;
+    auto& proxy = frame.gui.emplace_back();
+    proxy.mesh = mesh;
+    proxy.uploadVertices = uploadVertices;
+    proxy.material = m_material;
+    proxy.world = getTransform();
+    proxy.bounds = m_worldAABBCache;
+    proxy.zOrder = getCustomRenderPriority();
 }
 
 void Drawable2D::recacheAABB()

@@ -51,19 +51,6 @@ LaserPrimitive::LaserPrimitive(vec3 begin, vec3 end, float width, bool isOriginI
 	Node::setRotateQ(q);
 }
 
-void LaserPrimitive::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-{
-	const DrawPassTypeMask drawPass = getDrawPassForRequest(m_material, drawPassMask);
-	if(drawPass == DrawPassType::Unset)
-	{
-		return;
-	}
-	RenderCommand command(m_mesh,m_material, this, drawPass);
-    setUpTransFormation(command.m_transInfo);
-	//command.setPrimitiveType(RenderCommand::PrimitiveType::Lines);
-	 queues->addRenderCommand(command, requirementArg);
-}
-
 void LaserPrimitive::initBuffer()
 {
 	m_mesh = new Mesh();

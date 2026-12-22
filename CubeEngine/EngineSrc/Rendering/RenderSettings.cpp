@@ -2,6 +2,16 @@
 
 namespace tzw
 {
+bool RenderSettings::renderThreadEnabled() const
+{
+    return m_renderThreadEnabled;
+}
+
+void RenderSettings::setRenderThreadEnabled(bool enabled)
+{
+    m_renderThreadEnabled = enabled;
+}
+
 bool RenderSettings::shadowsEnabled() const
 {
 	return m_shadowsEnabled;

@@ -1,6 +1,7 @@
 #ifndef TZW_MATERIAL_H
 #define TZW_MATERIAL_H
 
+#include <memory>
 #include <vector>
 #include <string>
 #include <unordered_map>
@@ -15,17 +16,42 @@ namespace tzw
 class Texture;
 
 class Material;
+class MaterialRenderProxy;
 
 // Both shared materials and explicit instances can be bound to a draw.
 class MaterialBinding
 {
 public:
+    MaterialBinding() = default;
+    // A copy has its own render identity, even for an inherited definition.
+    MaterialBinding(const MaterialBinding&) {}
+    MaterialBinding& operator=(const MaterialBinding&) { m_renderProxy.reset(); return *this; }
     virtual ~MaterialBinding() = default;
+    const std::shared_ptr<MaterialRenderProxy>& syncRenderProxy();
     virtual Material* getMaterial() = 0;
     virtual ShadingParams* getShadingParams() = 0;
+
+private:
+    std::shared_ptr<MaterialRenderProxy> m_renderProxy;
 };
 
-class Material : public MaterialBinding
+// Shader programs and textures are shared. The render thread owns a resolved
+// parameter set with no parent pointer into the next logic tick.
+class MaterialRenderProxy : public MaterialBinding
+{
+public:
+    Material* getMaterial() override { return m_material; }
+    ShadingParams* getShadingParams() override { return &m_shadingParams; }
+    void sync(Material* material, const ShadingParams& params);
+
+private:
+    Material* m_material = nullptr;
+    std::shared_ptr<Material> m_owner;
+    ShadingParams m_shadingParams;
+    uint64_t m_revision = 0;
+};
+
+class Material : public MaterialBinding, public std::enable_shared_from_this<Material>
 {
 public:
     Material();

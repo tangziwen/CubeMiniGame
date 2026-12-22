@@ -17,10 +17,8 @@ class LinePrimitive : public Drawable3D
 public:
 	LinePrimitive(vec3 begin, vec3 end);
 	LinePrimitive();
-	~LinePrimitive();
-	void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg) override;
+	void syncRenderProxy(DrawableFrame& frame) override;
 	void initBuffer();
-	virtual void setUpTransFormation(TransformationInfo &info);
 	void append(vec3 begin, vec3 end, vec3 color = vec3(1, 1, 1));
 	void setColor(vec3 color);
 	void clear();
@@ -28,7 +26,7 @@ public:
 private:
 	void init();
 	std::vector<LineInfo> m_segList;
-	Mesh * m_mesh;
+	std::shared_ptr<Mesh> m_mesh;
 	vec3 m_begin;
 	vec3 m_end;
 };

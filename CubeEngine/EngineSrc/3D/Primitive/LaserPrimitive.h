@@ -9,7 +9,7 @@ class LaserPrimitive : public Drawable3D
 {
 public:
 	LaserPrimitive(vec3 begin, vec3 end, float width, bool isOriginInStart);
-	void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg) override;
+    Mesh* getMesh() override { return m_mesh; }
 	void initBuffer();
 private:
 	void init();

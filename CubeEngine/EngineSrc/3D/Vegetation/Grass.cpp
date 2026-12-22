@@ -1,4 +1,5 @@
 #include "Grass.h"
+#include "Rendering/DrawableRenderProxy.h"
 #include "EngineSrc/Technique/MaterialPool.h"
 #include "../../Scene/SceneMgr.h"
 #include "EngineSrc/3D/Vegetation/Grass.h"
@@ -33,16 +34,6 @@ Grass::Grass(std::string filePath)
 }
 
 
-void Grass::setUpTransFormation(TransformationInfo &info)
-{
-	auto currCam = g_GetCurrScene()->defaultCamera();
-	info.m_projectMatrix = currCam->projection();
-	info.m_viewMatrix = currCam->getViewMatrix();
-	Matrix44 mat;
-	mat.setToIdentity();
-	info.m_worldMatrix = mat;
-}
-
 unsigned int Grass::getTypeId()
 {
 	return 2333;
@@ -55,16 +46,10 @@ void Grass::finish()
 	m_isFinish = true;
 }
 
-void Grass::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
+void Grass::syncRenderProxy(DrawableFrame& frame)
 {
-	const DrawPassTypeMask drawPass = getDrawPassForRequest(m_material, drawPassMask);
-	if(drawPass == DrawPassType::Unset)
-	{
-		return;
-	}
-	RenderCommand command(m_mesh, m_material,this, drawPass);
-	setUpTransFormation(command.m_transInfo);
-	queues->addRenderCommand(command, requirementArg);
+    if (!m_isFinish) return;
+    syncMeshProxy(frame, m_mesh).world.setToIdentity();
 }
 
 void Grass::initMesh()

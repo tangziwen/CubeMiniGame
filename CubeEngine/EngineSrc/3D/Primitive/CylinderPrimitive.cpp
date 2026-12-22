@@ -1,6 +1,5 @@
 #include "CylinderPrimitive.h"
 #include <algorithm>
-#include "../../Rendering/RenderCommand.h"
 #include "../../Scene/SceneMgr.h"
 #include "../EngineSrc/Collision/CollisionUtility.h"
 #include "EngineSrc/Technique/MaterialPool.h"
@@ -27,21 +26,6 @@ CylinderPrimitive::CylinderPrimitive(float radiusTop, float radiusBottom, float 
     initMesh();
     setCamera(g_GetCurrScene()->defaultCamera());
     setIsAccpectOcTtree(true);
-}
-
-void CylinderPrimitive::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-{
-	if(getIsVisible())
-	{
-		const DrawPassTypeMask drawPass = getDrawPassForRequest(m_material, drawPassMask);
-		if(drawPass == DrawPassType::Unset)
-		{
-			return;
-		}
-		RenderCommand command(m_mesh, m_material, this, drawPass);
-		setUpCommand(command);
-		queues->addRenderCommand(command, requirementArg);
-	}
 }
 
 bool CylinderPrimitive::intersectBySphere(const t_Sphere &sphere, std::vector<vec3> &hitPoint)

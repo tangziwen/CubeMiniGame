@@ -16,9 +16,8 @@ class GamePartRenderNode : public Drawable3D
 			NO_INSTANCING,
 		};
 		GamePartRenderNode(GameItem * item, GamePart * partInstance);
-		void getInstancedData(std::vector<InstanceRendereData> & commandList) override;
 		void setColor(vec4 newColor) override;
-		void submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg) override;
+        void syncRenderProxy(DrawableFrame& frame) override;
 		VisualInfo * getVisualInfo();
 		PartSurface* getPartSurface() const;
 		void setPartSurface(PartSurface* const partSurface);
@@ -40,7 +39,7 @@ class GamePartRenderNode : public Drawable3D
 		VisualInfo m_visualInfo;
 		std::vector<GamePartRenderInfo>m_infoList;
 		PartSurface* m_partSurface{};
-		vec4 m_color;
+
 		bool m_isNeedUpdateRenderInfo;
 		MaterialInstance * m_specifiedMat{};
 		GamePart * m_partParent;

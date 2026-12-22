@@ -8,6 +8,7 @@ namespace tzw {
 class PointLight : public Drawable3D, public BaseLight
 {
 public:
+    void syncRenderProxy(DrawableFrame& frame) override;
     PointLight();
 	void tick(float dt);
 	float getRadius() const;

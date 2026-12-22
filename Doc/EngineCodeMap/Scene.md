@@ -2,14 +2,13 @@
 
 ## Role
 
-Scene lifetime, root traversal, spatial culling, picking, and render-command collection.
+Scene lifetime, root traversal, gameplay queries, picking and proxy synchronization.
 
 ## Important Objects
 
-- `Scene`: owns root node, default 3D/GUI cameras, ambient/directional light, skybox, octree scene, debug/console panels, and direct draw list.
+- `Scene`: owns root node, default 3D/GUI cameras, ambient/directional light, skybox, octree scene and debug/console panels.
 - `SceneMgr`: current-scene singleton and `doVisit()` entry.
-- `SceneCuller::syncProxies()` visits the direct draw list and occupied octree nodes once to capture active model and terrain state independent of any camera.
-- `SceneCuller::collect(RenderView*)` still submits legacy scene and shadow draws per view, including callbacks, foliage and instancing.
-- `OctreeScene::occupiedNodes()` exposes populated nodes in traversal order for synchronization. Render-view queries skip proxy draws while gameplay range and picking queries still include them.
+- `Scene::visit()` updates the node hierarchy and the gameplay octree. `Scene::syncProxies()` captures visible, valid subtrees after pointer events and before handing off the frame.
+- `OctreeScene` serves gameplay range, camera and ray queries. Per-view rendering queries live in `RenderScene`.
 - `ScenePickingSystem`: lightweight registered pick targets with category mask, priority, payload, and shape.
 - `BoxPickShape`: local AABB plus world transform pick shape.

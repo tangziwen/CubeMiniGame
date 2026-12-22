@@ -5,6 +5,8 @@ namespace tzw
 class RenderSettings
 {
 public:
+    bool renderThreadEnabled() const;
+    void setRenderThreadEnabled(bool enabled);
 	bool shadowsEnabled() const;
 	void setShadowsEnabled(bool enabled);
 	bool aaEnabled() const;
@@ -19,6 +21,7 @@ public:
 	void setSSGIEnabled(bool enabled);
 
 private:
+    bool m_renderThreadEnabled = true;
 	bool m_shadowsEnabled = true;
 	bool m_aaEnabled = true;
 	bool m_bloomEnabled = true;

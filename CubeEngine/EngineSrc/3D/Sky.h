@@ -13,7 +13,6 @@ namespace tzw{
 		bool isEnable() const;
 		void setIsEnable(bool val);
 		MaterialInstance *getMaterial() const;
-		virtual void setUpTransFormation(TransformationInfo & info);
 		Mesh * getMesh();
 		void prepare();
 		float getWeather() const;

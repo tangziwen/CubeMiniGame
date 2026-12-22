@@ -25,12 +25,11 @@ public:
     bool isVisibleInLayout() const { return m_requestedVisible; }
     void setClippedByLayout(bool clipped);
     std::function<void()> onLayoutChanged;
-	void setUpTransFormation(TransformationInfo &info) override;
-    virtual bool isOutOfScreen();
     void recacheAABB();
     virtual void onTransformChanged() override;
     virtual NodeType getNodeType();
 protected:
+    void syncGUIProxy(DrawableFrame& frame, Mesh* mesh, bool uploadVertices = false);
     vec2 m_contentSize;
     vec2 m_anchorPoint;
     vec2 m_anchorPointInPoints;

@@ -63,10 +63,7 @@ PYBIND11_EMBEDDED_MODULE(Game, m)
   BIND_PROP_PY(GameItem, m_description)
   BIND_PROP_PY(GameItem, m_physicsInfo)
   BIND_FUNC_PY(GameItem, getTypeInInt)
-  BIND_FUNC_PY(GameItem, isSpecialFunctionItem)
-  BIND_FUNC_PY(GameItem, getThumbNailTextureId);
-
-
+  BIND_FUNC_PY(GameItem, isSpecialFunctionItem);
 
   // Building System
 

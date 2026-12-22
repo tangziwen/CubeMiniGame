@@ -29,15 +29,14 @@ public:
 	virtual void init() = 0;
 	virtual void collect() = 0;
     const DrawableView& drawableView() const { return m_drawableView; }
-    void collectProxies(const RenderScene& scene);
+    virtual void collectProxies(const RenderScene& scene);
 	virtual RenderGraphNode buildRenderGraph() = 0;
 
 protected:
 	void setCamera(Camera* camera);
 	void addSubmitDrawPass(DrawPassTypeMask drawPassMask);
-	void clearQueue();
-	void applyCameraToCommands(Camera* camera);
-	void applyMatricesToCommands(const Matrix44& viewMatrix, const Matrix44& projectMatrix);
+	void captureCamera(Camera* camera);
+	void captureMatrices(const Matrix44& viewMatrix, const Matrix44& projectMatrix);
 
 	RenderViewType m_viewType;
 	int m_viewIndex;

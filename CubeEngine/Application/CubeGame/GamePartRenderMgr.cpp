@@ -1,5 +1,5 @@
 #include "GamePartRenderMgr.h"
-
+#include "Texture/TextureMgr.h"
 
 #include "PartSurface.h"
 #include "3D/Model/Model.h"

@@ -2,7 +2,6 @@
 #include "CubeGame/GameItemMgr.h"
 #include "CubeGame/GameWorld.h"
 #include "CubeGame/PartSurfaceMgr.h"
-#include "Rendering/GraphicsRenderer.h"
 
 namespace tzw
 {
@@ -69,10 +68,6 @@ void PainterUI::fields(GUIWindow& f)
                         item->m_desc = m_title;
                         item->m_tintColor = gun->color;
                         item->m_surfaceName = gun->m_surface->getName();
-                        auto* part = new GamePart();
-                        part->initFromItem(item);
-                        item->m_thumbNail = new ThumbNail(part->getNode());
-                        GraphicsRenderer::shared()->updateThumbNail(item->m_thumbNail);
                         GameItemMgr::shared()->pushItem(item);
                     })
             .setEnable(gun->m_surface && !m_name.empty());

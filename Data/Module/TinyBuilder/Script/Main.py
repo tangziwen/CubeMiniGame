@@ -110,8 +110,7 @@ def InitInventory():
 		itemTable = {"name" : item.m_name, 
 					"ItemClass" : ItemClassData, 
 					"ItemType" : item.getTypeInInt(), 
-					"desc" : item.m_desc, 
-					"ThumbNail" : item.getThumbNailTextureId()
+					"desc" : item.m_desc
 					}
 		GameState.m_inventory.append(itemTable)
 	print("initInventory finish", inventoryAmount)

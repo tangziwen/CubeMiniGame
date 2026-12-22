@@ -7,6 +7,7 @@
 		"BorderlessFullscreen": false
 	},
 	"Rendering": {
+		"RenderThreadEnable": true,
 		"3DEnable": true,
 		"2DEnable": true,
 		"SkyEnable": true,

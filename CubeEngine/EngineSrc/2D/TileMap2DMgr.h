@@ -19,7 +19,6 @@ struct Tile2D
 struct TileTypeInfo
 {
 	MaterialInstance * material = nullptr;
-	InstancedMesh * instancedMesh = nullptr;
 };
 
 class TileMap2DMgr:public Drawable3D
@@ -33,7 +32,7 @@ public:
 	void setOverLay(unsigned short x, unsigned short y, vec4 color);
 	void removeTileAt(unsigned short x, unsigned short y);
 	void initMesh();
-	void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg);
+    void syncRenderProxy(DrawableFrame& frame) override;
 	int getIndex(unsigned short x, unsigned short y);
 private:
 	int m_totalTypes = 0;

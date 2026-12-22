@@ -1,4 +1,5 @@
 #include "PointLight.h"
+#include "Rendering/DrawableRenderProxy.h"
 #include <math.h>
 
 
@@ -16,6 +17,11 @@ PointLight::PointLight()
 	m_localAABB.setMin(vec3(-m_radius, -m_radius,- m_radius));
 	m_localAABB.setMax(vec3(m_radius, m_radius, m_radius));
 	Drawable3D::reCache();
+}
+
+void PointLight::syncRenderProxy(DrawableFrame& frame)
+{
+    frame.pointLights.push_back({getWorldPos(), getRadius(), getLightColor() * intensity(), getAABB()});
 }
 
 void PointLight::tick(float dt)

@@ -1,5 +1,4 @@
 #include "SpherePrimitive.h"
-#include "../../Rendering/RenderCommand.h"
 #include "../../Scene/SceneMgr.h"
 #include "../EngineSrc/Collision/CollisionUtility.h"
 namespace tzw
@@ -18,18 +17,6 @@ namespace tzw
 		setCamera(g_GetCurrScene()->defaultCamera());
 		setIsAccpectOcTtree(false);
 		initMesh();
-	}
-
-	void SpherePrimitive::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-	{
-		const DrawPassTypeMask drawPass = getDrawPassForRequest(m_material, drawPassMask);
-		if(drawPass == DrawPassType::Unset)
-		{
-			return;
-		}
-		RenderCommand command(m_mesh, m_material, this, drawPass);
-		setUpTransFormation(command.m_transInfo);
-		queues->addRenderCommand(command, requirementArg);
 	}
 
 	bool SpherePrimitive::intersectBySphere(const t_Sphere &sphere, std::vector<vec3> &hitPoint)

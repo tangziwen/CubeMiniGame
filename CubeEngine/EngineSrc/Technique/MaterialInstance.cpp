@@ -252,6 +252,7 @@ MaterialInstance *MaterialInstance::clone()
 
 void MaterialInstance::reload()
 {
+    if (m_uniqueMaterial) ensureUniqueMaterial();
 	m_material->reload();
 }
 
@@ -447,7 +448,7 @@ const Material * MaterialInstance::getMaterial() const
 
 Material * MaterialInstance::ensureUniqueMaterial()
 {
-	if(!m_uniqueMaterial)
+	if(!m_uniqueMaterial || m_uniqueMaterial.use_count() > 1)
 	{
 		m_uniqueMaterial.reset(m_material->clone());
 		m_material = m_uniqueMaterial.get();

@@ -148,7 +148,7 @@ public:
     vec3 forward();
     vec3 right();
 	void stripScale();
-	vec3 getTranslation();
+	vec3 getTranslation() const;
 	float determinant() const;
 	bool decompose(vec3* scale, Quaternion* rotation, vec3* translation) const;
 	bool getRotation(Quaternion * q);

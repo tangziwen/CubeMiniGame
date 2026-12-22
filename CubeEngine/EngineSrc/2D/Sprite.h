@@ -24,7 +24,7 @@ public:
     void initWithTexture(std::string texturePath);
     void initWithTexture(Texture * texture);
     void initWithColor(vec4 color, vec2 getContentSize);
-    void submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg) override;
+    void syncRenderProxy(DrawableFrame& frame) override;
     void setRenderRect(vec2 size, vec2 lb = vec2(0,0), vec2 rt= vec2(1,1), vec4 color = vec4(1,1,1,1) );
     void setContentSize(const vec2 &getContentSize) override;
     Texture *texture() const;
@@ -33,7 +33,6 @@ public:
     bool isUseTexture() const;
     void setIsUseTexture(bool isUseTexture);
     void setUpTechnique();
-	void setUpTransFormation(TransformationInfo &info) override;
     void setColor(vec4 newColor) override;
 	void setOverLayColor(vec4 newColor) override;
 	bool onMouseRelease(int button,vec2 pos) override;
@@ -49,6 +48,7 @@ protected:
     Texture * m_texture;
     Mesh * m_mesh = nullptr;
     bool m_isRenderRectDirty = false;
+    bool m_uploadVertices = false;
     vec2 m_lb = {0, 0};
     vec2 m_rt = {1, 1};
     bool isFirstTimeUpdateRenderRect = true;

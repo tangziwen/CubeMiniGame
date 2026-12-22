@@ -120,10 +120,6 @@ namespace tzw
 		return m_soloMaterial;
 	}
 
-	RenderQueue* DeviceRenderStage::getSelfRenderQueue()
-	{
-		return  m_selfRenderQueue;
-	}
 	void DeviceRenderStage::initFullScreenTriangleOptimized()
 	{
         VertexData vertices[] = {

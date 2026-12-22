@@ -7,7 +7,7 @@
 namespace tzw
 {
 class LinePrimitive;
-class RenderQueue;
+struct DrawableFrame;
 
 // DebugSystem owns DebugPrimitive instances returned by createXXX APIs.
 class DebugPrimitive
@@ -30,7 +30,7 @@ public:
 	void appendLine(vec3 begin, vec3 end);
 	void appendLine(vec3 begin, vec3 end, vec3 color);
 	int getLineCount() const;
-	void submitDrawCmd(RenderQueue* queue, int requirementArg);
+    void syncProxies(DrawableFrame& frame);
 	LinePrimitive* getLinePrimitive();
 
 private:

@@ -1,6 +1,5 @@
 #include "RightPrismPrimitive.h"
 #include <algorithm>
-#include "../../Rendering/RenderCommand.h"
 #include "../../Scene/SceneMgr.h"
 #include "../EngineSrc/Collision/CollisionUtility.h"
 #include "EngineSrc/Technique/MaterialPool.h"
@@ -28,21 +27,6 @@ RightPrismPrimitive::RightPrismPrimitive(float width,  float height, float depth
     initMesh();
     setCamera(g_GetCurrScene()->defaultCamera());
     setIsAccpectOcTtree(true);
-}
-
-void RightPrismPrimitive::submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg)
-{
-	if(getIsVisible())
-	{
-		const DrawPassTypeMask drawPass = getDrawPassForRequest(m_material, requestedDrawPassMask);
-		if(drawPass == DrawPassType::Unset)
-		{
-			return;
-		}
-		RenderCommand command(m_mesh, m_material,this, drawPass);
-		setUpCommand(command);
-		queues->addRenderCommand(command, requirementArg);
-	}
 }
 
 bool RightPrismPrimitive::intersectBySphere(const t_Sphere &sphere, std::vector<vec3> &hitPoint)

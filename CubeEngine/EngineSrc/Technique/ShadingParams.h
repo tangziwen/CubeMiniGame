@@ -31,6 +31,7 @@ public:
     {
         m_varList.clear();
         m_parent = &defaults;
+        ++m_revision;
     }
     bool isVarExist(std::string name);
     void copyFrom(const ShadingParams& other)
@@ -38,8 +39,17 @@ public:
         m_parent = other.m_parent;
         m_varList = other.m_varList;
         m_texSlotMap = other.m_texSlotMap;
+        ++m_revision;
+    }
+    uint64_t revision() const { return m_revision + (m_parent ? m_parent->revision() : 0); }
+    void copyResolved(const ShadingParams& source)
+    {
+        m_varList = source.getVarList();
+        m_parent = nullptr;
+        ++m_revision;
     }
 protected:
+    uint64_t m_revision = 0;
     const ShadingParams* m_parent = nullptr;
     std::unordered_map<std::string,TechniqueVar> m_varList;
     std::unordered_map<std::string, unsigned int> m_texSlotMap;

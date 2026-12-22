@@ -60,7 +60,7 @@ bool checkConfig()
 
     std::ofstream("EngineConfig.json") << R"({
         "Engine":"CubeEngine","Window":{"Width":1280,"Height":720,"IsFullScreen":true,"BorderlessFullscreen":true},
-        "Rendering":{"ShadowEnable":false,"AAEnable":false,"SkyEnable":true},
+        "Rendering":{"RenderThreadEnable":false,"ShadowEnable":false,"AAEnable":false,"SkyEnable":true},
         "Asset":{"SearchPaths":[
             {"Path":"local","Type":"discrete"},
             {"Path":"z.pkg","Type":"package"},
@@ -108,6 +108,7 @@ bool checkConfig()
     EngineConfig saved;
     if (!saved.unserialize(root) || saved.m_language != "English" || !saved.m_isGraphicsDebugCheck ||
         !saved.m_shaderDebug.enabled || !saved.m_shaderDebug.disableOptimization ||
+        saved.m_renderSettings.renderThreadEnabled() ||
         saved.m_renderSettings.shadowsEnabled() || saved.m_renderSettings.aaEnabled() ||
         saved.m_searchPaths.size() != 4 ||
         saved.m_searchPaths[0].m_path != "local" || saved.m_searchPaths[0].m_type != AssetPathType::Discrete ||
@@ -135,7 +136,7 @@ bool checkConfig()
             {"Path":"./","Type":"discrete"}
         ]}
     })";
-    if (!saved.unserialize(root) || saved.m_shaderDebug.enabled || saved.m_shaderDebug.disableOptimization)
+    if (!saved.unserialize(root) || !saved.m_renderSettings.renderThreadEnabled() || saved.m_shaderDebug.enabled || saved.m_shaderDebug.disableOptimization)
         return false;
     if (!engine->loadConfig() || !files->isExist("root.txt") || files->isExist("only.txt") ||
         !files->isExist("empty-packed.txt") || !files->getData("empty-packed.txt", true).getString().empty() ||

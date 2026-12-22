@@ -2,7 +2,7 @@
 
 #include "3D/ShadowMap/ShadowMap.h"
 #include "Rendering/ImageFormat.h"
-#include "Scene/SceneCuller.h"
+#include "Scene/SceneMgr.h"
 #include "Technique/MaterialInstance.h"
 
 namespace tzw
@@ -35,23 +35,12 @@ void ShadowView::init()
 
 void ShadowView::collect()
 {
-    m_drawableView.shadowRange = ShadowMap::shared()->getPotentialRange(m_cascadeIndex);
+    auto* shadow = ShadowMap::shared();
+    m_drawableView.shadowRange = shadow->getPotentialRange(m_cascadeIndex);
     m_drawableView.shadowMaterial = m_shadowMat;
-	SceneCuller::shared()->collect(this);
-	applyMatricesToCommands(
-		ShadowMap::shared()->getLightViewMatrix(),
-		ShadowMap::shared()->getLightProjectionMatrix(m_cascadeIndex));
-	for(auto & command : renderQueue()->getList())
-	{
-		if(command.batchType() != RenderCommand::RenderBatchType::Single)
-		{
-			command.setMat(m_shadowInstancedMat);
-		}
-		else
-		{
-			command.setMat(m_shadowMat);
-		}
-	}
+    m_drawableView.shadowInstancedMaterial = m_shadowInstancedMat;
+    m_drawableView.cameraPosition = g_GetCurrScene()->defaultCamera()->getWorldPos();
+    captureMatrices(shadow->getLightViewMatrix(), shadow->getLightProjectionMatrix(m_cascadeIndex));
 }
 
 RenderGraphNode ShadowView::buildRenderGraph()

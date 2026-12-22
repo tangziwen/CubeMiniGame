@@ -26,7 +26,6 @@
 #include "Rendering/GameViewport.h"
 #include <windows.h>
 #include <DbgHelp.h>
-#include "Scene/SceneCuller.h"
 #include "Utility/math/TbaseMath.h"
 namespace tzw {
 

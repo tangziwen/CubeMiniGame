@@ -2,14 +2,14 @@
 #include <stdexcept>
 
 #include "ModelLoader.h"
-#include "Rendering/DrawableProxy.h"
+#include "Rendering/DrawableRenderProxy.h"
 #include "../../Scene/SceneMgr.h"
 #include "Utility/misc/Tmisc.h"
 namespace tzw {
 
 Model::Model():m_currPose(-1)
 {
-    m_drawableProxy = std::make_shared<DrawableProxy>();
+    m_drawableProxy = std::make_shared<DrawableRenderProxy>();
 }
 
 void Model::initWithFile(std::string modelFilePath, bool useCache)
@@ -31,27 +31,6 @@ Model *Model::create(std::string modelFilePath, bool useCache)
     auto theModel = new Model();
     theModel->initWithFile(modelFilePath, useCache);
     return theModel;
-}
-
-void Model::setUpCommand(RenderCommand& command)
-{
-    Drawable3D::setUpCommand(command);
-    command.m_transInfo.tint = m_color;
-}
-
-void Model::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-{
-    if (!getIsVisible()) return;
-    const auto& meshes = m_currPose == -1 ? m_meshList : m_extraMeshList.at(m_currPose);
-    for (Mesh* mesh : meshes)
-    {
-        MaterialBinding* material = getMat(mesh->getMatIndex());
-        const DrawPassTypeMask pass = getDrawPassForRequest(material, drawPassMask);
-        if (pass == DrawPassType::Unset) continue;
-        RenderCommand command(mesh, material, this, pass);
-        setUpCommand(command);
-        queues->addRenderCommand(command, requirementArg);
-    }
 }
 
 void Model::syncRenderProxy(DrawableFrame& frame)

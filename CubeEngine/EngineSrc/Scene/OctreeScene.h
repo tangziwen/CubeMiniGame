@@ -33,9 +33,7 @@ public:
     bool hitByRay(const Ray &ray, vec3 &hitPoint);
     void cullingByCamera(Camera * camera, DrawPassTypeMask drawPassMask);
 	void cullingByCameraExtraFlag(Camera * camera, uint32_t flags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D *> & resultList);
-	void cullingByCameraForRenderView(Camera * camera, RenderViewType viewType, uint32_t flags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D *> & resultList);
     void getRange(std::vector<Drawable3D *> * list, uint32_t flags, DrawPassTypeMask drawPassMask, AABB aabb);
-	void getRangeForRenderView(std::vector<Drawable3D *> * list, RenderViewType viewType, uint32_t flags, DrawPassTypeMask drawPassMask, AABB aabb);
     // Preorder, matching the order of the legacy recursive view queries.
     const std::map<int, OctreeNode*>& occupiedNodes() const { return m_occupiedNodes; }
     int getAmount();
@@ -45,9 +43,7 @@ public:
 private:
     int getAmount_R(OctreeNode * node);
 	void cullingByCameraFlag_R(OctreeNode * node,Camera * camera, uint32_t flags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D *> & resultList);
-	void cullingByCameraView_R(OctreeNode * node, Camera * camera, RenderViewType viewType, uint32_t flags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D *> & resultList);
     void cullingImp_R(OctreeNode * node, uint32_t itemFlags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D *> * list, const std::function<bool(const AABB&)>& testFunc);
-	void cullingViewImp_R(OctreeNode * node, RenderViewType viewType, uint32_t itemFlags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D *> * list, const std::function<bool(const AABB&)>& testFunc);
     OctreeNode * m_root;
     bool addObj_R(OctreeNode * node,Drawable3D * obj);
     bool removeObj_R(OctreeNode * node,Drawable3D * obj);

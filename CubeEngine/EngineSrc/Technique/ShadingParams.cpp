@@ -67,6 +67,7 @@ void ShadingParams::setVar(std::string name, const TechniqueVar &value)
 	TechniqueVar var = value;
 	//m_varList.insert(std::make_pair(name, var));
 	m_varList[name] = var;
+    ++m_revision;
 }
 
 /**
@@ -100,6 +101,7 @@ const TechniqueVar* ShadingParams::findVar(const std::string& name) const
 
 TechniqueVar* ShadingParams::getVar(std::string name)
 {
+    ++m_revision;
     // A writable reference edits the local value, including when inherited.
     auto [it, inserted] = m_varList.try_emplace(name);
     if(inserted && m_parent)

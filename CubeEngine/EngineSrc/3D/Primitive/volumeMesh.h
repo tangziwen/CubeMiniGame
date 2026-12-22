@@ -11,7 +11,7 @@ class SimpleMesh : public Drawable3D
 {
 public:
 	SimpleMesh(VertexData * vertices, uint32_t verticesSize, const uint32_t * indices, uint32_t indicesSize);
-	void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg) override;
+    Mesh* getMesh() override { return m_mesh; }
 	void initBuffer();
 	virtual bool getIsAccpectOcTtree() const;
 private:

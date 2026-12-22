@@ -62,13 +62,10 @@ GUIFrame *GUIFrame::create(vec2 size)
     return frame;
 }
 
-void GUIFrame::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
+void GUIFrame::syncRenderProxy(DrawableFrame& frame)
 {
     if (m_mesh->isEmpty()) return;
-    RenderCommand command(m_mesh, m_material, this, DrawPassType::GUI);
-    setUpTransFormation(command.m_transInfo);
-    command.setZorder(getCustomRenderPriority());
-    queues->addRenderCommand(command, requirementArg);
+    syncGUIProxy(frame, m_mesh);
 }
 
 void GUIFrame::setContentSize(const vec2 &contentSize)

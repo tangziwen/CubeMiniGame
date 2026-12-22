@@ -8,7 +8,6 @@
 #include "../Event/EventMgr.h"
 #include "Utility/log/Log.h"
 #include "../Scene/OctreeScene.h"
-#include <EngineSrc/Interface/Drawable2D.h>
 namespace tzw {
 
 Node::Node()
@@ -23,8 +22,7 @@ Node::Node()
 	  m_nodeEventPriority(0),
 	  m_isAccpectOCTtree(true),
 	  m_name("default"),
-	  m_parent(nullptr), m_tag(0),
-		onSubmitDrawCommand(nullptr)
+	  m_parent(nullptr), m_tag(0)
 {
 	m_name = "default";
 }
@@ -73,11 +71,6 @@ void Node::setPos(const vec3 &pos)
 void Node::setPos(float x, float y, float z)
 {
 	setPos(vec3(x, y, z));
-}
-
-void Node::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-{
-
 }
 
 void Node::logicUpdate(float dt)
@@ -149,9 +142,10 @@ Matrix44 Node::getScalingMatrix()
     return s;
 }
 
-void Node::visit(std::vector<Node*>&directDrawList)
+void Node::visit()
 {
-	auto scene = g_GetCurrScene()->getOctreeScene();
+
+    auto* scene = m_scene ? m_scene->getOctreeScene() : nullptr;
     logicUpdate(Engine::shared()->deltaTime());
 	if(!m_actionList.empty())
 		updateAction(this,Engine::shared()->deltaTime());
@@ -164,21 +158,7 @@ void Node::visit(std::vector<Node*>&directDrawList)
 	}
 	if(m_isVisible && m_isValid)
 	{
-		if(!getIsAccpectOcTtree() || this->getNodeType() != NodeType::Drawable3D )// UI element
-		{
-            if(this->getNodeType() == NodeType::DrawableUI )
-            {
-                if(!static_cast<Drawable2D *>(this)->isOutOfScreen())
-                {
-                    directDrawList.emplace_back(this);
-                }
-            }
-            else 
-            {
-                directDrawList.emplace_back(this);
-            }
-		}
-		if(getNodeType()==NodeType::Drawable3D  && getIsAccpectOcTtree() && (getNeedToUpdate() || !scene->isInOctree(static_cast<Drawable3D *>(this))))
+		if(scene && getNodeType()==NodeType::Drawable3D  && getIsAccpectOcTtree() && (getNeedToUpdate() || !scene->isInOctree(static_cast<Drawable3D *>(this))))
 		{
 			scene->updateObj(static_cast<Drawable3D *>(this));
 			//and update threre child
@@ -186,7 +166,7 @@ void Node::visit(std::vector<Node*>&directDrawList)
 		////traversal the children
 		for(auto child : m_children)
 		{
-			child->visit(directDrawList);
+			child->visit();
 			if(!child->m_isValid)
 			{
 				removeList.push_back(child);
@@ -453,18 +433,18 @@ void Node::detachChild(Node *node)
 
 void Node::removeFromParent()
 {
-	auto scene = g_GetCurrScene()->getOctreeScene();
+    auto* scene = m_scene ? m_scene->getOctreeScene() : nullptr;
     setIsValid(false);
 	m_parent->detachChild(this);
 	m_parent = nullptr;
-	if(getNodeType()==NodeType::Drawable3D  && getIsAccpectOcTtree())
+	if(scene && getNodeType()==NodeType::Drawable3D  && getIsAccpectOcTtree())
 	{
 		scene->removeObj(static_cast<Drawable3D *>(this));
 	}
 	//recursive remove children from octree
 	for(auto child : m_children)
 	{	
-		if(child->getNodeType()==NodeType::Drawable3D  && child->getIsAccpectOcTtree())
+		if(scene && child->getNodeType()==NodeType::Drawable3D  && child->getIsAccpectOcTtree())
 		{
 			scene->removeObj(static_cast<Drawable3D *>(child));
 		}

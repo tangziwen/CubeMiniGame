@@ -1,6 +1,6 @@
 #include "TileMap2DMgr.h"
 #include <algorithm>
-#include "Mesh/InstancedMesh.h"
+#include "Rendering/DrawableRenderProxy.h"
 #include "Technique/MaterialPool.h"
 namespace tzw {
 
@@ -25,12 +25,9 @@ namespace tzw {
 
 			
 
-			auto instancedMesh = new InstancedMesh();
-			instancedMesh->setMesh(m_mesh);
 
 			TileTypeInfo * tileType = new TileTypeInfo();
 			tileType->material = material;
-			tileType->instancedMesh = instancedMesh;
 
 			m_tileTypeIdMap[filePath] = m_totalTypes;
 			m_tileTypePool[m_totalTypes] = tileType;
@@ -106,44 +103,27 @@ namespace tzw {
 		m_mesh->finish(true);
 	}
 
-	void TileMap2DMgr::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-	{
-		if(m_tilesList.empty() || !m_mesh || m_tileTypePool.empty()) return;
-		for(auto& iter : m_tileTypePool)
-		{
-			TileTypeInfo * tiletype = iter.second;
-			tiletype->instancedMesh->clearInstances();
-		}
-		for(Tile2D * tile : m_tilesList)
-		{
-			InstanceData data;
-			data.transform.setTranslate(vec3(tile->x * 32.f, tile->y * 32.f, 0.f));
-			data.extraInfo = tile->overLayColor;
-			m_tileTypePool[tile->type]->instancedMesh->pushInstance(data);
-		}
-		auto currCam = g_GetCurrScene()->defaultGUICamera();
-		Matrix44 proj = currCam->projection();
-		Matrix44 view = currCam->getViewMatrix();
-
-		Matrix44 world = getTransform();
-		for(auto& iter : m_tileTypePool)
-		{
-			TileTypeInfo * tiletype = iter.second;
-			//tiletype->instancedMesh->clearInstances();
-			if (tiletype->instancedMesh->getInstanceSize() == 0) continue;
-			tiletype->instancedMesh->submitInstanced();
-			RenderCommand command(m_mesh, tiletype->material, this, DrawPassType::GUI, RenderCommand::PrimitiveType::TRIANGLES, RenderCommand::RenderBatchType::Instanced);
-			command.setInstancedMesh(tiletype->instancedMesh);
-			command.setPrimitiveType(RenderCommand::PrimitiveType::TRIANGLES);
-
-			
-			command.m_transInfo.m_projectMatrix = proj;
-			command.m_transInfo.m_viewMatrix = view;
-			command.m_transInfo.m_worldMatrix = world;
-
-			queues->addRenderCommand(command, 0);
-		}
-	}
+    void TileMap2DMgr::syncRenderProxy(DrawableFrame& frame)
+    {
+        if (!m_mesh || m_tilesList.empty()) return;
+        std::unordered_map<int, std::vector<InstanceData>> batches;
+        for (const Tile2D* tile : m_tilesList)
+        {
+            auto& instance = batches[tile->type].emplace_back();
+            instance.transform.setTranslate(vec3(tile->x * 32.f, tile->y * 32.f, 0.f));
+            instance.extraInfo = tile->overLayColor;
+        }
+        for (const auto& pair : m_tileTypePool)
+        {
+            auto& instances = batches[pair.first];
+            if (instances.empty()) continue;
+            auto& proxy = frame.gui.emplace_back();
+            proxy.mesh = m_mesh;
+            proxy.material = pair.second->material;
+            proxy.world = getTransform();
+            proxy.instances.swap(instances);
+        }
+    }
 	int TileMap2DMgr::getIndex(unsigned short x, unsigned short y)
 	{
 		int tileIdx = y * m_width + x;

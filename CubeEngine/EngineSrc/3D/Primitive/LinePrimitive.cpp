@@ -1,4 +1,5 @@
 #include "LinePrimitive.h"
+#include "Rendering/DrawableRenderProxy.h"
 #include "../../Scene/SceneMgr.h"
 namespace tzw {
 
@@ -15,30 +16,19 @@ LinePrimitive::LinePrimitive():m_mesh(nullptr)
 	init();
 }
 
-LinePrimitive::~LinePrimitive()
+void LinePrimitive::syncRenderProxy(DrawableFrame& frame)
 {
-	delete m_mesh;
-	m_mesh = nullptr;
-}
-
-void LinePrimitive::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-{
-	const DrawPassTypeMask drawPass = getDrawPassForRequest(m_material, drawPassMask);
-	if(drawPass == DrawPassType::Unset)
-	{
-		return;
-	}
-	RenderCommand command(m_mesh,m_material,this,drawPass);
-    setUpTransFormation(command.m_transInfo);
-	command.setPrimitiveType(RenderCommand::PrimitiveType::Lines);
-    queues->addRenderCommand(command, requirementArg);
+    if (!m_mesh || m_segList.empty()) return;
+    auto& state = syncMeshProxy(frame, m_mesh.get(), m_mesh);
+    state.world.stripScale();
+    state.lines = true;
 }
 
 void LinePrimitive::initBuffer()
 {
 	if(!m_mesh)
 	{
-		m_mesh = new Mesh();
+		m_mesh = std::make_shared<Mesh>();
 	}
 	else
 	{
@@ -66,16 +56,6 @@ void LinePrimitive::initBuffer()
 		m_mesh->submit(RenderFlag::BufferStorageType::DYNAMIC_DRAW);
 	}
 	reCache();
-}
-
-void LinePrimitive::setUpTransFormation(TransformationInfo & info)
-{
-	auto currCam = g_GetCurrScene()->defaultCamera();
-	
-	info.m_projectMatrix = currCam->projection();
-    info.m_viewMatrix = currCam->getViewMatrix();
-    info.m_worldMatrix = getTransform();
-	info.m_worldMatrix.stripScale();
 }
 
 void LinePrimitive::append(vec3 begin, vec3 end, vec3 color)

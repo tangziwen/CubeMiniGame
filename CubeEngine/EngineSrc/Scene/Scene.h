@@ -12,6 +12,7 @@
 namespace tzw {
 
 class OctreeScene;
+struct DrawableFrame;
 struct ConsolePanel;
 class DebugInfoPanel;
 
@@ -50,9 +51,8 @@ public:
     SkyBox *getSkyBox() const;
     void setSkyBox(SkyBox *skyBox);
 	int getCurrNodesAmount();
-    std::vector<Node *> & getDirectDrawList();
+    void syncProxies(DrawableFrame& frame);
 private:
-    std::vector<Node *> m_directDrawList;
     DirectionalLight *m_dirLight;
     ConsolePanel * m_consolePanel;
     DebugInfoPanel * m_debugInfoPanel;
@@ -61,7 +61,7 @@ private:
     void createDefaultCameras();
     AmbientLight * m_ambient;
     Node m_root;
-    OctreeScene * m_octreeScene;
+    OctreeScene * m_octreeScene = nullptr;
     SkyBox * m_skyBox;
 };
 

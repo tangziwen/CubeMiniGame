@@ -15,12 +15,9 @@
 #include "Engine/DebugSystem.h"
 #include "Engine/Engine.h"
 #include "Interface/Drawable3D.h"
-#include "Lighting/PointLight.h"
 #include "RenderPath.h"
 #include "RenderSettings.h"
-#include "Scene/OctreeScene.h"
 #include "Scene/Scene.h"
-#include "Scene/SceneCuller.h"
 #include "Scene/SceneMgr.h"
 #include "Technique/MaterialPool.h"
 #include "Texture/Texture.h"
@@ -258,16 +255,10 @@ void SceneView::initRenderGraphMaterials()
 RenderGraphNode SceneView::buildRenderGraph()
 {
     m_outlinePass.collect(renderQueue());
-    m_wireframeQueue.clearCommands();
     if (m_wireframeMaterial)
-    {
-        renderQueue()->dispatch(&m_wireframeQueue, DrawPassType::DebugLayer);
-        for (auto& command : m_wireframeQueue.getList())
-        {
-            command.setMat(m_wireframeMaterial);
-            command.setDrawPassMask(DrawPassType::DebugLayer);
-        }
-    }
+        renderQueue()->dispatch(&m_wireframeQueue, DrawPassType::DebugLayer, m_wireframeMaterial);
+    else
+        m_wireframeQueue.clearCommands();
 	RenderSettings defaultSettings;
 	const auto& settings = m_renderSettings ? *m_renderSettings : defaultSettings;
 	m_outputTexture = nullptr;
@@ -804,13 +795,10 @@ void SceneView::collect()
 {
 	auto currScene = g_GetCurrScene();
 	setCamera(m_viewCamera ? m_viewCamera : (currScene ? currScene->defaultCamera() : nullptr));
-	SceneCuller::shared()->collect(this);
     Camera* cam = camera();
-    applyCameraToCommands(cam);
-    m_pointLights.clear();
-    m_outlinePass.captureOutlineState(renderQueue());
+    captureCamera(cam);
     auto* debug = DebugSystem::shared();
-    m_wireframeMaterial = debug->isWireframeOverlayEnabled() ? debug->getDebugWireframeMaterial() : nullptr;
+    m_wireframeMaterial = debug->isWireframeOverlayEnabled() ? debug->getDebugWireframeMaterial()->syncRenderProxy().get() : nullptr;
     m_viewData = {};
     if (!cam) return;
     m_viewData.projection = cam->projection();
@@ -826,15 +814,12 @@ void SceneView::collect()
         m_viewData.sunDirection = sun->dir();
         m_viewData.sunColor = sun->getLightColor() * sun->intensity();
     }
-    if (!currScene->getOctreeScene()) return;
-    std::vector<Drawable3D*> lights;
-    currScene->getOctreeScene()->cullingByCameraExtraFlag(cam, static_cast<uint32_t>(DrawableFlag::PointLight), DrawPassType::All, lights);
-    for (auto* obj : lights)
-    {
-        PointLight* light = static_cast<PointLight*>(obj);
-        if (light->getIsVisible())
-            m_pointLights.push_back({light->getWorldPos(), light->getRadius(), light->getLightColor() * light->intensity()});
-    }
+}
+
+void SceneView::collectProxies(const RenderScene& scene)
+{
+    RenderView::collectProxies(scene);
+    scene.collectPointLights(m_drawableView, m_pointLights);
 }
 
 void SceneView::onGraphExecuted()
@@ -878,7 +863,7 @@ void SceneView::executePointLightingPass(RenderGraphPassContext& graphContext)
 {
 	bindGBufferTextures(graphContext.materialDescriptor(), 1);
 
-    for (const PointLightProxy& light : m_pointLights)
+    for (const PointLightRenderProxy& light : m_pointLights)
     {
         PointLightUniform uniform;
         Matrix44 model;
@@ -1003,11 +988,6 @@ void SceneView::preTick(const RenderSettings& settings)
 {
 	auto scene = g_GetCurrScene();
 	setCamera(m_viewCamera ? m_viewCamera : (scene ? scene->defaultCamera() : nullptr));
-	if (camera() && !m_viewCamera)
-    {
-        auto size = Engine::shared()->winSize();
-        camera()->setViewportSize(size.x, size.y);
-    }
     if(settings.aaEnabled())
     {
         m_tsaa.preTick(camera());

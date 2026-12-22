@@ -19,7 +19,7 @@ void InventoryUI::fields(GUIWindow& f)
     for (auto* item : GameItemMgr::shared()->getItemList())
     {
         GUIChoice choice{item->m_name, item->m_desc, [this, item] { m_selected = item; }};
-        choice.icon = item->m_thumbNail ? item->m_thumbNail->getTexture() : item->m_texture;
+        choice.icon = item->m_texture;
         items.push_back(std::move(choice));
     }
     f.addGrid("inventory", std::move(items), 110, m_selected ? m_selected->m_name : std::string{});

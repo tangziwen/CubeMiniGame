@@ -318,7 +318,7 @@ void Matrix44::stripScale()
 	m_data[10] = z.z;
 }
 
-vec3 Matrix44::getTranslation()
+vec3 Matrix44::getTranslation() const
 {
 	return vec3(m_data[12], m_data[13], m_data[14]);
 }

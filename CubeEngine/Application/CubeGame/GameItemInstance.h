@@ -2,7 +2,7 @@
 #include "Math/vec3.h"
 #include <vector>
 #include "GamePartType.h"
-#include "3D/Thumbnail.h"
+#include <string>
 namespace tzw
 {
 	struct GameItem;

@@ -15,7 +15,6 @@
 #include "EngineSrc/Mesh/VertexData.h"
 
 #include "EngineSrc/Rendering/RenderBuffer.h"
-#include "EngineSrc/Rendering/RenderCommand.h"
 
 #include "EngineSrc/Scene/Scene.h"
 #include "EngineSrc/Scene/SceneMgr.h"

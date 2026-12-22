@@ -85,7 +85,6 @@ set(ENGINE_SOURCES
     3D/Terrain/TerrainRenderSet.cpp
     3D/Terrain/TerrainRuntime.cpp
     3D/Terrain/TerrainSampler.cpp
-    3D/Thumbnail.cpp
     3D/Vegetation/FoliageSystem.cpp
     3D/Vegetation/Grass.cpp
     Action/Action.cpp
@@ -232,7 +231,6 @@ set(ENGINE_SOURCES
     Rendering/TSAA.cpp
     Scene/OctreeScene.cpp
     Scene/Scene.cpp
-    Scene/SceneCuller.cpp
     Scene/ScenePickingSystem.cpp
     Scene/SceneMgr.cpp
     ScriptPy/ScriptBinding.cpp
@@ -349,7 +347,6 @@ set(ENGINE_HEADERS
     3D/Terrain/TerrainRenderSet.h
     3D/Terrain/TerrainRuntime.h
     3D/Terrain/TerrainSampler.h
-    3D/Thumbnail.h
     3D/Vegetation/FoliageSystem.h
     3D/Vegetation/Grass.h
     Action/Action.h
@@ -484,7 +481,8 @@ set(ENGINE_HEADERS
     Rendering/Bloom.h
     Rendering/CSMShadowSystem.h
     Rendering/DrawPass.h
-    Rendering/DrawableProxy.h
+    Rendering/DrawableRenderProxy.h
+    Rendering/MeshRenderProxy.h
     Rendering/FrameBuffer.h
     Rendering/GameViewport.h
     Rendering/GraphicsRenderer.h
@@ -509,7 +507,6 @@ set(ENGINE_HEADERS
     Rendering/TSAA.h
     Scene/OctreeScene.h
     Scene/Scene.h
-    Scene/SceneCuller.h
     Scene/ScenePickingSystem.h
     Scene/SceneMgr.h
     ScriptPy/ScriptBindMacro.h

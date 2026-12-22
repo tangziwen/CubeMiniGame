@@ -35,11 +35,7 @@
 #include <EngineSrc\Scene\SceneMgr.h>
 
 #include "Base/TAssert.h"
-#include "3D/Thumbnail.h"
 #include "../3D/ShadowMap/ShadowMap.h"
-#include "Rendering/InstancingMgr.h"
-#include "3D/Vegetation/FoliageSystem.h"
-#include "Scene/SceneCuller.h"
 #include "Rendering/GraphicsRenderer.h"
 #include "vk/DeviceMaterialVK.h"
 
@@ -553,7 +549,8 @@ VkApplicationInfo appInfo = {};
             m_gfxQueueFamily = q;
             m_presentMode = std::find(modes.begin(), modes.end(), VK_PRESENT_MODE_IMMEDIATE_KHR) != modes.end()
                 ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
-            printf("Using Vulkan device: %s (queue family %u)\n", name, q);
+            printf("Using Vulkan device: %s (queue family %u), present mode %s\n", name, q,
+                m_presentMode == VK_PRESENT_MODE_IMMEDIATE_KHR ? "IMMEDIATE" : "FIFO");
             return;
         }
         tlogError("No Vulkan device could create a graphics/present queue with swapchain support.");

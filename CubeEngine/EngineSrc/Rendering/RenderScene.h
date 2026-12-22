@@ -1,7 +1,8 @@
 #pragma once
 
-#include "DrawableProxy.h"
+#include "DrawableRenderProxy.h"
 #include "Math/Frustum.h"
+#include "Math/vec2.h"
 
 namespace tzw
 {
@@ -15,8 +16,10 @@ struct DrawableView
     Matrix44 view;
     Matrix44 projection;
     Frustum frustum;
+    vec3 cameraPosition;
     AABB shadowRange;
     MaterialBinding* shadowMaterial = nullptr;
+    MaterialBinding* shadowInstancedMaterial = nullptr;
 };
 
 class RenderScene
@@ -24,9 +27,22 @@ class RenderScene
 public:
     void applyUpdates(DrawableFrame& frame);
     void collect(const DrawableView& view, RenderQueue& queue) const;
+    void collectPointLights(const DrawableView& view, std::vector<PointLightRenderProxy>& lights) const;
+    void collectUICommands(const DrawableView& view, const vec2& size, RenderQueue& queue) const;
     void clear();
 
 private:
-    std::vector<std::shared_ptr<DrawableProxy>> m_drawables;
+    void collectSceneDirectDraw(const DrawableView& view, RenderQueue& queue) const;
+    void collectSceneView(const DrawableView& view, RenderQueue& queue) const;
+    void collectShadowView(const DrawableView& view, RenderQueue& queue) const;
+    void collectFoliage(const DrawableView& view, RenderQueue& queue) const;
+    void submitDrawCmd(const DrawableRenderProxy& proxy, const DrawableView& view, RenderQueue& queue) const;
+    void generateInstancedDrawCall(const DrawableView& view, RenderQueue& queue) const;
+
+    std::vector<std::shared_ptr<DrawableRenderProxy>> m_directDrawList;
+    std::vector<std::shared_ptr<DrawableRenderProxy>> m_drawables;
+    std::vector<PointLightRenderProxy> m_pointLights;
+    std::vector<FoliageRenderProxy> m_foliage;
+    std::vector<GUIRenderProxy> m_gui;
 };
 }

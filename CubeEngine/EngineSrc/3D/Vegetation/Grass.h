@@ -12,9 +12,8 @@ class Grass : public Drawable3D
 public:
 	explicit Grass(std::string filePath);
 	void finish();
-	void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg) override;
+	void syncRenderProxy(DrawableFrame& frame) override;
 	void initMesh();
-	void setUpTransFormation(TransformationInfo & info) override;
 	unsigned int getTypeId() override;
 	Mesh * m_mesh{};
 	bool m_isFinish;

@@ -11,11 +11,10 @@
 #include <memory>
 namespace tzw {
 struct DrawableFrame;
-struct DrawableProxy;
+struct DrawableRenderProxy;
 struct DrawableState;
 class Ray;
 class OctreeScene;
-class SceneCuller;
 enum class DrawableFlag
 {
 	Drawable = 1 << 1,
@@ -27,16 +26,9 @@ enum class DrawableFlag
 class Drawable3D : public Drawable
 {
 	friend class OctreeScene;
-	friend class SceneCuller;
 public:
     Drawable3D();
-    // Callbacks still require the original game-thread, per-view submission.
-    bool usesRenderProxy() const
-    {
-        return m_drawableProxy && !onSubmitDrawCommand && m_drawableFlag == static_cast<uint32_t>(DrawableFlag::Drawable);
-    }
-    virtual void syncRenderProxy(DrawableFrame& frame) {}
-    size_t precedingProxies() const { return m_precedingProxies; }
+    void syncRenderProxy(DrawableFrame& frame) override;
     virtual ~Drawable3D();
     virtual AABB localAABB() const;
     virtual void setLocalAABB(const AABB &localAABB);
@@ -49,7 +41,6 @@ public:
     void reCacheAABB();
 	bool getIsHitable() const;
 	void setIsHitable(bool val);
-	virtual void setUpCommand(RenderCommand & command);
 	int setOctNodeIndex(int index);
 	int getOctNodeIndex();
 	virtual Mesh * getMesh(int index);
@@ -72,14 +63,16 @@ public:
 	bool isCastShadow() const;
 	void setReceiveShadow(bool enabled);
 	bool isReceiveShadow() const;
-	virtual void getInstancedData(std::vector<InstanceRendereData> & dataList);
 	bool acceptsRenderView(RenderViewType viewType) const;
 private:
-    size_t m_precedingProxies = 0;
+    Mesh* m_proxyMesh = nullptr;
+    MaterialBinding* m_proxyMaterial = nullptr;
 
 protected:
+    DrawableState& syncMeshProxy(DrawableFrame& frame, Mesh* mesh,
+        const std::shared_ptr<Mesh>& meshOwner = {});
     DrawableState& captureProxyState(DrawableFrame& frame);
-    std::shared_ptr<DrawableProxy> m_drawableProxy;
+    std::shared_ptr<DrawableRenderProxy> m_drawableProxy;
 	void setAcceptsRenderView(RenderViewType viewType, bool enabled);
     AABB m_localAABB;
     AABB m_worldAABBCache;

@@ -25,8 +25,6 @@ struct SpriteInstanceInfo
 struct SpriteTypeInfo
 {
 	MaterialInstance * material = nullptr;
-	//InstancedMesh * instancedMesh = nullptr;
-	std::array<InstancedMesh *, SpriteInstanceTotalLayer> m_instances;
 };
 
 class SpriteInstanceMgr:public Drawable3D
@@ -40,7 +38,7 @@ public:
 	void removeTileAt(unsigned short x, unsigned short y);
 	void removeSprite(SpriteInstanceInfo *info);
 	void initMesh();
-	void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg);
+    void syncRenderProxy(DrawableFrame& frame) override;
 	int getOrAddType(const std::string & filePath);
 private:
 	int m_totalTypes = 0;

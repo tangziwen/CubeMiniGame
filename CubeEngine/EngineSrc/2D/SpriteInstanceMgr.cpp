@@ -1,6 +1,6 @@
 #include "SpriteInstanceMgr.h"
 #include <algorithm>
-#include "Mesh/InstancedMesh.h"
+#include "Rendering/DrawableRenderProxy.h"
 #include "Technique/MaterialPool.h"
 namespace tzw {
 	SpriteInstanceMgr::SpriteInstanceMgr()
@@ -26,14 +26,6 @@ namespace tzw {
 
 			SpriteTypeInfo * tileType = new SpriteTypeInfo();
 			tileType->material = material;
-			for(int i = 0; i < SpriteInstanceTotalLayer; i++)
-			{
-				auto instancedMesh = new InstancedMesh();
-				instancedMesh->setMesh(m_mesh);
-				tileType->m_instances[i] = instancedMesh;
-			}
-
-
 			m_tileTypeIdMap[filePath] = m_totalTypes;
 			m_tileTypePool[m_totalTypes] = tileType;
 			return m_totalTypes;
@@ -105,57 +97,33 @@ namespace tzw {
 		m_mesh->finish(true);
 	}
 
-	void SpriteInstanceMgr::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-	{
-		if(m_tilesList.empty() || !m_mesh || m_tileTypePool.empty()) return;
-		for(auto& iter : m_tileTypePool)
-		{
-			SpriteTypeInfo * tiletype = iter.second;
-
-			for(int i = 0; i < SpriteInstanceTotalLayer; i++)
-			{
-			
-				tiletype->m_instances[i]->clearInstances();
-			}
-		}
-		for(SpriteInstanceInfo * tile : m_tilesList)
-		{
-			if(!tile->m_isVisible) continue;
-			InstanceData data;
-			data.transform.setTranslate(vec3(tile->pos.x, tile->pos.y, 0.f));
-			data.transform.setScale(vec3(tile->scale.x, tile->scale.y, 1.f));
-			data.extraInfo = tile->overLayColor;
-			data.extraInfo2 = vec4(tile->alpha, 0.f, 0.f, 0.f);
-			m_tileTypePool[tile->type]->m_instances[tile->layer]->pushInstance(data);
-		}
-		auto currCam = g_GetCurrScene()->defaultGUICamera();
-		Matrix44 proj = currCam->projection();
-		Matrix44 view = currCam->getViewMatrix();
-
-		Matrix44 world = getTransform();
-		for(int i = 0; i < SpriteInstanceTotalLayer; i++)
-		{
-			for(auto& iter : m_tileTypePool)
-			{
-				SpriteTypeInfo * tiletype = iter.second;
-				InstancedMesh * instancedMesh = tiletype->m_instances[i];
-				//tiletype->instancedMesh->clearInstances();
-				if (instancedMesh->getInstanceSize() == 0) continue;
-				instancedMesh->submitInstanced();
-				RenderCommand command(m_mesh, tiletype->material, this, DrawPassType::GUI, RenderCommand::PrimitiveType::TRIANGLES, RenderCommand::RenderBatchType::Instanced);
-				command.setInstancedMesh(instancedMesh);
-				command.setPrimitiveType(RenderCommand::PrimitiveType::TRIANGLES);
-
-
-				command.m_transInfo.m_projectMatrix = proj;
-				command.m_transInfo.m_viewMatrix = view;
-				command.m_transInfo.m_worldMatrix = world;
-
-				queues->addRenderCommand(command, 0);
-			}
-		}
-
-	}
+    void SpriteInstanceMgr::syncRenderProxy(DrawableFrame& frame)
+    {
+        if (!m_mesh || m_tilesList.empty()) return;
+        std::array<std::unordered_map<int, std::vector<InstanceData>>, SpriteInstanceTotalLayer> layers;
+        for (const SpriteInstanceInfo* tile : m_tilesList)
+        {
+            if (!tile->m_isVisible || tile->layer >= layers.size()) continue;
+            auto& instance = layers[tile->layer][tile->type].emplace_back();
+            instance.transform.setTranslate(vec3(tile->pos.x, tile->pos.y, 0.f));
+            instance.transform.setScale(vec3(tile->scale.x, tile->scale.y, 1.f));
+            instance.extraInfo = tile->overLayColor;
+            instance.extraInfo2 = vec4(tile->alpha, 0.f, 0.f, 0.f);
+        }
+        for (auto& layer : layers)
+        {
+            for (const auto& pair : m_tileTypePool)
+            {
+                auto& instances = layer[pair.first];
+                if (instances.empty()) continue;
+                auto& proxy = frame.gui.emplace_back();
+                proxy.mesh = m_mesh;
+                proxy.material = pair.second->material;
+                proxy.world = getTransform();
+                proxy.instances.swap(instances);
+            }
+        }
+    }
 
 	int SpriteInstanceMgr::getOrAddType(const std::string& filePath)
 	{

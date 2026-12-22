@@ -5,21 +5,12 @@
 #include "../Mesh/VertexData.h"
 namespace tzw {
 
-RenderCommand::RenderCommand(Mesh *mesh, MaterialBinding *material, void * obj, DrawPassTypeMask drawPassMask, PrimitiveType primitiveType, RenderBatchType batchType)
-    :m_mesh(mesh),m_material(material),
-	m_primitiveType(primitiveType),m_Zorder(0),
-    m_batchType(batchType),
-	m_outlineColor(1.0f, 0.85f, 0.15f, 1.0f)
+RenderCommand::RenderCommand(Mesh* mesh, MaterialBinding* material, DrawPassTypeMask drawPassMask,
+    PrimitiveType primitiveType, RenderBatchType batchType)
+    : m_batchType(batchType), m_drawPassMask(drawPassMask), m_mesh(mesh),
+      m_material(material), m_primitiveType(primitiveType), m_Zorder(0),
+      m_outlineColor(1.0f, 0.85f, 0.15f, 1.0f)
 {
-    m_obj = obj;
-	m_drawPassMask = drawPassMask;
-}
-
-void RenderCommand::render()
-{
-
-
-
 }
 
 RenderCommand::RenderBatchType RenderCommand::batchType() const
@@ -95,7 +86,7 @@ void RenderCommand::setInstancedMesh(InstancedMesh* const instancedMesh)
 {
 	m_instancedMesh = instancedMesh;
 }
-MaterialBinding* RenderCommand::getMat()
+MaterialBinding* RenderCommand::getMat() const
 {
     return m_material;
 }
@@ -104,15 +95,10 @@ void RenderCommand::setMat(MaterialBinding* newMat)
     if (m_material != newMat) m_materialOwner.reset();
     m_material = newMat;
 }
-Mesh* RenderCommand::getMesh()
+Mesh* RenderCommand::getMesh() const
 {
     return m_mesh;
 }
-void* RenderCommand::getDrawableObj()
-{
-    return m_obj;
-}
-
 void RenderCommand::setOutlineColor(const vec4& outlineColor)
 {
 	m_outlineColor = outlineColor;

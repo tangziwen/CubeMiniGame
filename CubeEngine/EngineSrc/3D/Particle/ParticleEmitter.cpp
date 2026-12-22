@@ -5,7 +5,7 @@
 #include "Utility/math/TbaseMath.h"
 #include <algorithm>
 #include "3D/Primitive/CubePrimitive.h"
-#include "Mesh/InstancedMesh.h"
+#include "Rendering/DrawableRenderProxy.h"
 namespace tzw {
 	ParticleEmitter::ParticleEmitter(int maxSpawn)
 		: m_spawnRate(0.1)
@@ -42,17 +42,6 @@ namespace tzw {
 		setCamera(g_GetCurrScene()->defaultCamera());
 
 		initMesh();
-	}
-
-	void
-		ParticleEmitter::setUpTransFormation(TransformationInfo& info)
-	{
-		auto currCam = g_GetCurrScene()->defaultCamera();
-		info.m_projectMatrix = currCam->projection();
-		info.m_viewMatrix = currCam->getViewMatrix();
-		Matrix44 mat;
-		mat.setToIdentity();
-		info.m_worldMatrix = mat;
 	}
 
 	unsigned int
@@ -130,52 +119,25 @@ namespace tzw {
 		}
 	}
 
-	void ParticleEmitter::pushCommand()
-	{}
-
-	void ParticleEmitter::submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue* queues, int requirementArg)
-	{
-		const DrawPassTypeMask drawPass = getDrawPassForRequest(getMaterial(), requestedDrawPassMask);
-		if (drawPass == DrawPassType::Unset) {
-			return;
-		}
-		m_instancedMesh->clearInstances();
-		for (auto p : particleList) {
-			InstanceData instance;
-			vec3 targetPos;
-			if (isLocalPos)
-			{
-				targetPos = p->m_pos + getTransform().transformVec3(vec3(0, 0, 0));
-			}
-			else
-			{
-				targetPos = p->m_pos;
-			}
-			instance.extraInfo = p->m_color;
-			reCache();
-			auto mat = getTransform();
-			mat.setTranslate(vec3(targetPos));
-			mat.setScale(vec3(p->size * p->m_initSize));
-			instance.transform = mat;//vec4(q.x, q.y, q.z, q.w);
-			m_instancedMesh->pushInstance(instance);
-		}
-
-		auto indexBuf = m_mesh->getIndexBuf();
-		if (indexBuf->bufferId() <= 0) 
-		{
-			m_mesh->submitOnlyVO_IO();
-		}
-		m_instancedMesh->submitInstanced();
-		if (m_instancedMesh->getInstanceSize() > 0) {
-			reCache();
-			RenderCommand command(
-				m_mesh, getMaterial(), this, drawPass, RenderCommand::PrimitiveType::TRIANGLES, RenderCommand::RenderBatchType::Instanced);
-			setUpTransFormation(command.m_transInfo);
-			command.setInstancedMesh(m_instancedMesh);
-			queues->addRenderCommand(command, requirementArg);
-			setUpTransFormation(command.m_transInfo);
-		}
-	}
+    void ParticleEmitter::syncRenderProxy(DrawableFrame& frame)
+    {
+        if (particleList.empty()) return;
+        auto& state = syncMeshProxy(frame, m_mesh);
+        const Matrix44 world = state.world;
+        state.world.setToIdentity();
+        auto& instances = frame.entries.back().instances;
+        instances.reserve(particleList.size());
+        for (Particle* particle : particleList)
+        {
+            auto& instance = instances.emplace_back();
+            instance.transform = world;
+            vec3 pos = particle->m_pos;
+            if (isLocalPos) pos += world.getTranslation();
+            instance.transform.setTranslate(pos);
+            instance.transform.setScale(vec3(particle->size * particle->m_initSize));
+            instance.extraInfo = particle->m_color;
+        }
+    }
 	void ParticleEmitter::initMesh()
 	{
 		m_mesh = new Mesh();
@@ -202,7 +164,7 @@ namespace tzw {
 		};
 		m_mesh->addVertices(vertices, sizeof(vertices) / sizeof(VertexData));
 		m_mesh->addIndices(indices, sizeof(indices) / sizeof(unsigned short));
-		m_mesh->finish(false); // don't store vbo
+		m_mesh->finish();
 
 
 		reCache();
@@ -210,10 +172,6 @@ namespace tzw {
 		m_localAABB.merge(m_mesh->getAabb());
 		reCache();
 		reCacheAABB();
-
-		//init instancing
-		m_instancedMesh = new InstancedMesh();
-		m_instancedMesh->setMesh(m_mesh);
 	}
 
 	void

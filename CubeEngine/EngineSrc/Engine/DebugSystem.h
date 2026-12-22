@@ -10,14 +10,14 @@ namespace tzw
 class DebugPrimitive;
 class LinePrimitive;
 class MaterialInstance;
-class RenderQueue;
+struct DrawableFrame;
 class DebugSystem : public Singleton<DebugSystem>
 {
 public:
 	DebugSystem();
 	~DebugSystem();
 	void handleDraw(float dt);
-	void doRender(RenderQueue * queue, float dt);
+    void syncProxies(DrawableFrame& frame);
 	void destroyPrimitive(DebugPrimitive* primitive);
 	void setWireframeOverlayEnabled(bool enabled);
 	bool isWireframeOverlayEnabled() const;
@@ -26,7 +26,6 @@ public:
 	void setWireframeOverlayColor(vec3 color);
 	vec3 getWireframeOverlayColor() const;
 	MaterialInstance* getDebugWireframeMaterial();
-	RenderQueue* buildWireframeQueue(const RenderQueue* sourceQueue);
 
 	void drawBoundingBox(AABB aabb, Matrix44 mat);
 	void drawLine(vec3 A, vec3 B, vec3 color = vec3(1, 0, 0));
@@ -63,7 +62,6 @@ private:
 
 	std::unique_ptr<LinePrimitive> m_immediateLine;
 	std::vector<std::unique_ptr<DebugPrimitive>> m_retainedPrimitives;
-	std::unique_ptr<RenderQueue> m_wireframeQueue;
 	MaterialInstance* m_debugWireframeMaterial;
 	bool m_wireframeOverlayEnabled;
 	bool m_wireframeOverlayDepthTestEnabled;

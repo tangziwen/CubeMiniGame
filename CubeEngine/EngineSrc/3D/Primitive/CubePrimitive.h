@@ -8,7 +8,6 @@ class CubePrimitive : public Drawable3D
 {
 public:
     CubePrimitive(float width, float depth, float height, bool isNeedPreGenerateMat = true);
-	void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg) override;
     bool intersectBySphere(const t_Sphere &sphere, std::vector<vec3> &hitPoint);
 	virtual void setColor(vec4 color);
 	virtual void setColor(vec3 color);

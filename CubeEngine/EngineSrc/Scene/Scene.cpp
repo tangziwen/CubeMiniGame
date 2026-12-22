@@ -5,8 +5,7 @@
 #include "../Game/DebugInfoPanel.h"
 #include "../Interface/Drawable3D.h"
 #include "../Engine/EngineDef.h"
-#include "3D/Vegetation/FoliageSystem.h"
-#include "Rendering/InstancingMgr.h"
+#include "Rendering/DrawableRenderProxy.h"
 
 namespace tzw {
 
@@ -31,8 +30,7 @@ void Scene::addNode(Node *node)
 
 void Scene::visit()
 {
-    m_directDrawList.clear();
-	m_root.visit(m_directDrawList);
+    m_root.visit();
 	if(!defaultCamera()->getUseCustomFrustumUpdate())
 	{
 		defaultCamera()->updateFrustum();
@@ -128,9 +126,25 @@ int Scene::getCurrNodesAmount()
 	return 0;
 }
 
-std::vector<Node*>& Scene::getDirectDrawList()
+namespace
 {
-    return m_directDrawList;
+// Pointer events after visit() may detach or destroy nodes. Capture the live
+// hierarchy only once the frame is ready, without retaining node pointers.
+void syncNodeProxies(Node* node, DrawableFrame& frame)
+{
+    if (!node->getIsVisible() || !node->getIsValid()) return;
+    const auto type = node->getNodeType();
+    if (type == Node::NodeType::Drawable3D || type == Node::NodeType::DrawableUI)
+        static_cast<Drawable*>(node)->syncRenderProxy(frame);
+    for (size_t i = 0; i < node->getChildrenAmount(); ++i)
+        syncNodeProxies(node->getChildByIndex(i), frame);
+}
+}
+
+void Scene::syncProxies(DrawableFrame& frame)
+{
+    frame.clear();
+    syncNodeProxies(&m_root, frame);
 }
 
 BaseLight *Scene::getAmbient() const

@@ -1,8 +1,7 @@
 #include "TerrainDrawableNode.h"
-#include "Rendering/DrawableProxy.h"
+#include "Rendering/DrawableRenderProxy.h"
 #include "../../Mesh/Mesh.h"
 #include "../../Technique/MaterialInstance.h"
-#include "../../Rendering/RenderCommand.h"
 #include "../../Rendering/RenderQueues.h"
 #include "../../Base/Camera.h"
 #include "../../Scene/Scene.h"
@@ -16,7 +15,7 @@ TerrainDrawableNode::TerrainDrawableNode()
     , m_revision(0)
     , m_isBound(false)
 {
-    m_drawableProxy = std::make_shared<DrawableProxy>();
+    m_drawableProxy = std::make_shared<DrawableRenderProxy>();
 }
 
 void TerrainDrawableNode::bind(const TerrainNodeKey& key, const TerrainRegion& region,
@@ -113,32 +112,6 @@ void TerrainDrawableNode::syncRenderProxy(DrawableFrame& frame)
     update.proxy = m_drawableProxy;
     update.sections.push_back({m_mesh.get(), m_material, m_material->weak_from_this().lock(), m_mesh});
     m_proxyDirty = false;
-}
-
-void TerrainDrawableNode::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue* queues, int requirementArg)
-{
-    if (!readyToDraw()) return;
-    const DrawPassTypeMask drawPass = getDrawPassForRequest(m_material, drawPassMask);
-    if (drawPass == DrawPassType::Unset) return;
-
-    RenderCommand command(m_mesh.get(), m_material, this, drawPass);
-    setUpTransFormation(command.m_transInfo);
-    command.setPrimitiveType(RenderCommand::PrimitiveType::TRIANGLES);
-    if (m_debugWireframeEnabled)
-    {
-        command.addDrawPass(DrawPassType::DebugLayer);
-    }
-    queues->addRenderCommand(command, requirementArg);
-}
-
-void TerrainDrawableNode::setUpTransFormation(TransformationInfo& info)
-{
-    auto currCam = g_GetCurrScene()->defaultCamera();
-    info.m_projectMatrix = currCam->projection();
-    info.m_viewMatrix = currCam->getViewMatrix();
-    Matrix44 mat;
-    mat.setToIdentity();
-    info.m_worldMatrix = mat;
 }
 
 } // namespace tzw

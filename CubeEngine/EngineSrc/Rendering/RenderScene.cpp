@@ -1,80 +1,238 @@
 #include "RenderScene.h"
 
+#include "Mesh/Mesh.h"
 #include "RenderQueues.h"
-#include "Technique/Material.h"
+#include "RenderThread.h"
+#include "Technique/MaterialInstance.h"
+#include <cassert>
 #include <utility>
 
 namespace tzw
 {
+void MeshRenderProxy::sync(Mesh* mesh)
+{
+    vertexBuffer = mesh->getArrayBuf()->bufferId();
+    indexBuffer = mesh->getIndexBuf()->bufferId();
+    indexCount = static_cast<uint32_t>(mesh->getIndicesSize());
+}
+
+void DrawableRenderProxy::Section::syncResources()
+{
+    meshProxy.sync(mesh);
+    materialProxy = material->syncRenderProxy();
+}
+
+void DrawableFrame::syncResources()
+{
+    // The previous frame is complete. Refresh bindings even for objects that
+    // stayed in the scene but changed material parameters or dynamic buffers.
+    for (auto& update : updates)
+        update.proxy->sections = std::move(update.sections);
+    updates.clear();
+    for (auto& entry : entries)
+        for (auto& section : entry.proxy->sections)
+            section.syncResources();
+    for (auto& group : foliage)
+        for (auto& lod : group.lods)
+            for (auto& section : lod.sections)
+                section.syncResources();
+    for (auto& item : gui)
+    {
+        if (item.uploadVertices) item.mesh->submitVBO();
+        item.meshProxy.sync(item.mesh);
+        item.materialProxy = item.material->syncRenderProxy();
+    }
+}
+
 void RenderScene::applyUpdates(DrawableFrame& frame)
 {
-    // Reconcile membership once, including removals and scene switches. A proxy
-    // outside every camera still participates and keeps its section bindings.
-    m_drawables.resize(frame.entries.size());
-    for (size_t i = 0; i < frame.entries.size(); ++i)
+    m_directDrawList.clear();
+    m_drawables.clear();
+    for (auto& entry : frame.entries)
     {
-        const auto& entry = frame.entries[i];
-        if (m_drawables[i] != entry.proxy) m_drawables[i] = entry.proxy;
+        auto& list = entry.state.direct ? m_directDrawList : m_drawables;
+        list.push_back(entry.proxy);
         entry.proxy->state = entry.state;
+        entry.proxy->instances = std::move(entry.instances);
     }
-    for (auto& update : frame.updates)
-        update.proxy->sections = std::move(update.sections);
-    frame.updates.clear();
+    m_pointLights = std::move(frame.pointLights);
+    m_foliage = std::move(frame.foliage);
+    m_gui = std::move(frame.gui);
 }
 
 void RenderScene::clear()
 {
+    m_directDrawList.clear();
     m_drawables.clear();
+    m_pointLights.clear();
+    m_foliage.clear();
+    m_gui.clear();
 }
 
 void RenderScene::collect(const DrawableView& view, RenderQueue& queue) const
 {
-    if (m_drawables.empty()) return;
+    assert(IS_IN_RENDER_THREAD());
+    queue.clearCommands();
+    if (view.passes == DrawPassType::Unset) return;
 
-    // Merge in traversal order even when different views reject different
-    // proxies. Legacy commands can include transparent and multi-section draws.
-    auto& commands = queue.m_merged;
-    auto& legacy = queue.m_fullList;
-    commands.reserve(legacy.size() + m_drawables.size());
-    size_t next = 0;
-    const bool shadow = view.type == RenderViewType::Shadow;
-    AABB range = view.shadowRange;
-    for (size_t i = 0; i < m_drawables.size(); ++i)
+    if (view.type == RenderViewType::Shadow)
+        collectShadowView(view, queue);
+    else
+        collectSceneView(view, queue);
+    collectFoliage(view, queue);
+    generateInstancedDrawCall(view, queue);
+}
+
+void RenderScene::collectSceneDirectDraw(const DrawableView& view, RenderQueue& queue) const
+{
+    const uint32_t mask = renderViewTypeToMask(RenderViewType::Scene);
+    for (const auto& proxy : m_directDrawList)
+        if (proxy->state.viewMask & mask) submitDrawCmd(*proxy, view, queue);
+}
+
+void RenderScene::collectSceneView(const DrawableView& view, RenderQueue& queue) const
+{
+    collectSceneDirectDraw(view, queue);
+    const uint32_t mask = renderViewTypeToMask(RenderViewType::Scene);
+    for (const auto& proxy : m_drawables)
     {
-        const auto& proxy = m_drawables[i];
         const auto& state = proxy->state;
-        if (!(state.viewMask & renderViewTypeToMask(view.type))) continue;
-        if (shadow)
+        if (!(state.viewMask & mask)) continue;
+        if (view.frustum.isOutOfFrustum(state.bounds)) continue;
+        submitDrawCmd(*proxy, view, queue);
+    }
+}
+
+void RenderScene::collectShadowView(const DrawableView& view, RenderQueue& queue) const
+{
+    const uint32_t mask = renderViewTypeToMask(RenderViewType::Shadow);
+    AABB range = view.shadowRange;
+    for (const auto& proxy : m_drawables)
+    {
+        const auto& state = proxy->state;
+        if (!state.castShadow || !(state.viewMask & mask)) continue;
+        vec3 overlap;
+        if (range.isIntersect(state.bounds, overlap))
+            submitDrawCmd(*proxy, view, queue);
+    }
+}
+
+void RenderScene::submitDrawCmd(const DrawableRenderProxy& proxy, const DrawableView& view, RenderQueue& queue) const
+{
+    const auto& state = proxy.state;
+    const bool shadow = view.type == RenderViewType::Shadow;
+    for (const auto& section : proxy.sections)
+    {
+        auto mask = g_ResolveDrawPass(state.drawPassMask, section.materialProxy->getMaterial()->getDrawPassType(),
+            state.castShadow, view.passes);
+        if (mask == DrawPassType::Unset) continue;
+        if (state.wireframe) mask |= DrawPassType::DebugLayer;
+        if (state.instancing)
         {
-            vec3 overlap;
-            if (state.direct || !state.castShadow || !range.isIntersect(state.bounds, overlap)) continue;
+            InstanceData instance{};
+            instance.transform = state.world;
+            instance.extraInfo = state.tint;
+            queue.m_instancesBatcher.pushInstanceRenderData(section, mask, instance);
+            continue;
         }
-        else if (!state.direct && view.frustum.isOutOfFrustum(state.bounds)) continue;
 
-        while (next < queue.m_precedingProxies.size() && queue.m_precedingProxies[next] <= i)
-            commands.emplace_back(std::move(legacy[next++]));
-
-        for (const auto& section : proxy->sections)
+        const bool instanced = !proxy.instances.empty();
+        MaterialBinding* material = section.materialProxy.get();
+        if (shadow) material = instanced ? view.shadowInstancedMaterial : view.shadowMaterial;
+        RenderCommand command(section.mesh, material, mask);
+        command.m_meshProxy = section.meshProxy;
+        command.retainResources(section.meshOwner, shadow ? nullptr : section.materialProxy);
+        command.m_transInfo.m_worldMatrix = state.world;
+        command.m_transInfo.m_viewMatrix = view.view;
+        command.m_transInfo.m_projectMatrix = view.projection;
+        command.m_transInfo.tint = state.tint;
+        command.setOutlineEnabled(state.outlineEnabled);
+        command.setOutlineColor(state.outlineColor);
+        if (state.lines) command.setPrimitiveType(RenderCommand::PrimitiveType::Lines);
+        if (instanced)
         {
-            auto mask = g_ResolveDrawPass(state.drawPassMask, section.material->getMaterial()->getDrawPassType(),
-                state.castShadow, view.passes);
-            if (mask == DrawPassType::Unset) continue;
-            if (state.wireframe) mask |= DrawPassType::DebugLayer;
-            MaterialBinding* material = shadow ? view.shadowMaterial : section.material;
-            commands.emplace_back(section.mesh, material, nullptr, mask);
-            auto& command = commands.back();
-            command.retainResources(section.meshOwner, shadow ? nullptr : section.owner);
-            command.m_transInfo.m_worldMatrix = state.world;
-            command.m_transInfo.m_viewMatrix = view.view;
-            command.m_transInfo.m_projectMatrix = view.projection;
-            command.m_transInfo.tint = state.tint;
-            command.setOutlineEnabled(state.outlineEnabled);
-            command.setOutlineColor(state.outlineColor);
+            command.setBatchType(RenderCommand::RenderBatchType::Instanced);
+            command.setInstancedMesh(queue.m_instancesBatcher.submitInstanced(section.mesh, proxy.instances));
+        }
+        queue.addRenderCommand(command);
+    }
+}
+
+void RenderScene::collectFoliage(const DrawableView& view, RenderQueue& queue) const
+{
+    const bool shadow = view.type == RenderViewType::Shadow;
+    for (const auto& group : m_foliage)
+    {
+        for (const auto& instance : group.instances)
+        {
+            const float distance = view.cameraPosition.distance(instance.transform.getTranslation());
+            if (!group.persistent && distance > 200.f) continue;
+            int level = distance < 35.f ? 0 : (distance < 100.f ? 1 : 2);
+            while (level > 0 && group.lods[level].sections.empty()) --level;
+            const auto& lod = group.lods[level];
+            if (shadow && !lod.castShadow) continue;
+            for (const auto& section : lod.sections)
+            {
+                const auto pass = g_ResolveDrawPass(DrawPassType::Unset,
+                    section.materialProxy->getMaterial()->getDrawPassType(), lod.castShadow, view.passes);
+                if (pass != DrawPassType::Unset)
+                    queue.m_instancesBatcher.pushInstanceRenderData(section, pass, instance);
+            }
         }
     }
-    while (next < legacy.size()) commands.emplace_back(std::move(legacy[next++]));
-    legacy.swap(commands);
-    commands.clear();
-    queue.m_precedingProxies.clear();
+}
+
+void RenderScene::generateInstancedDrawCall(const DrawableView& view, RenderQueue& queue) const
+{
+    const bool shadow = view.type == RenderViewType::Shadow;
+    for (const auto& batch : queue.m_instancesBatcher.batches())
+    {
+        const auto& section = batch.section;
+        MaterialBinding* material = shadow ? view.shadowInstancedMaterial : section.materialProxy.get();
+        RenderCommand command(section.mesh, material, batch.drawPassMask);
+        command.m_meshProxy = section.meshProxy;
+        command.retainResources(section.meshOwner, shadow ? nullptr : section.materialProxy);
+        command.setBatchType(RenderCommand::RenderBatchType::Instanced);
+        command.setInstancedMesh(queue.m_instancesBatcher.submitInstanced(section.mesh, batch.instances));
+        command.m_transInfo.m_worldMatrix.setToIdentity();
+        command.m_transInfo.m_viewMatrix = view.view;
+        command.m_transInfo.m_projectMatrix = view.projection;
+        queue.addRenderCommand(command);
+    }
+}
+
+void RenderScene::collectPointLights(const DrawableView& view, std::vector<PointLightRenderProxy>& lights) const
+{
+    lights.clear();
+    if (view.passes == DrawPassType::Unset) return;
+    for (const auto& light : m_pointLights)
+        if (!view.frustum.isOutOfFrustum(light.bounds)) lights.push_back(light);
+}
+
+void RenderScene::collectUICommands(const DrawableView& view, const vec2& size, RenderQueue& queue) const
+{
+    assert(IS_IN_RENDER_THREAD());
+    queue.clearCommands();
+    if (view.passes == DrawPassType::Unset) return;
+    for (const auto& proxy : m_gui)
+    {
+        const bool instanced = !proxy.instances.empty();
+        if (!instanced && (proxy.bounds.min().x > size.x || proxy.bounds.min().y > size.y ||
+            proxy.bounds.max().x < 0 || proxy.bounds.max().y < 0)) continue;
+
+        RenderCommand command(proxy.mesh, proxy.materialProxy.get(), DrawPassType::GUI);
+        command.m_meshProxy = proxy.meshProxy;
+        command.retainResources(nullptr, proxy.materialProxy);
+        command.m_transInfo.m_worldMatrix = proxy.world;
+        command.m_transInfo.m_viewMatrix = view.view;
+        command.m_transInfo.m_projectMatrix = view.projection;
+        command.setZorder(proxy.zOrder);
+        if (instanced)
+        {
+            command.setBatchType(RenderCommand::RenderBatchType::Instanced);
+            command.setInstancedMesh(queue.m_instancesBatcher.submitInstanced(proxy.mesh, proxy.instances));
+        }
+        queue.addRenderCommand(command);
+    }
 }
 }

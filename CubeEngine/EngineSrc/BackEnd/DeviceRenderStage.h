@@ -57,7 +57,6 @@ public:
 	virtual void drawElement(uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance) = 0;
 	std::string & getName(){m_name;}
 	void setName(std::string newName){m_name = newName;}
-	RenderQueue * getSelfRenderQueue();
 protected:
 	void initFullScreenQuad();
 	void initFullScreenTriangleOptimized();

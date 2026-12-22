@@ -7,13 +7,10 @@
 #include <string>
 #include <vector>
 #include <deque>
-#include "Rendering/RenderCommand.h"
 #include "../Action/ActionMgr.h"
 #include <functional>
-#include "Rendering/RenderQueues.h"
 namespace tzw {
 class Scene;
-class SceneCuller;
 class Node : public ActionMgr
 {
 public:
@@ -35,8 +32,6 @@ public:
 	vec3 getPos() const;
 	virtual void setPos(const vec3 &pos);
 	void setPos(float x, float y, float z);
-	virtual void submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg);
-	std::function<void (DrawPassTypeMask)> onSubmitDrawCommand;
 	virtual void logicUpdate(float dt);
 	vec3 getRotateE();
 	void setRotateE(const vec3 &rotate);
@@ -68,7 +63,7 @@ public:
 	virtual bool getIsAccpectOcTtree() const;
 	void setIsAccpectOcTtree(bool isAccpectOCTtree);
 	void cacheTransform();
-	virtual void visit(std::vector<Node*>&directDrawList);
+	virtual void visit();
 	virtual void reCache();
 	bool getIsValid() const;
 	void setIsValid(bool isValid);

@@ -5,8 +5,9 @@
 #include "../Base/Camera.h"
 #include "../Technique/MaterialInstance.h"
 #include "../3D/Effect/Effect.h"
-#include "../Rendering/RenderCommand.h"
 namespace tzw {
+class Mesh;
+struct DrawableFrame;
 class Drawable : public Node
 {
 public:
@@ -17,8 +18,7 @@ public:
     virtual void reCache();
 	virtual MaterialBinding *getMaterial() const;
 	virtual void setMaterial(MaterialInstance *technique);
-    virtual void setUpTransFormation(TransformationInfo & info);
-	virtual void setUpCommand(RenderCommand & command);
+    virtual void syncRenderProxy(DrawableFrame& frame) {}
 	virtual void setColor(vec4 newColor);
 	virtual void setColor(vec3 newColorV3);
 	virtual vec4 getColor();

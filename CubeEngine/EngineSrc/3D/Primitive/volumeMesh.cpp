@@ -17,19 +17,6 @@ SimpleMesh::SimpleMesh(VertexData * vertices, uint32_t verticesSize, const uint3
 	setIsAccpectOcTtree(false);
 }
 
-void SimpleMesh::submitDrawCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-{
-	const DrawPassTypeMask drawPass = getDrawPassForRequest(m_material, drawPassMask);
-	if(drawPass == DrawPassType::Unset)
-	{
-		return;
-	}
-	RenderCommand command(m_mesh,m_material,this, drawPass);
-    setUpTransFormation(command.m_transInfo);
-	command.setPrimitiveType(RenderCommand::PrimitiveType::TRIANGLES);
-	queues->addRenderCommand(command, requirementArg);
-}
-
 bool SimpleMesh::getIsAccpectOcTtree() const
 {
 	return false;

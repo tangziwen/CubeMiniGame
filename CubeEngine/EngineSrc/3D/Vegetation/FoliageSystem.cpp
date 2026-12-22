@@ -1,30 +1,9 @@
-#include "EngineSrc/Technique/MaterialPool.h"
-#include "../../Scene/SceneMgr.h"
 #include "EngineSrc/3D/Vegetation/FoliageSystem.h"
 
 #include "3D/Model/Model.h"
-#include "Mesh/InstancedMesh.h"
+#include "Rendering/DrawableRenderProxy.h"
 
 namespace tzw {
-namespace
-{
-DrawPassTypeMask resolveMaterialDrawPassForRequest(MaterialBinding* material, DrawPassTypeMask requestedDrawPassMask)
-{
-	DrawPassTypeMask drawPass = material ? material->getMaterial()->getDrawPassType()
-		: DrawPassType::GBuffer;
-	if(drawPass == DrawPassType::Unset)
-	{
-		drawPass = DrawPassType::GBuffer;
-	}
-	if(requestedDrawPassMask == DrawPassType::Unset
-		|| requestedDrawPassMask == DrawPassType::All)
-	{
-		return drawPass;
-	}
-	return drawPass & requestedDrawPassMask;
-}
-}
-
 VegetationBatInfo::VegetationBatInfo()
 {
 }
@@ -83,9 +62,6 @@ VegetationBatch::VegetationBatch(const VegetationBatInfo * info)
 			tex->genMipMap();
 			tex->setWarp(RenderFlag::WarpAddress::ClampToEdge);
 			m_quadMat->setTex("DiffuseMap", tex);
-			auto instancedMesh = new InstancedMesh();
-			instancedMesh->setMesh(theMesh);
-			m_instancedMeshList.push_back(instancedMesh);
 		}
 		break;
 		case VegetationType::QUAD:
@@ -114,9 +90,6 @@ VegetationBatch::VegetationBatch(const VegetationBatInfo * info)
 			tex->genMipMap();
 			tex->setWarp(RenderFlag::WarpAddress::ClampToEdge);
 			m_quadMat->setTex("DiffuseMap", tex);
-			auto instancedMesh = new InstancedMesh();
-			instancedMesh->setMesh(theMesh);
-			m_instancedMeshList.push_back(instancedMesh);
 		}
 		break;
 	case VegetationType::ModelType:
@@ -128,176 +101,6 @@ VegetationBatch::VegetationBatch(const VegetationBatInfo * info)
 				auto mat = treeModel->getOrCreateMaterialInstance(i);
 				mat->ensureUniqueMaterial()->setIsEnableInstanced(true);
 				mat->reload();
-			}
-			for(auto i = 0; i < m_model->getMeshCount(); i++)
-			{
-				
-				auto theMesh = m_model->getMesh(i);
-				auto instancedMesh = new InstancedMesh();
-				instancedMesh->setMesh(theMesh);
-				m_instancedMeshList.push_back(instancedMesh);
-			}
-		}
-		break;
-	default: ;
-	}
-}
-
-void VegetationBatch::insertInstanceData(InstanceData& inst)
-{
-	switch (m_type)
-	{
-	case VegetationType::QUAD_TRI:
-		{
-			m_instancedMeshList[0]->pushInstance(inst);
-		}
-		break;
-	case VegetationType::QUAD:
-		{
-			m_instancedMeshList[0]->pushInstance(inst);
-		}
-		break;
-	case VegetationType::ModelType:
-		{
-			for(auto i = 0; i < m_model->getMeshCount(); i++)
-			{
-				m_instancedMeshList[i]->pushInstance(inst);
-				//m_model->getMesh(i)->pushInstance(inst);
-			}
-		}
-		break;
-	default: ;
-	}
-	m_totalCount += 1;
-}
-
-void VegetationBatch::clear()
-{
-	switch (m_type)
-	{
-	case VegetationType::QUAD_TRI:
-		{
-			m_instancedMeshList[0]->clearInstances();
-		}
-		break;
-	case VegetationType::QUAD:
-		{
-			m_instancedMeshList[0]->clearInstances();
-		}
-		break;
-	case VegetationType::ModelType:
-		{
-			for(auto i = 0; i < m_model->getMeshCount(); i++)
-			{
-				m_instancedMeshList[i]->clearInstances();
-			}
-		}
-		break;
-	default: ;
-	}
-	m_totalCount = 0;
-}
-
-void VegetationBatch::setUpTransFormation(TransformationInfo& info)
-{
-	auto currCam = g_GetCurrScene()->defaultCamera();
-	info.m_projectMatrix = currCam->projection();
-	info.m_viewMatrix = currCam->getViewMatrix();
-	Matrix44 mat;
-	mat.setToIdentity();
-	info.m_worldMatrix = mat;
-}
-
-void VegetationBatch::commitRenderCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-{
-	switch (m_type)
-	{
-	case VegetationType::QUAD_TRI:
-		{
-			auto theMesh = m_quadMesh;
-			auto mat = m_quadMat;
-			const DrawPassTypeMask drawPass = resolveMaterialDrawPassForRequest(mat, drawPassMask);
-			if(drawPass == DrawPassType::Unset)
-			{
-				return;
-			}
-			m_instancedMeshList[0]->submitInstanced();
-			RenderCommand command(theMesh, mat, this, drawPass, RenderCommand::PrimitiveType::TRIANGLES, RenderCommand::RenderBatchType::Instanced);
-			command.setInstancedMesh(m_instancedMeshList[0]);
-			command.setPrimitiveType(RenderCommand::PrimitiveType::TRIANGLES);
-			setUpTransFormation(command.m_transInfo);
-			queues->addRenderCommand(command, requirementArg);
-			setUpTransFormation(command.m_transInfo);
-		}
-		break;
-
-	case VegetationType::QUAD:
-		{
-			auto theMesh = m_quadMesh;
-			auto mat = m_quadMat;
-			const DrawPassTypeMask drawPass = resolveMaterialDrawPassForRequest(mat, drawPassMask);
-			if(drawPass == DrawPassType::Unset)
-			{
-				return;
-			}
-			m_instancedMeshList[0]->submitInstanced();
-			RenderCommand command(theMesh, mat, this, drawPass, RenderCommand::PrimitiveType::TRIANGLES, RenderCommand::RenderBatchType::Instanced);
-			command.setInstancedMesh(m_instancedMeshList[0]);
-			command.setPrimitiveType(RenderCommand::PrimitiveType::TRIANGLES);
-			setUpTransFormation(command.m_transInfo);
-			queues->addRenderCommand(command, requirementArg);
-			setUpTransFormation(command.m_transInfo);
-		}
-		break;
-	
-	case VegetationType::ModelType:
-		{
-			for(auto i = 0; i < m_model->getMeshCount(); i++)
-			{
-				
-				auto theMesh = m_model->getMesh(i);
-				auto mat = m_model->getMat(theMesh->getMatIndex());
-				const DrawPassTypeMask drawPass = resolveMaterialDrawPassForRequest(mat, drawPassMask);
-				if(drawPass == DrawPassType::Unset)
-				{
-					continue;
-				}
-				m_instancedMeshList[i]->submitInstanced();
-				RenderCommand command(theMesh, mat, this, drawPass,RenderCommand::PrimitiveType::TRIANGLES, RenderCommand::RenderBatchType::Instanced);
-				command.setInstancedMesh(m_instancedMeshList[i]);
-				command.setPrimitiveType(RenderCommand::PrimitiveType::TRIANGLES);
-				setUpTransFormation(command.m_transInfo);
-				queues->addRenderCommand(command, requirementArg);
-				setUpTransFormation(command.m_transInfo);
-			}
-		}
-		break;
-	default: ;
-	}
-}
-
-void VegetationBatch::commitShadowRenderCmd(RenderQueue * queues, int level)
-{
-	switch (m_type)
-	{
-	case VegetationType::QUAD_TRI:
-		{
-		}
-		break;
-	case VegetationType::ModelType:
-		{
-			for(auto i = 0; i < m_model->getMeshCount(); i++)
-			{
-				
-				auto theMesh = m_model->getMesh(i);
-				auto mat = m_model->getMat(theMesh->getMatIndex());
-				m_instancedMeshList[i]->submitInstanced();
-				RenderCommand command(theMesh, mat, this, DrawPassType::Shadow, RenderCommand::PrimitiveType::TRIANGLES, RenderCommand::RenderBatchType::Instanced);
-				command.setInstancedMesh(m_instancedMeshList[i]);
-				command.setPrimitiveType(RenderCommand::PrimitiveType::TRIANGLES);
-				setUpTransFormation(command.m_transInfo);
-				queues->addRenderCommand(command,level);
-				setUpTransFormation(command.m_transInfo);
 			}
 		}
 		break;
@@ -331,84 +134,6 @@ void VegetationInfo::init(const VegetationBatInfo * lod0, const VegetationBatInf
 	
 }
 
-void VegetationInfo::clear()
-{
-	for(int i = 0; i < 3; i++)
-	{
-		if(m_lodBatch[i])
-		{
-			m_lodBatch[i]->clear();
-		}
-	}
-}
-
-void VegetationInfo::commitRenderCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg)
-{
-	for(int i = 0; i < 3; i++)
-	{
-		if(m_lodBatch[i] && m_lodBatch[i]->m_totalCount)
-		{
-			m_lodBatch[i]->commitRenderCmd(drawPassMask, queues, requirementArg);
-		}
-	}
-}
-
-void VegetationInfo::insert(InstanceData& inst, bool persistent)
-{
-	auto cam = g_GetCurrScene()->defaultCamera();
-	auto dist = cam->getWorldPos().distance(inst.transform.getTranslation());
-	if (!persistent && dist > 200.0f) return;
-
-	if(dist < 35.f)
-	{
-		m_lodBatch[0]->insertInstanceData(inst);
-	}
-	else if(dist < 100.f)
-	{
-		if(m_lodBatch[1])
-		{
-			m_lodBatch[1]->insertInstanceData(inst);
-		}else
-		{
-			m_lodBatch[0]->insertInstanceData(inst);
-		}
-	}
-	else
-	{
-		if(m_lodBatch[2])
-		{
-			m_lodBatch[2]->insertInstanceData(inst);
-		} else
-		{
-			if(m_lodBatch[1])
-			{
-				m_lodBatch[1]->insertInstanceData(inst);
-			}else
-			{
-				m_lodBatch[0]->insertInstanceData(inst);
-			}	
-		}
-	}
-}
-
-bool VegetationInfo::anyHas()
-{
-	for(int i = 0; i < 3; i++)
-	{
-		if(m_lodBatch[i])
-		{
-			if(m_lodBatch[i]->m_totalCount) return true;
-		}
-	}
-	return false;
-}
-
-void VegetationInfo::submitShadowDraw(RenderQueue * queues, int level)
-{
-	if(m_lodBatch[0] && m_lodBatch[0]->m_totalCount) m_lodBatch[0]->commitShadowRenderCmd(queues, level);
-	if(m_lodBatch[1] && m_lodBatch[1]->m_totalCount) m_lodBatch[1]->commitShadowRenderCmd(queues, level);
-}
-
 Foliage::Foliage(int treeClass)
 {
 	m_treeClass = treeClass;
@@ -416,27 +141,7 @@ Foliage::Foliage(int treeClass)
 
 FoliageSystem::FoliageSystem()
 {
-	 
-	m_isFinish = false;
-	std::string materialName = "FoliageSystem";
-
-	m_barkMat = MaterialInstance::createFromMaterial("ModelInstance");
-	auto tex = TextureMgr::shared()->getByPath("Models/tree/bark.jpg");
-	tex->genMipMap();
-	m_barkMat->setTex("DiffuseMap", tex);
-
-	
-	m_leafMat = MaterialInstance::createFromMaterial("Tree");
-	auto leafTex = TextureMgr::shared()->getByPath("Models/tree/twig.png", true);
-	m_leafMat->setTex("DiffuseMap", leafTex);
-
-	setIsAccpectOcTtree(false);
-	setCastShadow(true);
-	 
-	setCamera(g_GetCurrScene()->defaultCamera());
-	 
-	initMesh();
-	 
+    setCastShadow(true);
 }
 
 int FoliageSystem::regVegetation(VegetationInfo * vegeInfo)
@@ -458,44 +163,6 @@ void FoliageSystem::removeFoliage(Foliage* foliage)
 	delete foliage;
 }
 
-void FoliageSystem::clearTreeGroup()
-{
-	
-	/*
-	for(auto &p : m_tree)
-	{
-		p.second.clear();
-	}
-	*/
-	for(auto info :m_infoList)
-	{
-		info->clear();	
-	}
-}
-
-
-void FoliageSystem::setUpTransFormation(TransformationInfo &info)
-{
-	auto currCam = g_GetCurrScene()->defaultCamera();
-	info.m_projectMatrix = currCam->projection();
-	info.m_viewMatrix = currCam->getViewMatrix();
-	Matrix44 mat;
-	mat.setToIdentity();
-	info.m_worldMatrix = mat;
-}
-
-void FoliageSystem::submitShadowDraw(RenderQueue * queues, int level)
-{
-	for(auto info :m_infoList)
-	{
-		if(info->anyHas())
-		{
-			info->submitShadowDraw(queues, level);
-
-		}
-	}
-}
-
 VegetationInfo* FoliageSystem::getVegetationInfoByName(std::string name)
 {
 	for(auto info :m_infoList)
@@ -508,87 +175,40 @@ VegetationInfo* FoliageSystem::getVegetationInfoByName(std::string name)
 	return nullptr;
 }
 
-unsigned int FoliageSystem::getTypeId()
+void FoliageSystem::syncRenderProxy(DrawableFrame& frame)
 {
-	return 2333;
-}
-
-void FoliageSystem::pushCommand(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg)
-{
-	//regroup
-	for(const auto& iter : m_tree)
-	{
-		// std::copy(iter->m_instance.begin(), iter->m_instance.end(), m_mesh->m_instanceOffset.begin());
-		auto info = m_infoList[iter.first];
-		auto &tg = iter;
-		auto theSet = tg.second;
-		for(auto group : theSet)
-		{
-			for(auto &inst :group->m_instance)
-			{
-				info->insert(inst, group->m_isPersistent);
-			}
-			// info->m_totalCount += group->m_instance.size();
-		}
-	}
-	if (! m_isFinish)
-	{
-		finish();
-	}else
-	{
-		for(auto info :m_infoList)
-		{
-			if(info->anyHas())
-			{
-				info->commitRenderCmd(requestedDrawPassMask, queues, requirementArg);
-			}
-		}
-
-	}
-}
-
-void FoliageSystem::finish()
-{
-
-	// m_mesh->finish();
-	// m_leafMesh->finish();
-	// // tlog("instance size %d", m_mesh->getInstanceSize());
-	// // m_mesh->reSubmitInstanced();
-	m_isFinish = true;
-}
-
-void FoliageSystem::submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg)
-{
-	const DrawPassTypeMask drawPass = getDrawPassForRequest(m_material, requestedDrawPassMask);
-	if(drawPass == DrawPassType::Unset)
-	{
-		return;
-	}
-	RenderCommand command(m_mesh, m_material,this, drawPass);
-	setUpTransFormation(command.m_transInfo);
-	queues->addRenderCommand(command, requirementArg);
-}
-
-void FoliageSystem::initMesh()
-{
-	// auto treeModel = Model::create("Models/tree/tree.tzw", false);
-	//
-	//
-	// m_barkMat = treeModel->getMat(0);
-	// m_barkMat->setIsEnableInstanced(true);
-	//
-	// m_barkMat->setTex("DiffuseMap",TextureMgr::shared()->getByPath("Models/tree/bark.jpg", true));
-	// m_barkMat->reload();
-	//
-	//
-	// m_leafMat = treeModel->getMat(1);
-	// m_leafMat->setIsEnableInstanced(true);
-	// m_barkMat->setIsCullFace(false);
-	// m_leafMat->reload();
-	// m_leafMat->setTex("DiffuseMap",TextureMgr::shared()->getByPath("Models/tree/twig.png", true));
-	//
-	// m_mesh = treeModel->getMesh(0);
-	// m_leafMesh = treeModel->getMesh(1);
+    for (const auto& pair : m_tree)
+    {
+        const auto* info = m_infoList.at(pair.first);
+        for (const Foliage* group : pair.second)
+        {
+            if (group->m_instance.empty()) continue;
+            auto& proxy = frame.foliage.emplace_back();
+            proxy.instances = group->m_instance;
+            proxy.persistent = group->m_isPersistent;
+            for (int i = 0; i < 3; ++i)
+            {
+                const VegetationBatch* batch = info->m_lodBatch[i];
+                if (!batch) continue;
+                auto& lod = proxy.lods[i];
+                if (batch->m_type == VegetationType::ModelType)
+                {
+                    lod.castShadow = isCastShadow() && i < 2;
+                    Model* model = batch->m_model;
+                    for (int j = 0; j < model->getMeshCount(); ++j)
+                    {
+                        Mesh* mesh = model->getMesh(j);
+                        auto* material = model->getOrCreateMaterialInstance(mesh->getMatIndex());
+                        lod.sections.push_back({mesh, material, material->weak_from_this().lock(), nullptr});
+                    }
+                }
+                else
+                {
+                    lod.sections.push_back({batch->m_quadMesh, batch->m_quadMat, nullptr, nullptr});
+                }
+            }
+        }
+    }
 }
 
 } // namespace tzw

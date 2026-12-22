@@ -24,6 +24,7 @@ class btVector3;
 
 namespace tzw
 {
+class Mesh;
 struct PhysicsHitResult
 {
 	PhysicsHitResult();

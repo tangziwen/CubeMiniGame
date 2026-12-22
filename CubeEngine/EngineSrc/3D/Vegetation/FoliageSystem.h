@@ -1,12 +1,13 @@
 #pragma once
+#include <unordered_map>
 #include <unordered_set>
+#include "Mesh/InstanceData.h"
 
 #include "../../Mesh/Mesh.h"
 #include "EngineSrc/Interface/Drawable3D.h"
 #include "EngineSrc/Texture/TextureMgr.h"
 namespace tzw {
 	class Model;
-	class InstancedMesh;
 	class FoliageSystem;
     enum class VegetationType
     {
@@ -25,16 +26,9 @@ namespace tzw {
 	struct VegetationBatch
 	{
 		VegetationBatch(const VegetationBatInfo * info);
-		void insertInstanceData(InstanceData& data);
-		void clear();
-		void setUpTransFormation(TransformationInfo& info);
-		void commitRenderCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg);
-		void commitShadowRenderCmd(RenderQueue * queues, int level);
-		Model * m_model;
-		Mesh * m_quadMesh;
-		std::vector<InstancedMesh *> m_instancedMeshList;
-		MaterialInstance * m_quadMat;
-		size_t m_totalCount;
+		Model * m_model = nullptr;
+		Mesh * m_quadMesh = nullptr;
+		MaterialInstance * m_quadMat = nullptr;
 		VegetationType m_type;
 		VegetationBatInfo m_info;
 	};
@@ -42,13 +36,7 @@ namespace tzw {
 	{
 		VegetationInfo(std::string name);
 		void init(const VegetationBatInfo * lod0, const VegetationBatInfo * lod1, const VegetationBatInfo * lod2);
-		void clear();
-		void commitRenderCmd(DrawPassTypeMask drawPassMask, RenderQueue * queues, int requirementArg);
-		void insert(InstanceData& inst, bool persistent = false);
-		// VegetationType m_type;
-		VegetationBatch * m_lodBatch[3];
-		bool anyHas();
-		void submitShadowDraw(RenderQueue * queues, int level);
+		VegetationBatch * m_lodBatch[3]{};
 		std::string m_name;
 		int vegClassId = -1;
 	};
@@ -59,32 +47,18 @@ namespace tzw {
 		Foliage(int treeClass);
 		std::vector<InstanceData> m_instance;
 		int m_treeClass;
-		void setIsVisible(bool isVisible);
 		bool m_isPersistent = false;
 	};
 
 	class FoliageSystem : public Singleton<FoliageSystem>, public Drawable3D
 	{
 	public:
-	  explicit FoliageSystem();
 	  int regVegetation(VegetationInfo * vegeInfo);
 	  void addTreeGroup(Foliage* treeGroup);
 	  void removeFoliage(Foliage * foliage);
-	  void clearTreeGroup();
-	  void finish();
-	  void submitDrawCmd(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg) override;
-	  void initMesh();
-	  void setUpTransFormation(TransformationInfo& info) override;
-	  void submitShadowDraw(RenderQueue * queues, int level);
+      FoliageSystem();
+      void syncRenderProxy(DrawableFrame& frame) override;
 	  VegetationInfo* getVegetationInfoByName(std::string name);
-	  unsigned int getTypeId() override;
-	  Mesh* m_mesh{};
-		Mesh* m_leafMesh{};
-		MaterialInstance * m_barkMat;
-		MaterialInstance * m_leafMat;
-	  void pushCommand(DrawPassTypeMask requestedDrawPassMask, RenderQueue * queues, int requirementArg);
-	  bool m_isFinish;
-
 	private:
 		std::unordered_map<int, std::unordered_set<Foliage*>> m_tree;
 		std::vector<VegetationInfo *> m_infoList;

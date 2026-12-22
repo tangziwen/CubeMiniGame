@@ -13,7 +13,6 @@ class OutlinePass
 {
 public:
 	void init();
-    void captureOutlineState(RenderQueue* sourceQueue);
     void collect(RenderQueue* sourceQueue);
     bool hasCollectedCommands() const;
 	void executeMask(RenderGraphPassContext& graphContext);

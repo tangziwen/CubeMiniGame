@@ -4,6 +4,7 @@
 #include "2D/Sprite.h"
 #include "EngineSrc/Event/Event.h"
 #include "PTMBaseDef.h"
+#include <unordered_set>
 namespace tzw
 {
 	class PTMNation;

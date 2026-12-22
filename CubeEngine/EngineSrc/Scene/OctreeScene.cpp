@@ -195,21 +195,10 @@ void OctreeScene::cullingByCameraExtraFlag(Camera* camera, uint32_t drawableFlag
 	//cullingImp_R(m_root,flags, &resultList,test);
 }
 
-void OctreeScene::cullingByCameraForRenderView(Camera* camera, RenderViewType viewType, uint32_t flags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D*>& resultList)
-{
-	cullingByCameraView_R(m_root, camera, viewType, flags, drawPassMask, resultList);
-}
-
 void OctreeScene::getRange(std::vector<Drawable3D *> *list, uint32_t drawableFlag, DrawPassTypeMask drawPassMask,  AABB aabb)
 {
     auto test = [&aabb](const AABB& targetAABB){vec3 noNeedVar; return aabb.isIntersect(targetAABB, noNeedVar);};
     cullingImp_R(m_root,drawableFlag, drawPassMask, list,test);
-}
-
-void OctreeScene::getRangeForRenderView(std::vector<Drawable3D *> *list, RenderViewType viewType, uint32_t drawableFlag, DrawPassTypeMask drawPassMask, AABB aabb)
-{
-	auto test = [&aabb](const AABB& targetAABB){vec3 noNeedVar; return aabb.isIntersect(targetAABB, noNeedVar);};
-	cullingViewImp_R(m_root, viewType, drawableFlag, drawPassMask, list, test);
 }
 
 int OctreeScene::getAmount()
@@ -272,30 +261,6 @@ void OctreeScene::cullingByCameraFlag_R(OctreeNode* node, Camera* camera, uint32
     }
 }
 
-void OctreeScene::cullingByCameraView_R(OctreeNode* node, Camera* camera, RenderViewType viewType, uint32_t itemFlags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D*>& resultList)
-{
-	if(!camera->isOutOfFrustum(node->aabb))
-	{
-		for(int i=0;i<node->m_drawlist.size();i++)
-		{
-			Drawable3D * obj = node->m_drawlist[i];
-            if (obj->usesRenderProxy()) continue;
-			if(!camera->isOutOfFrustum(obj->getAABB()))
-			{
-				if((obj->getDrawableFlag() & itemFlags) && obj->acceptsRenderView(viewType) && obj->getDrawPassForRequest(obj->getMaterial(), drawPassMask))
-				{
-					resultList.push_back (obj);
-				}
-			}
-		}
-		if(!node->m_child[0]) return;
-		for(int i=0;i<8;i++)
-		{
-			cullingByCameraView_R(node->m_child[i],camera, viewType, itemFlags, drawPassMask, resultList);
-		}
-	}
-}
-
 void OctreeScene::cullingImp_R(OctreeNode *node, uint32_t itemFlags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D *> *list, const std::function<bool(const AABB&)>& testFunc)
 {
 	if(testFunc(node->aabb))
@@ -318,31 +283,6 @@ void OctreeScene::cullingImp_R(OctreeNode *node, uint32_t itemFlags, DrawPassTyp
             cullingImp_R(node->m_child[i], itemFlags, drawPassMask, list, testFunc);
         }
     }
-}
-
-void OctreeScene::cullingViewImp_R(OctreeNode *node, RenderViewType viewType, uint32_t itemFlags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D *> *list, const std::function<bool(const AABB&)>& testFunc)
-{
-	if(testFunc(node->aabb))
-	{
-		for(auto drawObj : node->m_drawlist)
-		{
-            if (drawObj->usesRenderProxy()) continue;
-			if((drawObj->getDrawableFlag() & itemFlags)
-				&& drawObj->acceptsRenderView(viewType)
-				&& drawObj->getDrawPassForRequest(drawObj->getMaterial(), drawPassMask))
-			{
-				if(testFunc(drawObj->getAABB()))
-				{
-					list->push_back(drawObj);
-				}
-			}
-		}
-		if(!node->m_child[0]) return;
-		for(int i =0;i<8;i++)
-		{
-			cullingViewImp_R(node->m_child[i], viewType, itemFlags, drawPassMask, list, testFunc);
-		}
-	}
 }
 
 

@@ -275,6 +275,23 @@ void loadDefaultTextureMap(ShadingParams& params, std::unordered_map<std::string
 
 }
 
+const std::shared_ptr<MaterialRenderProxy>& MaterialBinding::syncRenderProxy()
+{
+    if (!m_renderProxy) m_renderProxy = std::make_shared<MaterialRenderProxy>();
+    m_renderProxy->sync(getMaterial(), *getShadingParams());
+    return m_renderProxy;
+}
+
+void MaterialRenderProxy::sync(Material* material, const ShadingParams& params)
+{
+    const auto revision = params.revision();
+    if (m_material == material && m_revision == revision) return;
+    m_material = material;
+    m_owner = material->weak_from_this().lock();
+    m_shadingParams.copyResolved(params);
+    m_revision = revision;
+}
+
 Material::Material()
     : m_drawPassType(DrawPassType::GBuffer)
 {

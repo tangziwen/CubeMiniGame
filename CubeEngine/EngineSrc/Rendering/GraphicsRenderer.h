@@ -1,7 +1,6 @@
 #pragma once
 #include "../Engine/EngineDef.h"
-#include "3D/Thumbnail.h"
-#include "BackEnd/DeviceRenderStage.h"
+#include "RenderQueues.h"
 #include "RenderSettings.h"
 #include "BackEnd/DeviceCommandList.h"
 #include "RenderThread.h"
@@ -24,30 +23,31 @@ namespace tzw
 		void init();
 		void render();
         void shutdown();
-		void updateThumbNail(ThumbNail * thumb);
-		std::vector<ThumbNail *> & getThumbNailList();
 		RenderSettings& renderSettings();
 		const RenderSettings& renderSettings() const;
 		void preTick();
 		SceneView* createSceneView(Camera* camera, vec2 size);
 	private:
-        // View queues and their snapshots are leased to buildCommandList until
-        // it returns. Only the device list survives into concurrent playback.
+        // Logic can fill the next drawable list while the worker builds and
+        // plays the previous frame. Views and the swapchain are reused after flush.
         struct RenderFrame
         {
             RenderSettings settings;
             DrawableFrame drawables;
+            DrawableView guiView;
+            vec2 guiSize;
+            vec2 framebufferSize;
             int imageIndex = 0;
             bool hosted = false;
             RenderGraphIndexedDrawData gameUI;
             RenderGraphIndexedDrawData hostUI;
-            DeviceFrameBuffer* thumbnail = nullptr;
         };
         void collectFrame(RenderFrame& frame);
         void buildCommandList(RenderFrame& frame, DeviceCommandList& list);
         void collectImgui(const ImDrawData* drawData, RenderGraphIndexedDrawData& data);
         RenderScene m_renderScene;
-        RenderFrame m_frame;
+        RenderFrame m_frames[2];
+        int m_frameIndex = 0;
         DeviceCommandList m_commandList;
         RenderThread m_renderThread;
         bool m_initialized = false;
@@ -56,8 +56,7 @@ namespace tzw
 		SceneView * m_sceneView;
 		std::vector<SceneView*> m_additionalSceneViews;
 		CSMShadowSystem * m_csmShadowSystem;
-		DeviceRenderStage * m_thumbNailRenderStage;
-		RenderQueue * m_guiQueue;
+		RenderQueue m_guiQueue;
 		
 		void initImguiStuff();
 		MaterialInstance * m_imguiMat = nullptr;
@@ -69,13 +68,9 @@ namespace tzw
         void resizeMainView(vec2 size);
 		RenderGraphResourceHandle m_imguiFont;
 		std::vector<RenderGraphResourceHandle> m_screenFrameBuffers;
-		std::vector<ThumbNail *> m_thumbNailList;
 		RenderGraphNode buildScreenGraph(RenderGraphNode sceneOutput, RenderFrame& frame);
         RenderGraphNode buildImguiGraph(RenderGraphResourceHandle target, RenderGraphNode previous,
             const DeviceAttachmentInfoList& attachments, RenderGraphIndexedDrawData& data, bool clearTarget);
-        DeviceFrameBuffer* collectThumbnail();
-		void handleThumbNails();
-		void collectUICommands();
 	};
 
 

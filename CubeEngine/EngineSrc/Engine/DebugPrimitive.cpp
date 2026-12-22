@@ -8,6 +8,7 @@ namespace tzw
 DebugPrimitive::DebugPrimitive()
 	:m_line(new LinePrimitive()), m_defaultColor(1, 0, 0), m_isVisible(true), m_destroyRequested(false)
 {
+    m_line->setIsAccpectOcTtree(false);
 }
 
 DebugPrimitive::~DebugPrimitive()
@@ -70,14 +71,11 @@ int DebugPrimitive::getLineCount() const
 	return m_line->getLineCount();
 }
 
-void DebugPrimitive::submitDrawCmd(RenderQueue* queue, int requirementArg)
+void DebugPrimitive::syncProxies(DrawableFrame& frame)
 {
-	if(!m_isVisible || m_line->getLineCount() <= 0)
-	{
-		return;
-	}
-	m_line->initBuffer();
-	m_line->submitDrawCmd(DrawPassType::GBuffer, queue, requirementArg);
+    if (!m_isVisible || m_line->getLineCount() <= 0) return;
+    m_line->initBuffer();
+    m_line->syncRenderProxy(frame);
 }
 
 LinePrimitive* DebugPrimitive::getLinePrimitive()

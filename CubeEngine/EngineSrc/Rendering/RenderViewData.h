@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Math/Matrix44.h"
+#include "Math/AABB.h"
 #include "Math/vec3.h"
 #include "Math/vec4.h"
 
@@ -19,10 +20,11 @@ struct RenderViewData
     vec3 sunColor;
 };
 
-struct PointLightProxy
+struct PointLightRenderProxy
 {
     vec3 position;
     float radius;
     vec3 color;
+    AABB bounds;
 };
 }
