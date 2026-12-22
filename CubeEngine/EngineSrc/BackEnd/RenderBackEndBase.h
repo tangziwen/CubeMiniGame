@@ -3,6 +3,10 @@
 #include "../Rendering/ImageFormat.h"
 #include <string>
 #include <functional>
+#include <memory>
+#include <mutex>
+#include <vector>
+#include "DeviceResource.h"
 class GLFWwindow;
 
 namespace tzw {
@@ -41,6 +45,8 @@ public:
 	virtual DeviceFrameBuffer* getSwapChainFrameBuffer(unsigned int imageIndex) { return nullptr; }
 	virtual unsigned int getSwapChainImageCount() const { return 0; }
 	virtual int getCurrSwapIndex() { return 0; }
+    void retireResource(DeviceResource* resource);
+    void releaseRetiredResources();
     void setFrameWait(const std::function<void()>& wait) { m_frameWait = wait; }
     void waitForFrameResources() { if (m_frameWait) m_frameWait(); }
     virtual bool executeCommandList(const DeviceCommandList& list) { return false; }
@@ -49,5 +55,7 @@ public:
 	virtual void endFrame(RenderPath * renderPath) = 0;
 private:
     std::function<void()> m_frameWait;
+    std::mutex m_retiredMutex;
+    std::vector<std::unique_ptr<DeviceResource>> m_retiredResources;
 }; // namespace tzw
 }

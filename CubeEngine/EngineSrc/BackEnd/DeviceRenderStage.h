@@ -1,4 +1,5 @@
 #pragma once
+#include "DeviceResource.h"
 #include "Rendering/ImageFormat.h"
 #include "Rendering/DrawPass.h"
 #include "Rendering/RenderCommand.h"
@@ -19,7 +20,7 @@ class Camera;
 struct RenderViewData;
 class MaterialInstance;
 struct VertexLayout;
-class DeviceRenderStage
+class DeviceRenderStage : public DeviceResource
 {
 public:
 	DeviceRenderStage();
@@ -69,7 +70,28 @@ protected:
 	DevicePipeline * m_singlePipeline;
 	DeviceMaterial * m_soloMaterial;
 	std::unordered_map<MaterialInstance *, DevicePipeline *>m_matPipelinePool;
-	std::unordered_map<std::string, DeviceMaterial *>m_deviceMaterialPool;
+	struct DeviceMaterialKey
+	{
+		MaterialBinding* material;
+		MaterialTechniqueType technique;
+		ShaderProgram* program;
+
+		bool operator==(const DeviceMaterialKey& other) const
+		{
+			return material == other.material && technique == other.technique && program == other.program;
+		}
+	};
+
+	struct DeviceMaterialKeyHash
+	{
+		size_t operator()(const DeviceMaterialKey& key) const
+		{
+			return std::hash<MaterialBinding*>()(key.material) ^ (std::hash<ShaderProgram*>()(key.program) << 1)
+				^ static_cast<size_t>(key.technique);
+		}
+	};
+
+	std::unordered_map<DeviceMaterialKey, DeviceMaterial*, DeviceMaterialKeyHash> m_deviceMaterialPool;
 	std::unordered_map<std::string, DevicePipeline *>m_pipelinePool;
 	std::unordered_set<DeviceMaterial *> m_activeMatList;
     static DeviceBuffer * m_quadVertexBuffer;
@@ -77,7 +99,6 @@ protected:
 	static Mesh * m_sphere;
 	std::string m_name;
 	DeviceRenderCommand * m_deviceRenderCommand;
-	RenderQueue * m_selfRenderQueue;
 	DrawPassTypeMask m_drawPassMask;
 };
 };

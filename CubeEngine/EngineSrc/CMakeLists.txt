@@ -375,6 +375,7 @@ set(ENGINE_HEADERS
     BackEnd/DeviceRenderItem.h
     BackEnd/DeviceRenderPass.h
     BackEnd/DeviceRenderStage.h
+    BackEnd/DeviceResource.h
     BackEnd/DeviceShader.h
     BackEnd/DeviceShaderCollection.h
     BackEnd/DeviceTexture.h

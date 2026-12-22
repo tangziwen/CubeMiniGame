@@ -42,6 +42,7 @@ struct TechniqueVar
 	struct TexInfo
 	{
 		Texture * tex;
+		DeviceTexture* deviceTexture;
 		int slotID;
 	};
     struct VarData{

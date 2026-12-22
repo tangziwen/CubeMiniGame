@@ -1,4 +1,5 @@
 #pragma once
+#include "DeviceResource.h"
 #include <cstddef>
 
 
@@ -9,7 +10,7 @@ enum class DeviceBufferType{
 	Index,
 	Uniform
 };
-class DeviceBuffer
+class DeviceBuffer : public DeviceResource
 {
 public:
 	DeviceBuffer();

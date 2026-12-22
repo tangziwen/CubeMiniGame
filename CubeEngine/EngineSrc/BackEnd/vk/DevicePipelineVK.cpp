@@ -108,7 +108,8 @@ void DevicePipelineVK::init(vec2 viewPortSize, MaterialBinding* mat, DeviceRende
     m_shadingParams = mat->getShadingParams();
     auto material = mat->getMaterial();
     auto& technique = material->getTechnique(techniqueType);
-    DeviceShaderCollectionVK * shader = static_cast<DeviceShaderCollectionVK *>(technique.m_program->getDeviceShader());
+    m_shaderOwner = technique.m_program->getDeviceShaderOwner();
+    auto* shader = static_cast<DeviceShaderCollectionVK *>(m_shaderOwner.get());
     m_shader = shader;
 
     VkPipelineShaderStageCreateInfo shaderStageCreateInfo[2] = {};

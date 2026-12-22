@@ -63,7 +63,8 @@ namespace tzw
             m_instanceOwner = instance->weak_from_this().lock();
         m_shadingParams = material->getShadingParams();
         auto& technique = material->getMaterial()->getTechnique(techniqueType);
-        DeviceShaderCollectionVK * shader = static_cast<DeviceShaderCollectionVK *>(technique.m_program->getDeviceShader());
+        m_shaderOwner = technique.m_program->getDeviceShaderOwner();
+        auto* shader = static_cast<DeviceShaderCollectionVK *>(m_shaderOwner.get());
         m_shader = shader;
 
         //create material descriptor pool
@@ -236,8 +237,8 @@ namespace tzw
                     if(var)
                     {
                         assert(var->type == TechniqueVar::Type::Texture);
-                        auto tex = var->data.rawData.texInfo.tex;
-                        m_materialDescripotrSet->updateDescriptorByBinding(i.binding, static_cast<DeviceTextureVK *>(tex->getTextureId()));
+                        auto* texture = var->data.rawData.texInfo.deviceTexture;
+                        if (texture) m_materialDescripotrSet->updateDescriptorByBinding(i.binding, texture);
                     }
                 }
                 break;

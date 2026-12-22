@@ -1,4 +1,5 @@
 #pragma once
+#include "DeviceResource.h"
 #include <vector>
 #include <cstddef>
 namespace tzw
@@ -6,7 +7,7 @@ namespace tzw
 class DeviceTexture;
 class DeviceBuffer;
 struct DeviceItemBuffer;
-class DeviceDescriptor
+class DeviceDescriptor : public DeviceResource
 {
 public:
 	DeviceDescriptor() = default;

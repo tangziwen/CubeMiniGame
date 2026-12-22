@@ -34,6 +34,7 @@ namespace tzw
 			
 		}
 		this->m_textureId =  Engine::shared()->getRenderBackEnd()->loadTexture_imp(data.getBytes(),data.getSize(),loadingFlag);//SOIL_load_OGL_texture_from_memory(data.getBytes(),data.getSize(), SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, loadingFlag, &info);
+        m_ownedTexture.reset(m_textureId, g_RetireDeviceResource);
 		m_type = RenderFlag::TextureType::Texture2D;
 		m_width = this->m_textureId->m_metaInfo.width;
 		m_height = this->m_textureId->m_metaInfo.height;
@@ -64,6 +65,7 @@ namespace tzw
 	Texture::Texture(unsigned char* rawData, int w, int h,ImageFormat format, bool needFlipY):m_filePath("rawData")
 	{
 		this->m_textureId =  Engine::shared()->getRenderBackEnd()->loadTextureRaw_imp(rawData,w, h, format, 0);
+        m_ownedTexture.reset(m_textureId, g_RetireDeviceResource);
 		m_type = RenderFlag::TextureType::Texture2D;
 		m_width = w;
 		m_height = h;
@@ -204,6 +206,8 @@ namespace tzw
 
 	void Texture::setTextureId(DeviceTexture * textureId)
 	{
+        if (m_textureId == textureId) return;
+        m_ownedTexture.reset();
 		m_textureId = textureId;
 	}
 

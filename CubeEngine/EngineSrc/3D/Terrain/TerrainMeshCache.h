@@ -50,7 +50,7 @@ public:
 	bool storeReady(const TerrainMeshRequest& request, std::unique_ptr<Mesh> mesh);
 	bool storePending(const TerrainMeshRequest& request, std::unique_ptr<Mesh> mesh);
 	bool commitReadyMeshes(const TerrainRenderSet& renderSet);
-	void publishReadyMeshes(const TerrainRenderSet& target, const std::vector<TerrainMeshSeamSet>& seams,
+	bool publishReadyMeshes(const TerrainRenderSet& target, const std::vector<TerrainMeshSeamSet>& seams,
 		TerrainRenderSet& active);
 	void releaseRetiredMeshes();
 	bool markFailed(const TerrainMeshRequest& request);
@@ -62,7 +62,7 @@ public:
 	bool stitchRequirementsChanged(const TerrainOctree& octree, const TerrainSampler& sampler,
 		GameMap* map, float currentTimeSeconds);
 	void touchRenderSet(const TerrainRenderSet& renderSet, float currentTimeSeconds);
-	int finishReadyMeshesForRender(const TerrainRenderSet& renderSet);
+	uint64_t invalidationRevision() const { return m_invalidationRevision; }
 	void evictUnused(const TerrainRenderSet& renderSet, const TerrainOctreeConfig& config,
 		const vec3& viewerPosition, float currentTimeSeconds,
 		float unloadDistance, float keepAliveSeconds);
@@ -80,6 +80,7 @@ private:
 	};
 	std::vector<InvalidatedStitch> m_invalidatedStitches;
 	uint64_t m_stitchPlan = 0;
+	uint64_t m_invalidationRevision = 0;
 };
 
 } // namespace tzw

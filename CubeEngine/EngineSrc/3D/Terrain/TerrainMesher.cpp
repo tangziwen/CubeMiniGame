@@ -10,7 +10,6 @@ TerrainMeshBuildResult TerrainMesher::build(const TerrainMeshRequest& request,
 	TerrainMeshBuildResult result;
 	result.key = request.key;
 	result.region = request.region;
-	result.worldBounds = request.region.worldAABB(request.mapOffset, request.blockSize);
 
 	if (!request.isValid() || !sampleBuffer.isValid()
 		|| sampleBuffer.voxelSize != request.voxelSize
@@ -47,8 +46,7 @@ TerrainMeshBuildResult TerrainMesher::build(const TerrainMeshRequest& request,
 	result.state = TerrainMeshState::Ready;
 	if (!result.isEmpty)
 	{
-		result.mesh->calculateAABB();
-		result.worldBounds = result.mesh->getAabb();
+		result.mesh->finish(false);
 	}
 	return result;
 }

@@ -71,90 +71,79 @@ namespace
 		}
 		return mask;
 	}
+
+	TerrainNeighborFace contactFace(const TerrainRegion& self, const TerrainRegion& other)
+	{
+		const vec3i selfMax = self.cellMaxExclusive();
+		const vec3i otherMax = other.cellMaxExclusive();
+		TerrainNeighborFace face = TerrainNeighborFace::Count;
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			const bool positive = component(selfMax, axis) == component(other.voxelMin, axis);
+			if (!positive && component(otherMax, axis) != component(self.voxelMin, axis)) continue;
+			if (face != TerrainNeighborFace::Count) return TerrainNeighborFace::Count;
+			face = static_cast<TerrainNeighborFace>(2 * axis + (positive ? 1 : 0));
+		}
+		return face;
+	}
 }
 
 TerrainNeighborRelation TerrainNeighborResolver::findNeighbor(const TerrainOctree& octree,
 	const TerrainRenderSet& renderSet, const TerrainOctreeNode& node,
 	TerrainNeighborFace face) const
 {
-	TerrainNeighborRelation relation = makeMissingRelation(node, face);
-	TerrainNodeKey candidate;
-	if (!offsetKey(node.key(), face, candidate))
-	{
-		relation.isBoundary = true;
-		return relation;
-	}
-
-	if (TerrainOctreeNode* sameLevelNode = renderSet.findNode(candidate))
-	{
-		return makeRelation(node, sameLevelNode, face);
-	}
-
-	std::vector<TerrainNeighborRelation> finerNeighbors = findFinerNeighbors(renderSet, node, face);
-	if (!finerNeighbors.empty())
-	{
-		relation.exists = true;
-		relation.key = candidate;
-		relation.levelDelta = finerNeighbors.front().levelDelta;
-		relation.isFiner = true;
-		relation.finerNeighborCount = static_cast<int>(finerNeighbors.size());
-		for (const TerrainNeighborRelation& finerNeighbor : finerNeighbors)
-		{
-			if (finerNeighbor.node)
-			{
-				relation.finerCoverageMask |= finerCoverageMaskForFace(
-					node.region(), finerNeighbor.node->region(), face);
-			}
-		}
-		return relation;
-	}
-
-	TerrainNodeKey ancestor = node.key();
-	while (!ancestor.isRoot())
-	{
-		ancestor = ancestor.parent();
-		TerrainNodeKey coarserCandidate;
-		if (!offsetKey(ancestor, face, coarserCandidate))
-		{
-			continue;
-		}
-		if (TerrainOctreeNode* coarserNode = renderSet.findNode(coarserCandidate))
-		{
-			return makeRelation(node, coarserNode, face);
-		}
-	}
-
-	(void)octree;
-	return relation;
+	return findNeighbors(octree, renderSet, node)[static_cast<int>(face)];
 }
 
 std::array<TerrainNeighborRelation, 6> TerrainNeighborResolver::findNeighbors(
-	const TerrainOctree& octree, const TerrainRenderSet& renderSet,
-	const TerrainOctreeNode& node) const
+	const TerrainOctree&, const TerrainRenderSet& renderSet, const TerrainOctreeNode& node) const
+{
+	TerrainRenderSet::NodeList touching;
+	renderSet.findTouchingNodes(node.key(), touching);
+	return findNeighbors(node, touching);
+}
+
+std::array<TerrainNeighborRelation, 6> TerrainNeighborResolver::findNeighbors(
+	const TerrainOctreeNode& node, const TerrainRenderSet::NodeList& touching) const
 {
 	std::array<TerrainNeighborRelation, 6> result;
 	for (int i = 0; i < static_cast<int>(TerrainNeighborFace::Count); ++i)
 	{
-		result[i] = findNeighbor(octree, renderSet, node, static_cast<TerrainNeighborFace>(i));
+		const auto face = static_cast<TerrainNeighborFace>(i);
+		result[i] = makeMissingRelation(node, face);
+		TerrainNodeKey candidate;
+		result[i].isBoundary = !offsetKey(node.key(), face, candidate);
+	}
+	for (TerrainOctreeNode* neighbor : touching)
+	{
+		const auto face = contactFace(node.region(), neighbor->region());
+		if (face == TerrainNeighborFace::Count) continue;
+		auto& relation = result[static_cast<int>(face)];
+		if (neighbor->key().level <= node.key().level)
+		{
+			relation = makeRelation(node, neighbor, face);
+			continue;
+		}
+		relation.exists = true;
+		relation.isFiner = true;
+		offsetKey(node.key(), face, relation.key);
+		relation.levelDelta = neighbor->key().level - node.key().level;
+		++relation.finerNeighborCount;
+		relation.finerCoverageMask |= finerCoverageMaskForFace(node.region(), neighbor->region(), face);
 	}
 	return result;
 }
 
 std::vector<TerrainNeighborRelation> TerrainNeighborResolver::findFinerNeighbors(
-	const TerrainRenderSet& renderSet, const TerrainOctreeNode& node,
-	TerrainNeighborFace face) const
+	const TerrainRenderSet& renderSet, const TerrainOctreeNode& node, TerrainNeighborFace face) const
 {
+	TerrainRenderSet::NodeList touching;
+	renderSet.findTouchingNodes(node.key(), touching);
 	std::vector<TerrainNeighborRelation> result;
-	for (TerrainOctreeNode* candidate : renderSet.nodes())
+	for (TerrainOctreeNode* neighbor : touching)
 	{
-		if (!candidate || candidate == &node || candidate->key().level <= node.key().level)
-		{
-			continue;
-		}
-		if (touchesFace(node.region(), candidate->region(), face))
-		{
-			result.push_back(makeRelation(node, candidate, face));
-		}
+		if (neighbor->key().level > node.key().level && contactFace(node.region(), neighbor->region()) == face)
+			result.push_back(makeRelation(node, neighbor, face));
 	}
 	return result;
 }
@@ -219,47 +208,6 @@ bool TerrainNeighborResolver::offsetKey(const TerrainNodeKey& key, TerrainNeighb
 	const int maxCoord = 1 << key.level;
 	return outKey.x >= 0 && outKey.y >= 0 && outKey.z >= 0
 		&& outKey.x < maxCoord && outKey.y < maxCoord && outKey.z < maxCoord;
-}
-
-bool TerrainNeighborResolver::touchesFace(const TerrainRegion& selfRegion,
-	const TerrainRegion& otherRegion, TerrainNeighborFace face) const
-{
-	const vec3i selfMax = selfRegion.cellMaxExclusive();
-	const vec3i otherMax = otherRegion.cellMaxExclusive();
-	switch (face)
-	{
-	case TerrainNeighborFace::NegativeX:
-		return otherMax.x == selfRegion.voxelMin.x
-			&& rangesOverlap(selfRegion.voxelMin.y, selfMax.y, otherRegion.voxelMin.y, otherMax.y)
-			&& rangesOverlap(selfRegion.voxelMin.z, selfMax.z, otherRegion.voxelMin.z, otherMax.z);
-	case TerrainNeighborFace::PositiveX:
-		return otherRegion.voxelMin.x == selfMax.x
-			&& rangesOverlap(selfRegion.voxelMin.y, selfMax.y, otherRegion.voxelMin.y, otherMax.y)
-			&& rangesOverlap(selfRegion.voxelMin.z, selfMax.z, otherRegion.voxelMin.z, otherMax.z);
-	case TerrainNeighborFace::NegativeY:
-		return otherMax.y == selfRegion.voxelMin.y
-			&& rangesOverlap(selfRegion.voxelMin.x, selfMax.x, otherRegion.voxelMin.x, otherMax.x)
-			&& rangesOverlap(selfRegion.voxelMin.z, selfMax.z, otherRegion.voxelMin.z, otherMax.z);
-	case TerrainNeighborFace::PositiveY:
-		return otherRegion.voxelMin.y == selfMax.y
-			&& rangesOverlap(selfRegion.voxelMin.x, selfMax.x, otherRegion.voxelMin.x, otherMax.x)
-			&& rangesOverlap(selfRegion.voxelMin.z, selfMax.z, otherRegion.voxelMin.z, otherMax.z);
-	case TerrainNeighborFace::NegativeZ:
-		return otherMax.z == selfRegion.voxelMin.z
-			&& rangesOverlap(selfRegion.voxelMin.x, selfMax.x, otherRegion.voxelMin.x, otherMax.x)
-			&& rangesOverlap(selfRegion.voxelMin.y, selfMax.y, otherRegion.voxelMin.y, otherMax.y);
-	case TerrainNeighborFace::PositiveZ:
-		return otherRegion.voxelMin.z == selfMax.z
-			&& rangesOverlap(selfRegion.voxelMin.x, selfMax.x, otherRegion.voxelMin.x, otherMax.x)
-			&& rangesOverlap(selfRegion.voxelMin.y, selfMax.y, otherRegion.voxelMin.y, otherMax.y);
-	default:
-		return false;
-	}
-}
-
-bool TerrainNeighborResolver::rangesOverlap(int minA, int maxA, int minB, int maxB) const
-{
-	return minA < maxB && minB < maxA;
 }
 
 } // namespace tzw

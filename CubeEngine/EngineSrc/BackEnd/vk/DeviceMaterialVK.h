@@ -28,6 +28,7 @@ private:
 	VkDescriptorPool m_materialDescriptorPool = VK_NULL_HANDLE;
 	VkBuffer m_matUniformBuffer = VK_NULL_HANDLE;
 	VkDeviceMemory m_matUniformBufferMemory = VK_NULL_HANDLE;
+    std::shared_ptr<DeviceShaderCollection> m_shaderOwner;
 	DeviceShaderCollectionVK * m_shader = nullptr;
 };
 

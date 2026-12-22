@@ -42,6 +42,7 @@ private:
 	size_t m_totalItemWiseDesSet;
 	VkPipeline m_pipeline;
 	VkPipelineLayout m_pipelineLayout;
+    std::shared_ptr<DeviceShaderCollection> m_shaderOwner;
 	DeviceShaderCollectionVK * m_shader;
 	VertexLayout m_vertexInput;
 	VkBlendFactor getBlendFactor(RenderFlag::BlendingFactor factor);

@@ -868,6 +868,51 @@ void testDiagonalCompatibility(MapFixture& fixture)
     }
 }
 
+void testTerrainNeighborLookup()
+{
+    const auto config = TerrainOctreeConfig::fromVoxelDomain(256, 80, 192, 16, 1, vec3());
+    TerrainOctree octree(config);
+    TerrainLodContext context;
+    context.maxViewDistance = 100;
+    for (int step = 0; step < 6; ++step)
+    {
+        context.viewerPosition = vec3(10 + 44 * step, 38, 90);
+        context.keepDistantTerrain = step % 2 == 0;
+        octree.update(context);
+        const TerrainRenderSet& cut = octree.renderSet();
+        for (TerrainOctreeNode* node : cut.nodes())
+        {
+            const auto seams = makeTerrainMeshSeams(octree, cut, *node);
+            const vec3i low = node->region().voxelMin;
+            const vec3i high = node->region().cellMaxExclusive();
+            std::vector<TerrainNodeKey> expected;
+            for (TerrainOctreeNode* other : cut.nodes())
+            {
+                const vec3i min = other->region().voxelMin;
+                const vec3i max = other->region().cellMaxExclusive();
+                if (node == other || max.x < low.x || min.x > high.x ||
+                    max.y < low.y || min.y > high.y || max.z < low.z || min.z > high.z) continue;
+                expected.push_back(other->key());
+                expect(std::abs(other->key().level - node->key().level) <= 1, "Unbalanced face, edge or corner");
+            }
+            std::sort(expected.begin(), expected.end());
+            std::vector<TerrainNodeKey> found;
+            for (const auto& neighbor : seams.neighbors) found.push_back(neighbor.key);
+            expect(found == expected, "Indexed contacts match exhaustive voxel bounds in sparse and complete cuts");
+        }
+    }
+
+    TerrainRenderSet cut;
+    auto* parent = octree.ensureNode(TerrainNodeKey(1, 0, 0, 0));
+    auto* child = octree.ensureNode(parent->key().child(0).child(1));
+    auto* sibling = octree.ensureNode(parent->key().child(2));
+    expect(cut.addNode(child) && cut.addNode(sibling) && !cut.addNode(parent), "Descendants block a coarser leaf");
+    cut.removeNode(child->key());
+    expect(!cut.addNode(parent), "The remaining descendant still blocks its parent");
+    cut.removeNode(sibling->key());
+    expect(cut.addNode(parent) && !cut.addNode(child), "Only the final removal frees the parent");
+}
+
 void testDiagonalBalance()
 {
     const auto config = TerrainOctreeConfig::fromVoxelDomain(128,128,128,16,1,vec3(0,0,0));
@@ -1085,6 +1130,7 @@ int main()
     testMixedCut(mapFixture);
     testClosedCurvedCut(mapFixture);
     testDiagonalCompatibility(mapFixture);
+    testTerrainNeighborLookup();
     testDiagonalBalance();
     testDiagonalSeamIdentity();
     testStreamingSeams(mapFixture);

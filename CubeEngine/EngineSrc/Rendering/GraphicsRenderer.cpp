@@ -55,6 +55,7 @@ namespace tzw
         auto* backend = Engine::shared()->getRenderBackEnd();
         backend->setFrameWait({});
         backend->waitForRenderIdle();
+        backend->releaseRetiredResources();
         m_initialized = false;
     }
 
@@ -137,6 +138,8 @@ namespace tzw
 
         // Keep the previous view and material snapshots alive through playback.
         m_renderThread.flush();
+        // N has finished playback and its GPU fence. This also drains skipped frames.
+        backEnd->releaseRetiredResources();
         // Debug lines rewrite their vertex buffers, so upload them after the fence.
         if (g_GetCurrScene()) DebugSystem::shared()->syncProxies(frame.drawables);
         frame.drawables.syncResources();

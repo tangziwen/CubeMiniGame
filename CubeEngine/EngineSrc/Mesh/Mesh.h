@@ -3,6 +3,7 @@
 
 #include "VertexData.h"
 #include <vector>
+#include <cstdint>
 #include "../Rendering/RenderBuffer.h"
 #include "../Math/AABB.h"
 
@@ -63,6 +64,7 @@ public:
     void merge(Mesh * other, const Matrix44 &transform);
     void merge(std::vector<VertexData> & vertices, std::vector<short_u> & indices, const Matrix44 &transform);
     void createBufferObject();
+    uint64_t bufferRevision() const { return m_bufferRevision; }
     void clear();
     void caclNormals();
     void calBaryCentric();
@@ -107,6 +109,7 @@ private:
     void subDivideIter();
     
     AABB m_aabb;
+    uint64_t m_bufferRevision = 1;
     RenderBuffer* m_arrayBuf;
     RenderBuffer* m_indexBuf;
 

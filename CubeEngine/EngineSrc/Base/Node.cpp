@@ -151,19 +151,22 @@ void Node::visit()
 		updateAction(this,Engine::shared()->deltaTime());
 	std::vector <Node *> removeList;
 
-	if(getNeedToUpdate())
+	const bool needsUpdate = getNeedToUpdate();
+	if (needsUpdate) reCache();
+	if (m_isVisible && m_isValid)
 	{
-		this->reCache();
-		//setNeedToUpdate(false); //这里原来直接设了False，但是后面其实还用到了判断，太他妈蠢了，留个注释
-	}
-	if(m_isVisible && m_isValid)
-	{
-		if(scene && getNodeType()==NodeType::Drawable3D  && getIsAccpectOcTtree() && (getNeedToUpdate() || !scene->isInOctree(static_cast<Drawable3D *>(this))))
+		if (scene && getNodeType() == NodeType::Drawable3D)
 		{
-			scene->updateObj(static_cast<Drawable3D *>(this));
-			//and update threre child
+			auto* drawable = static_cast<Drawable3D*>(this);
+			if (getIsAccpectOcTtree())
+			{
+				if (needsUpdate || !scene->isInOctree(drawable)) scene->updateObj(drawable);
+			}
+			else if (drawable->getOctNodeIndex() >= 0)
+			{
+				scene->removeObj(drawable);
+			}
 		}
-		////traversal the children
 		for(auto child : m_children)
 		{
 			child->visit();
@@ -175,7 +178,6 @@ void Node::visit()
 	}
 	if(getNeedToUpdate())
 	{
-		//this->reCache();
 		setNeedToUpdate(false);
 	}
 	for( auto child : removeList)
@@ -273,8 +275,7 @@ vec2 Node::getPos2D()
 
 vec3 Node::getWorldPos()
 {
-    auto mat = getTransform().data();
-    return vec3(mat[12],mat[13],mat[14]);
+    return getTransform().getTranslation();
 }
 
 vec2 Node::getWorldPos2D()
@@ -458,25 +459,29 @@ void Node::setParent(Node *parent)
 
 vec3 Node::getForward()
 {
-    auto m = getTransform().data();
+    Matrix44 transform = getTransform();
+    const float* m = transform.data();
     return vec3(-m[8],-m[9],-m[10]);
 }
 
 vec3 Node::getLocalForward()
 {
-    auto m = getLocalTransform().data();
+    Matrix44 transform = getLocalTransform();
+    const float* m = transform.data();
     return vec3(-m[8],-m[9],-m[10]);
 }
 
 vec3 Node::getUp()
 {
-    auto m = getTransform().data();
+    Matrix44 transform = getTransform();
+    const float* m = transform.data();
     return vec3( m[4], m[5], m[6]);
 }
 
 vec3 Node::getLocalUp()
 {
-    auto m = getLocalTransform().data();
+    Matrix44 transform = getLocalTransform();
+    const float* m = transform.data();
     return vec3( m[4], m[5], m[6]);
 }
 

@@ -13,15 +13,12 @@ namespace tzw
 		ShadowMap();
 		ShaderProgram * getProgram();
 		ShaderProgram * getInstancedProgram();
-		Matrix44 getLightViewMatrix();
+		const Matrix44& getLightViewMatrix() const { return m_lightView; }
 		Matrix44 getLightProjectionMatrix(int index);
 		void calculateProjectionMatrix();
 		ShadowMapFBO * getFBO(int index);
 		AABB getPotentialRange(int index);
-		void getFrustumCorners(std::vector<vec3>& corners, Matrix44 projection, float zStart, float zEnd);
-		void setupRead();
 		void calculateZList();
-		float getCascadeEnd(int index);
 		int getShadowMapSize() const
 		{
 			return m_shadowMapSize;
@@ -31,10 +28,12 @@ namespace tzw
 		ShaderProgram * m_program;
 		ShaderProgram * m_InstancedProgram;
 		Camera * m_camera;
+		Matrix44 m_lightView;
+		Matrix44 m_cameraTransform;
+		vec3 m_frustumCorners[SHADOWMAP_CASCADE_NUM + 1][4];
 		Matrix44 m_projectMatList[SHADOWMAP_CASCADE_NUM];
 		std::vector<ShadowMapFBO *> m_shadowMapList;
 		float m_zlistView[SHADOWMAP_CASCADE_NUM + 1]{};
-		float m_zlistNDC[SHADOWMAP_CASCADE_NUM + 1]{};
 		int m_shadowMapSize;
 	};
 }

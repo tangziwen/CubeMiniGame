@@ -12,7 +12,9 @@ TerrainMeshSeamSet makeTerrainMeshSeams(const TerrainOctree& octree,
 {
 	TerrainMeshSeamSet seams;
 	TerrainNeighborResolver resolver;
-	const auto neighbors = resolver.findNeighbors(octree, renderSet, node);
+	TerrainRenderSet::NodeList touching;
+	renderSet.findTouchingNodes(node.key(), touching);
+	const auto neighbors = resolver.findNeighbors(node, touching);
 	for (size_t i = 0; i < neighbors.size(); ++i)
 	{
 		const auto& relation = neighbors[i];
@@ -41,22 +43,9 @@ TerrainMeshSeamSet makeTerrainMeshSeams(const TerrainOctree& octree,
 			face.mode = TerrainMeshSeamMode::Invalid;
 		}
 	}
-	const vec3i selfMin = node.region().voxelMin;
-	const vec3i selfMax = node.region().cellMaxExclusive();
-	for (TerrainOctreeNode* neighbor : renderSet.nodes())
+	seams.neighbors.reserve(touching.size());
+	for (TerrainOctreeNode* neighbor : touching)
 	{
-		if (!neighbor || neighbor == &node)
-		{
-			continue;
-		}
-		const vec3i otherMin = neighbor->region().voxelMin;
-		const vec3i otherMax = neighbor->region().cellMaxExclusive();
-		if (otherMax.x < selfMin.x || otherMin.x > selfMax.x
-			|| otherMax.y < selfMin.y || otherMin.y > selfMax.y
-			|| otherMax.z < selfMin.z || otherMin.z > selfMax.z)
-		{
-			continue;
-		}
 		seams.neighbors.push_back({ neighbor->key(), neighbor->region(),
 			neighbor->region().sampleStride(octree.config().meshCellCount) });
 	}

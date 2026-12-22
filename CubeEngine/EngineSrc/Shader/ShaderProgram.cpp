@@ -189,17 +189,15 @@ int ShaderProgram::uniformLocation(std::string name)
 
 void ShaderProgram::reload()
 {
-	auto oldShader = shader;
-	shader = 0;
+    Engine::shared()->getRenderBackEnd()->waitForFrameResources();
 	m_uniformMap.clear();
 	m_locationMap.clear();
 	createShader(false);
-    delete oldShader;
 }
 
 DeviceShaderCollection* ShaderProgram::getDeviceShader()
 {
-    return shader;
+    return shader.get();
 }
 
 static ShaderDefines shaderDefines(uint32_t mutationFlag)
@@ -217,7 +215,7 @@ static ShaderDefines shaderDefines(uint32_t mutationFlag)
 void ShaderProgram::createShader(bool isStrict)
 {
     auto shaderObj = Engine::shared()->getRenderBackEnd()->createShader_imp();
-    this->shader = shaderObj;
+    shader.reset(shaderObj, g_RetireDeviceResource);
     if (!shaderObj->create()) {
         fprintf(stderr, "Error creating shader program\n");
         abort();

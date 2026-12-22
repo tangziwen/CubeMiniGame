@@ -1,6 +1,7 @@
 #include "BackEnd/DeviceFrameBuffer.h"
 #include "BackEnd/DeviceShaderCollection.h"
 #include "3D/Model/Model.h"
+#include "3D/ShadowMap/ShadowMap.h"
 #include "Scene/SceneMgr.h"
 #include <array>
 #include <atomic>
@@ -184,6 +185,9 @@ public:
 class FakeBuffer final : public DeviceBuffer
 {
 public:
+    explicit FakeBuffer(int* destroyed = nullptr) : destroyed(destroyed) {}
+    ~FakeBuffer() override { if (destroyed) ++*destroyed; }
+    int* destroyed;
 	void allocate(void* data, size_t size) override
 	{
 		const auto bytes = static_cast<const uint8_t*>(data);
@@ -332,7 +336,7 @@ public:
     }
     DeviceShaderCollection* createShader_imp() override { return new FakeShaderCollection(); }
     DeviceTexture* loadTexture_imp(const unsigned char*, size_t, unsigned int) override { return new FakeTexture(); }
-	DeviceBuffer* createBuffer_imp() override { return new FakeBuffer(); }
+	DeviceBuffer* createBuffer_imp() override { return new FakeBuffer(bufferCounter); }
 	DeviceRenderPass* createDeviceRenderpass_imp() override { return new FakeRenderPass(); }
 	DevicePipeline* createPipeline_imp() override { return new FakePipeline(); }
     DeviceMaterial* createDeviceMaterial_imp() override { return new FakeMaterial(); }
@@ -349,6 +353,7 @@ public:
 	void endFrame(RenderPath*) override {}
 	DeviceTextureDesc lastTextureDesc;
     int destroyedTextures = 0;
+    int* bufferCounter = nullptr;
 	RenderBackEndBase* previous;
 	std::vector<DeviceFrameBuffer*> swapchain;
 	std::vector<FakeStage*> stages;
@@ -619,7 +624,7 @@ void testModelProxyFrames(Model& model, MaterialBinding* shadowMaterial)
     model.setIsAccpectOcTtree(false);
 }
 
-std::shared_ptr<Mesh> makeTerrainTriangle()
+std::shared_ptr<Mesh> makeTerrainTriangle(bool upload = true)
 {
     auto mesh = std::make_shared<Mesh>();
     mesh->addVertex(VertexData(vec3(0, 0, 0)));
@@ -629,8 +634,51 @@ std::shared_ptr<Mesh> makeTerrainTriangle()
     mesh->addIndex(1);
     mesh->addIndex(2);
     mesh->calculateAABB();
-    mesh->submit();
+    if (upload) mesh->submit();
     return mesh;
+}
+
+void testFrameResourceRetirement()
+{
+    FakeBackend backend;
+    int buffers = 0, textures = 0, waits = 0;
+    backend.bufferCounter = &buffers;
+    backend.setFrameWait([&] { ++waits; });
+    auto mesh = makeTerrainTriangle();
+    auto* indexBuffer = static_cast<FakeBuffer*>(mesh->getIndexBuf()->bufferId());
+    auto* texture = new FakeTexture(&textures);
+    texture->m_uid = 42;
+    RenderThread worker;
+    std::promise<void> retired;
+    auto ready = retired.get_future();
+    bool readable = false;
+    worker.submit([] {}, [&]
+    {
+        ready.wait();
+        readable = !indexBuffer->upload.empty() && texture->m_uid == 42;
+        g_RetireDeviceResource(new FakeBuffer(&buffers));
+    });
+    mesh.reset();
+    g_RetireDeviceResource(texture);
+    expect(waits == 0 && buffers == 0 && textures == 0, "resource retirement does not block or delete in-flight assets");
+    retired.set_value();
+    worker.flush();
+    expect(readable && buffers == 0 && textures == 0, "playback retains the previous frame's device resources");
+    backend.releaseRetiredResources();
+    backend.releaseRetiredResources();
+    expect(buffers == 3 && textures == 1, "the frame boundary frees producer and worker resources exactly once");
+    {
+        RenderBuffer buffer(RenderBuffer::Type::VERTEX);
+        buffer.create();
+        DeviceBuffer* first = buffer.bufferId();
+        buffer.create();
+        expect(buffer.bufferId() != first && buffers == 3, "recreation retires the old binding until handoff");
+    }
+    backend.releaseRetiredResources();
+    expect(buffers == 5, "both superseded and current buffers are released");
+    backend.setFrameWait({});
+    g_RetireDeviceResource(new FakeBuffer(&buffers));
+    expect(buffers == 6, "outside renderer lifetime device resources release immediately");
 }
 
 void testRenderSceneCollection(Scene& scene, MaterialBinding* shadowMaterial)
@@ -662,7 +710,24 @@ void testRenderSceneCollection(Scene& scene, MaterialBinding* shadowMaterial)
     dynamicMesh->clearIndices();
     expect(meshProxy.indexCount == 3 && meshProxy.indexBuffer == dynamicMesh->getIndexBuf()->bufferId(),
         "rebuilding CPU geometry preserves the submitted index count and device buffer");
-    auto mesh = makeTerrainTriangle();
+    DrawableFrame dynamicFrame;
+    auto dynamicProxy = std::make_shared<DrawableRenderProxy>();
+    dynamicFrame.entries.emplace_back().proxy = dynamicProxy;
+    dynamicProxy->sections.push_back({dynamicMesh.get(), material, nullptr, dynamicMesh});
+    dynamicMesh->addIndex(0);
+    dynamicMesh->addIndex(1);
+    dynamicMesh->addIndex(2);
+    dynamicMesh->reSubmit();
+    dynamicFrame.syncResources();
+    expect(dynamicProxy->sections[0].meshProxy.indexCount == 3, "first handoff captures a mutable mesh");
+    dynamicMesh->addIndex(0);
+    dynamicMesh->addIndex(2);
+    dynamicMesh->addIndex(1);
+    dynamicMesh->reSubmit();
+    dynamicFrame.syncResources();
+    expect(dynamicProxy->sections[0].meshProxy.indexCount == 6,
+        "a dynamic index upload refreshes an existing section without rebinding");
+    auto mesh = makeTerrainTriangle(false);
     std::weak_ptr<Mesh> oldMesh = mesh;
     terrain->bind({}, {}, mesh, material, 1);
     terrain->setCastShadow(true);
@@ -714,8 +779,17 @@ void testRenderSceneCollection(Scene& scene, MaterialBinding* shadowMaterial)
     std::vector<Drawable3D*> results;
     octree.getRange(&results, static_cast<uint32_t>(DrawableFlag::Drawable), DrawPassType::All, world);
     expect(results.size() == 2, "game queries still include model and terrain");
-
+    frame.syncResources();
+    expect(!mesh->getIndexBuf()->bufferId() && frame.meshUploads.size() == 1,
+        "CPU terrain stays pending until the render thread runs");
+    capture();
     render();
+    expect(mesh->getIndexBuf()->bufferId() && frame.meshUploads.empty(),
+        "after skipping a frame the next rendered frame uploads terrain");
+    auto* originalBuffer = mesh->getIndexBuf()->bufferId();
+    capture();
+    render();
+    expect(mesh->getIndexBuf()->bufferId() == originalBuffer, "static terrain reuses its uploaded buffers");
     expect(main.getList().size() == 1 && main.getList()[0].getMesh() == mesh.get() &&
         main.getList()[0].hasDrawPass(DrawPassType::DebugLayer) &&
         main.getList()[0].m_transInfo.m_worldMatrix.getTranslation().x == 0 &&
@@ -760,6 +834,21 @@ void testRenderSceneCollection(Scene& scene, MaterialBinding* shadowMaterial)
         shadows[2].getList()[0].m_transInfo.m_worldMatrix.getTranslation().x == 24,
         "parent transforms and terrain unbinding propagate without any view-specific submissions");
 
+    // The original bounds straddle the root split planes. Start inside a single child.
+    octree.removeObj(model);
+    parent->setPos(-90, 30, 30);
+    capture();
+    const int previousNode = model->getOctNodeIndex();
+    parent->setPos(90, 30, 30);
+    capture();
+    expect(previousNode > 0 && previousNode != model->getOctNodeIndex() && octree.getNodeByIndex(previousNode)->m_drawlist.empty()
+        && octree.getAmount() == 1, "crossing an octant moves the object without leaving old query entries");
+    parent->setPos(300, 30, 30);
+    capture();
+    expect(!octree.isInOctree(model) && model->getOctNodeIndex() == -1, "moving outside the tree clears membership");
+    parent->setPos(24, 0, 0);
+    capture();
+    expect(octree.isInOctree(model) && octree.getAmount() == 1, "returning to the tree restores exactly one entry");
     model->setIsAccpectOcTtree(false);
     capture();
     render();
@@ -770,7 +859,7 @@ void testRenderSceneCollection(Scene& scene, MaterialBinding* shadowMaterial)
     delete model;
     terrain->removeFromParent();
     delete terrain;
-    expect(octree.occupiedNodes().empty(), "destroying direct or unbound objects removes old octree entries");
+    expect(octree.getAmount() == 0, "destroying direct or unbound objects removes old octree entries");
     capture();
     render();
     expect(frame.entries.empty() && shadows[2].getList().empty(), "scene removals clear persistent membership");
@@ -879,6 +968,51 @@ void testProxyBatches(Model& model, MaterialBinding* shadowMaterial)
     }, [] {});
     worker.flush();
     expect(main.getList().empty() && gui.getList().empty(), "empty frames discard every previous draw");
+}
+
+void testShadowSnapshots(Scene& scene)
+{
+    Camera* previous = scene.defaultCamera();
+    Camera camera;
+    camera.setPerspective(60, 1.5f, 0.1f, 250);
+    scene.setDefaultCamera(&camera);
+    ShadowMap shadow;
+    const float splits[] = {0.1f, 5.f, 35.f, 250.f};
+    for (const vec3 position : {vec3(0, 0, 0), vec3(38, 7, -13)})
+    {
+        camera.setPos(position);
+        shadow.calculateProjectionMatrix();
+        for (int i = 0; i < SHADOWMAP_CASCADE_NUM; ++i)
+        {
+            // Reference the individual cascade interval, independent of the shared corner cache.
+            AABB bounds;
+            vec3 corners[8];
+            int count = 0;
+            for (float depth : {splits[i + 1], splits[i]})
+            {
+                Matrix44 projection = camera.projection();
+                vec4 clip = projection * vec4(0, 0, -depth, 1);
+                for (float y : {1.f, -1.f})
+                for (float x : {-1.f, 1.f})
+                {
+                    vec4 v = projection.inverted() * vec4(x, y, clip.z / clip.w, 1);
+                    corners[count] = vec3(v.x / v.w, v.y / v.w, v.z / v.w);
+                    bounds.update((camera.getTransform() * vec4(corners[count++], 1.f)).toVec3());
+                }
+            }
+            const float length = (corners[0] - corners[7]).length() + 20.f;
+            vec3 offset = (vec3(length) - (bounds.max() - bounds.min())) * 0.5f;
+            // The original AABB includes both the frustum and the padded diagonal.
+            offset.x = std::max(0.f, offset.x);
+            offset.y = std::max(0.f, offset.y);
+            offset.z = 0;
+            AABB range = shadow.getPotentialRange(i);
+            expect(range.min().distance(bounds.min() - offset) < 0.001f &&
+                range.max().distance(bounds.max() + offset) < 0.001f,
+                "cached shadow corners preserve each cascade range after camera motion");
+        }
+    }
+    scene.setDefaultCamera(previous);
 }
 
 void testSharedModelMaterials()
@@ -1054,6 +1188,7 @@ void testSharedModelMaterials()
         queue.clearCommands();
         expect(binding.expired(), "clearing the last command releases its render material");
     }
+    testShadowSnapshots(scene);
     testRenderSceneCollection(scene, alternate);
     testProxyBatches(*multi, alternate);
     std::ofstream(directory / "cycle.matdef") << R"({"base":"./cycle.matdef"})";
@@ -1150,6 +1285,19 @@ void testOwnedEmptyTexture()
     expect(backend.destroyedTextures == 1, "clearing graph must destroy owned texture exactly once");
     graph.clearResources();
     expect(backend.destroyedTextures == 1, "repeated clear must not destroy borrowed or already released textures");
+
+    backend.setFrameWait([] {});
+    auto resized = graph.createTexture(desc);
+    auto* oldTexture = resized->get<DeviceTexture>();
+    importTexture(graph, source, "Borrowed");
+    graph.resizeOwnedTexture(resized, vec2(91, 73));
+    expect(oldTexture != resized->get<DeviceTexture>() && backend.destroyedTextures == 1,
+        "resizing preserves the previous frame's texture until handoff");
+    graph.clearResources();
+    expect(backend.destroyedTextures == 1, "clearing a live graph only retires its owned textures");
+    backend.releaseRetiredResources();
+    expect(backend.destroyedTextures == 3, "the old and replacement textures retire once while borrowed textures survive");
+    backend.setFrameWait({});
 }
 
 void testNeutralStageAndUniformUpload()
@@ -1848,6 +1996,7 @@ int main(int argc, char** argv)
     testDeviceCommandList();
     testVulkanStageRecording();
     testRenderThread();
+    testFrameResourceRetirement();
     testItemBufferRange();
 	testTypedResourceHandles();
 	testOwnedEmptyTexture();

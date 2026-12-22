@@ -1,4 +1,5 @@
 #pragma once
+#include "DeviceResource.h"
 #include "Rendering/ImageFormat.h"
 #include "DeviceRenderPass.h"
 #include <vector>
@@ -7,7 +8,7 @@ namespace tzw
 {
 
 class DeviceTexture;
-class DeviceFrameBuffer
+class DeviceFrameBuffer : public DeviceResource
 {
 public:
 	DeviceFrameBuffer() = default;

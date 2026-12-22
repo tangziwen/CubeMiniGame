@@ -67,6 +67,7 @@ void Mesh::submit(RenderFlag::BufferStorageType storageType)
     //pass data to the IBO
     m_indexBuf->use();
     m_indexBuf->allocate(&m_indices[0], m_indices.size() * sizeof(short_u), storageType);
+    ++m_bufferRevision;
 }
 
 void Mesh::submitVBO(RenderFlag::BufferStorageType storageType)
@@ -176,6 +177,7 @@ void Mesh::reSubmit()
 
 	    m_indexBuf->use();
         m_indexBuf->allocate(&m_indices[0], m_indices.size() * sizeof(short_u));
+        ++m_bufferRevision;
 	    //m_indexBuf->resubmit(&m_indices[0], 0, m_indices.size() * sizeof(short_u));
 	}
 }
@@ -194,6 +196,7 @@ void Mesh::submitOnlyVO_IO()
     //pass data to the IBO
     m_indexBuf->use();
     m_indexBuf->allocate(&m_indices[0], m_indices.size() * sizeof(short_u));
+    ++m_bufferRevision;
 }
 
 bool Mesh::intersectWithRay(const Ray& rayInMeshSpace, vec3 * hitPoint)
@@ -661,6 +664,7 @@ void Mesh::createBufferObject()
     //create vbo and ibo buffer
     m_arrayBuf->create();
     m_indexBuf->create();
+    ++m_bufferRevision;
 
     //record the handle
     m_ibo = m_indexBuf->bufferId()->m_uid;

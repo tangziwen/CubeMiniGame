@@ -63,7 +63,6 @@ void TerrainDrawableSet::sync(const TerrainRenderSet& renderSet, const TerrainMe
             {
                 drawable->bind(key, node->region(), entry->mesh, m_material, entry->meshRevision);
             }
-            drawable->setDebugWireframeEnabled(m_debugWireframeEnabled);
         }
     }
 

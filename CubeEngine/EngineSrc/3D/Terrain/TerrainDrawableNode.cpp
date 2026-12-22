@@ -95,8 +95,7 @@ bool TerrainDrawableNode::getIsAccpectOcTtree() const
 
 bool TerrainDrawableNode::readyToDraw() const
 {
-    return m_isBound && m_mesh && !m_mesh->isEmpty() && m_material &&
-        m_mesh->getIndexBuf() && m_mesh->getIndexBuf()->bufferId();
+    return m_isBound && m_mesh && !m_mesh->isEmpty() && m_material;
 }
 
 void TerrainDrawableNode::syncRenderProxy(DrawableFrame& frame)
@@ -111,6 +110,7 @@ void TerrainDrawableNode::syncRenderProxy(DrawableFrame& frame)
     auto& update = frame.updates.emplace_back();
     update.proxy = m_drawableProxy;
     update.sections.push_back({m_mesh.get(), m_material, m_material->weak_from_this().lock(), m_mesh});
+    update.sections.back().uploadMesh = true;
     m_proxyDirty = false;
 }
 

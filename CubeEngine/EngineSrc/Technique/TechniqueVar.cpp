@@ -8,6 +8,7 @@ namespace tzw {
 void TechniqueVar::setT(Texture *tex, int slotID)
 {
     data.rawData.texInfo.tex = tex;
+    data.rawData.texInfo.deviceTexture = tex ? tex->getTextureId() : nullptr;
 	data.rawData.texInfo.slotID = slotID;
     type = Type::Texture;
 }

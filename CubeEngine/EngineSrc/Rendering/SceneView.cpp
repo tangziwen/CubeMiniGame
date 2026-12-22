@@ -796,19 +796,10 @@ void SceneView::collect()
 	auto currScene = g_GetCurrScene();
 	setCamera(m_viewCamera ? m_viewCamera : (currScene ? currScene->defaultCamera() : nullptr));
     Camera* cam = camera();
-    captureCamera(cam);
+    captureCamera(cam, m_viewData);
     auto* debug = DebugSystem::shared();
     m_wireframeMaterial = debug->isWireframeOverlayEnabled() ? debug->getDebugWireframeMaterial()->syncRenderProxy().get() : nullptr;
-    m_viewData = {};
-    if (!cam) return;
-    m_viewData.projection = cam->projection();
-    m_viewData.cameraTransform = cam->getTransform();
-    m_viewData.viewProjection = cam->getViewProjectionMatrix();
-    m_viewData.inverseViewProjection = m_viewData.viewProjection.inverted();
-    m_viewData.cameraPosition = cam->getWorldPos();
-    m_viewData.cameraDirection = cam->getForward();
-    m_viewData.cameraInfo = vec4(cam->getNear(), cam->getFar(), cam->getFov(), cam->getAspect());
-    if (!currScene) return;
+    if (!cam || !currScene) return;
     if (auto* sun = currScene->getDirectionLight())
     {
         m_viewData.sunDirection = sun->dir();

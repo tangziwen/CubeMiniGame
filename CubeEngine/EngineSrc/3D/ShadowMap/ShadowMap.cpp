@@ -34,85 +34,26 @@ namespace tzw
 		return m_InstancedProgram;
 	}
 
-	Matrix44 ShadowMap::getLightViewMatrix()
-	{
-		auto currScene = g_GetCurrScene();
-		m_camera->setPos(0, 0, 0);
-		m_camera->lookAt(currScene->getDirectionLight()->dir(), vec3(0, 1, 0));
-		m_camera->reCache();
-		return m_camera->getViewMatrix();
-	}
-
-
-	void ShadowMap::getFrustumCorners(std::vector<vec3>& corners, Matrix44 projection, float zStart, float zEnd)
-	{
-		corners.clear();
-		auto dStart = projection * vec4(0.0f, 0.0f, -1 * zStart, 1.0f);
-		dStart.z /= dStart.w;
-		auto dEnd = projection * vec4(0.0f, 0.0f, -1 * zEnd, 1.0f);
-		dEnd.z /= dEnd.w;
-		// homogeneous corner coords
-		vec4 hcorners[8];
-		// far
-		hcorners[0] = vec4(-1, 1, dEnd.z, 1);
-		hcorners[1] = vec4(1, 1, dEnd.z, 1);
-		hcorners[2] = vec4(1, -1, dEnd.z, 1);
-		hcorners[3] = vec4(-1, -1, dEnd.z, 1);
-		// near
-		hcorners[4] = vec4(-1, 1, dStart.z, 1);
-		hcorners[5] = vec4(1, 1, dStart.z, 1);
-		hcorners[6] = vec4(1, -1, dStart.z, 1);
-		hcorners[7] = vec4(-1, -1, dStart.z, 1);
- 		auto inverseProj = projection.inverted();
-		for (int i = 0; i < 8; i++) {
-			hcorners[i] = inverseProj *  hcorners[i];
-			hcorners[i].x /= hcorners[i].w;
-			hcorners[i].y /= hcorners[i].w;
-			hcorners[i].z /= hcorners[i].w;
-
-			corners.push_back(hcorners[i].toVec3());
-		}    
-	}
-
-	void ShadowMap::setupRead()
-	{
-		//for (int i = 0 ; i < SHADOWMAP_CASCADE_NUM ; i++) {
-		//	char Name[128] = { 0 };
-		//	sprintf_s(Name, sizeof(Name), "gCascadeEndClipSpace[%d]", i);
-		//	m_cascadeEndClipSpace[i] = GetUniformLocation(Name);
-		//}
-	}
-
 	void ShadowMap::calculateZList()
 	{
-		auto camera = g_GetCurrScene()->defaultCamera();
-		float fov, aspect,near,far;
-		camera->getPerspectInfo(&fov, & aspect, &near, &far);
-		m_zlistView[0] = near;
+		auto* camera = g_GetCurrScene()->defaultCamera();
+		m_zlistView[0] = camera->getNear();
 		m_zlistView[1] = 5.0f;
 		m_zlistView[2] = 35.0f;
-		m_zlistView[3] = far;
+		m_zlistView[3] = camera->getFar();
 
-		auto projection = camera->projection();
-		for(int i = 0; i < SHADOWMAP_CASCADE_NUM + 1; i++)
+		Matrix44 projection = camera->projection();
+		Matrix44 inverseProj = projection.inverted();
+		for (int i = 0; i <= SHADOWMAP_CASCADE_NUM; ++i)
 		{
-			auto result = projection * vec4(0.0, 0.0, -1 * m_zlistView[i], 1.0);
-			result.z /= result.w;
-			if(EngineDef::isUseVulkan)
+			vec4 depth = projection * vec4(0, 0, -m_zlistView[i], 1);
+			for (int j = 0; j < 4; ++j)
 			{
-				m_zlistNDC[i] = result.z;
-			}else{
-				m_zlistNDC[i] = result.z * 0.5f + 0.5f;
-			
+				vec4 corner = inverseProj * vec4((j == 0 || j == 3) ? -1.f : 1.f,
+					j < 2 ? 1.f : -1.f, depth.z / depth.w, 1.f);
+				m_frustumCorners[i][j] = vec3(corner.x / corner.w, corner.y / corner.w, corner.z / corner.w);
 			}
-
 		}
-		return;
-	}
-
-	float ShadowMap::getCascadeEnd(int index)
-	{
-		return m_zlistNDC[index + 1];
 	}
 
 	Matrix44 ShadowMap::getLightProjectionMatrix(int index)
@@ -127,32 +68,24 @@ namespace tzw
 
 	void ShadowMap::calculateProjectionMatrix()
 	{
-		auto camera = g_GetCurrScene()->defaultCamera();
-		auto camInv = camera->getTransform();
-		camera->reCache();
-		auto lightView = getLightViewMatrix();
+		auto* scene = g_GetCurrScene();
+		m_cameraTransform = scene->defaultCamera()->getTransform();
+		m_camera->setPos(0, 0, 0);
+		m_camera->lookAt(scene->getDirectionLight()->dir(), vec3(0, 1, 0));
+		m_camera->reCache();
+		m_lightView = m_camera->getViewMatrix();
 		calculateZList();
-		float fov, aspect,near,far;
-		camera->getPerspectInfo(&fov, & aspect, &near, &far);
 
-		for(int i = 0; i < SHADOWMAP_CASCADE_NUM; i++)
+		for (int i = 0; i < SHADOWMAP_CASCADE_NUM; ++i)
 		{
+			// Fit projections from the camera near plane. Culling uses the individual slice.
 			AABB aabb;
-			const int NUM_FRUSTUM_CORNERS = 8;
-			//camera frustum corners in view space;
-			std::vector<vec3> frustumCorners;
-			getFrustumCorners(frustumCorners, camera->projection(), m_zlistView[0], m_zlistView[i+1]);
-			camera->reCache();
-			//AABB worldAABB;
-			for (unsigned j = 0 ; j < NUM_FRUSTUM_CORNERS ; j++) 
+			for (int j = 0; j < 4; ++j)
 			{
-				vec4 coord_in_world = camInv * vec4(frustumCorners[j], 1.0);
-				aabb.update(coord_in_world.toVec3());
-				//vec4 coord_in_LightView =  lightView * coord_in_world;
-				//aabb.update(vec3(coord_in_LightView.x, coord_in_LightView.y, coord_in_LightView.z));
+				aabb.update((m_cameraTransform * vec4(m_frustumCorners[i + 1][j], 1.f)).toVec3());
+				aabb.update((m_cameraTransform * vec4(m_frustumCorners[0][j], 1.f)).toVec3());
 			}
-
-			aabb.transForm(lightView);
+			aabb.transForm(m_lightView);
 			Matrix44 mat;
 			auto min_val = aabb.min();
 			auto max_val = aabb.max();
@@ -160,9 +93,8 @@ namespace tzw
 
 
 			//fit to scene
-			vec3 vDiagonal = frustumCorners[6] - frustumCorners[0];
-			vDiagonal = vec3(vDiagonal.length(), vDiagonal.length(), vDiagonal.length());
-			float fCascadeBound = vDiagonal.x;
+			float fCascadeBound = (m_frustumCorners[0][2] - m_frustumCorners[i + 1][0]).length();
+			vec3 vDiagonal(fCascadeBound, fCascadeBound, fCascadeBound);
 			vec3 halfVec = vec3(0.5, 0.5, 0.5);
             vec3 vBoarderOffset = ( vDiagonal - ( max_val - min_val ) ) * halfVec;
 			vBoarderOffset.z = 0.0;
@@ -200,31 +132,17 @@ namespace tzw
 	AABB ShadowMap::getPotentialRange(int index)
 	{
 		AABB aabb;
-		auto camera = g_GetCurrScene()->defaultCamera();
-		const int NUM_FRUSTUM_CORNERS = 8;
-		//camera frustum corners in view space;
-		std::vector<vec3> frustumCorners;
-		float fov, aspect,near,far;
-		camera->getPerspectInfo(&fov, & aspect, &near, &far);
-
-		near = m_zlistView[index];
-		far = m_zlistView[index + 1];
-		getFrustumCorners(frustumCorners, camera->projection(),near, far);
-		auto camInv = camera->getTransform();
-		auto lightView = getLightViewMatrix();
-        for (unsigned j = 0 ; j < NUM_FRUSTUM_CORNERS ; j++) {
-            vec4 coord_in_world = camInv * vec4(frustumCorners[j], 1.0);
-			vec4 coord_in_LightView =  lightView * coord_in_world;
-			aabb.update(coord_in_world.toVec3());
-        }
-		//in the light space, we modify the max_z & min_z
+		for (int j = 0; j < 4; ++j)
+		{
+			aabb.update((m_cameraTransform * vec4(m_frustumCorners[index + 1][j], 1.f)).toVec3());
+			aabb.update((m_cameraTransform * vec4(m_frustumCorners[index][j], 1.f)).toVec3());
+		}
 		auto theMax = aabb.max();
 		auto theMin = aabb.min();
 
-		vec3 wDiagonal = frustumCorners[0] - frustumCorners[6];
+		vec3 wDiagonal = m_frustumCorners[index + 1][0] - m_frustumCorners[index][2];
 		float length = wDiagonal.length() + 20.0f;//some extra distance
 		wDiagonal = vec3(length, length, length);
-		float fCascadeBound = wDiagonal.x;
 		vec3 halfVec = vec3(0.5, 0.5, 0.5);
         vec3 vBoarderOffset = ( wDiagonal - ( theMax - theMin ) ) * halfVec;
 		vBoarderOffset.z = 0.0;

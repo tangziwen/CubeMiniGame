@@ -1,4 +1,5 @@
 #pragma once
+#include "DeviceResource.h"
 #include <string>
 #include "Math/vec2.h"
 #include "Rendering/ImageFormat.h"
@@ -11,7 +12,7 @@ class MaterialBinding;
 class ShadingParams;
 class DeviceDescriptor;
 class DeviceShaderCollection;
-class DeviceMaterial
+class DeviceMaterial : public DeviceResource
 {
 public:
 	virtual ~DeviceMaterial() = default;

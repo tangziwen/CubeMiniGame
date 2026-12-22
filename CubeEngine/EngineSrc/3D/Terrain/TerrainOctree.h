@@ -24,7 +24,8 @@ public:
 	TerrainOctreeNode* ensureNode(const TerrainNodeKey& key);
 	bool markDirty(const TerrainNodeKey& key);
 	int markDirtyInBounds(const TerrainEditBounds& bounds);
-	bool refineRenderNode(const TerrainNodeKey& key, const TerrainLodContext& context);
+	bool refineRenderNode(const TerrainNodeKey& key, const TerrainLodContext& context,
+		TerrainRenderSet::NodeList* added = nullptr);
 
 	const TerrainOctreeConfig& config() const;
 	const TerrainRenderSet& renderSet() const;
@@ -36,9 +37,9 @@ private:
 	void traverse(TerrainOctreeNode* node, const TerrainLodContext& context);
 	void markDirtyInBoundsRecursive(TerrainOctreeNode* node, const TerrainEditBounds& bounds, int& count);
 
-	bool balanceRenderSet(const TerrainLodContext& context);
-	TerrainOctreeNode* findFirstUnbalancedRenderNode() const;
-	bool replaceRenderNodeWithChildren(TerrainOctreeNode* node, const TerrainLodContext& context);
+	void balanceRenderSet(const TerrainLodContext& context, TerrainRenderSet::NodeList& pending, size_t start);
+	bool replaceRenderNodeWithChildren(TerrainOctreeNode* node, const TerrainLodContext& context,
+		TerrainRenderSet::NodeList& pending);
 
 	TerrainOctreeConfig m_config;
 	std::unique_ptr<TerrainOctreeNode> m_root;

@@ -44,8 +44,8 @@ struct DrawableRenderProxy
         std::shared_ptr<Mesh> meshOwner;
         MeshRenderProxy meshProxy;
         std::shared_ptr<MaterialRenderProxy> materialProxy;
-
-        void syncResources();
+        uint64_t meshRevision = 0;
+        bool uploadMesh = false;
     };
 
     DrawableState state;
@@ -99,6 +99,7 @@ struct DrawableFrame
     void clear()
     {
         updates.clear();
+        meshUploads.clear();
         entries.clear();
         pointLights.clear();
         foliage.clear();
@@ -107,6 +108,7 @@ struct DrawableFrame
 
     std::vector<Entry> entries;
     std::vector<Update> updates;
+    std::vector<DrawableRenderProxy::Section*> meshUploads;
     std::vector<PointLightRenderProxy> pointLights;
     std::vector<FoliageRenderProxy> foliage;
     std::vector<GUIRenderProxy> gui;

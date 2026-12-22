@@ -5,6 +5,7 @@
 #include "../Math/vec2.h"
 #include <string>
 #include <map>
+#include <memory>
 #include <unordered_map>
 #include "BackEnd/DeviceShaderCollection.h"
 namespace tzw {
@@ -39,6 +40,7 @@ public:
 	int uniformLocation(std::string name);
 	void reload();
     DeviceShaderCollection * getDeviceShader();
+    const std::shared_ptr<DeviceShaderCollection>& getDeviceShaderOwner() const { return shader; }
 	ShaderSource m_fragmentShader;
 	ShaderSource m_vertexShader;
 	ShaderSource m_tessellationControlShader;
@@ -48,7 +50,7 @@ private:
 	void createShader(bool isStrict);
     std::unordered_map<std::string,unsigned int> m_locationMap;
 	std::unordered_map<std::string, int> m_uniformMap;
-    DeviceShaderCollection* shader;
+    std::shared_ptr<DeviceShaderCollection> shader;
 };
 } // namespace tzw
 

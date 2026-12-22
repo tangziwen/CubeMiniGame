@@ -18,7 +18,6 @@ void Model::initWithFile(std::string modelFilePath, bool useCache)
     setCamera(g_GetCurrScene()->defaultCamera());
     for(auto mesh : m_meshList)
     {
-		mesh->calculateAABB();
 		m_localAABB.merge(mesh->getAabb());
 	}
     reCache();

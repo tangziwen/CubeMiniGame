@@ -21,7 +21,6 @@ namespace tzw
 		, m_singlePipeline(nullptr)
 		, m_soloMaterial(nullptr)
 		, m_deviceRenderCommand(nullptr)
-		, m_selfRenderQueue(new RenderQueue())
 		, m_drawPassMask(DrawPassType::Unset)
 	{
 	}
@@ -42,7 +41,6 @@ namespace tzw
 		{
 			delete entry.second;
 		}
-		delete m_selfRenderQueue;
 	}
 
 	void DeviceRenderStage::init(DeviceRenderPass* renderPass, DeviceFrameBuffer* frameBuffer, DrawPassTypeMask drawPassMask)

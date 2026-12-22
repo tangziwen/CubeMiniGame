@@ -57,6 +57,9 @@ private:
 	bool updateTarget(const TerrainLodContext& context);
 
 	bool m_hasTarget = false;
+	bool m_hasPendingMeshes = false;
+	uint64_t m_invalidationRevision = 0;
+	float m_nextEviction = 0.0f;
 	TerrainLodContext m_plannedLod;
 	std::vector<TerrainMeshSeamSet> m_targetSeams;
 	std::unique_ptr<TerrainOctree> m_octree;

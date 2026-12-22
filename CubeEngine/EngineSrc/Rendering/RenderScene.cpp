@@ -16,36 +16,61 @@ void MeshRenderProxy::sync(Mesh* mesh)
     indexCount = static_cast<uint32_t>(mesh->getIndicesSize());
 }
 
-void DrawableRenderProxy::Section::syncResources()
-{
-    meshProxy.sync(mesh);
-    materialProxy = material->syncRenderProxy();
-}
-
 void DrawableFrame::syncResources()
 {
-    // The previous frame is complete. Refresh bindings even for objects that
-    // stayed in the scene but changed material parameters or dynamic buffers.
+    // Replaced sections stay alive through playback of the previous frame.
     for (auto& update : updates)
         update.proxy->sections = std::move(update.sections);
     updates.clear();
+
+    meshUploads.clear();
+    MaterialBinding* lastMaterial = nullptr;
+    const std::shared_ptr<MaterialRenderProxy>* lastProxy = nullptr;
+    auto syncMaterial = [&](MaterialBinding* material, std::shared_ptr<MaterialRenderProxy>& proxy)
+    {
+        if (material != lastMaterial)
+        {
+            lastMaterial = material;
+            lastProxy = &material->syncRenderProxy();
+        }
+        if (proxy != *lastProxy) proxy = *lastProxy;
+    };
+    auto syncSection = [&](DrawableRenderProxy::Section& section)
+    {
+        syncMaterial(section.material, section.materialProxy);
+        if (section.meshRevision != section.mesh->bufferRevision())
+        {
+            section.meshProxy.sync(section.mesh);
+            section.meshRevision = section.mesh->bufferRevision();
+        }
+        if (section.uploadMesh && !section.meshProxy.indexBuffer) meshUploads.push_back(&section);
+    };
     for (auto& entry : entries)
         for (auto& section : entry.proxy->sections)
-            section.syncResources();
+            syncSection(section);
     for (auto& group : foliage)
         for (auto& lod : group.lods)
             for (auto& section : lod.sections)
-                section.syncResources();
+                syncSection(section);
     for (auto& item : gui)
     {
         if (item.uploadVertices) item.mesh->submitVBO();
         item.meshProxy.sync(item.mesh);
-        item.materialProxy = item.material->syncRenderProxy();
+        syncMaterial(item.material, item.materialProxy);
     }
 }
 
 void RenderScene::applyUpdates(DrawableFrame& frame)
 {
+    // Entries own these sections. Only newly published, immutable meshes need an upload.
+    for (auto* section : frame.meshUploads)
+    {
+        if (!section->mesh->getIndexBuf()->bufferId()) section->mesh->submit();
+        section->meshProxy.sync(section->mesh);
+        section->meshRevision = section->mesh->bufferRevision();
+    }
+    frame.meshUploads.clear();
+    m_foliageLevels.clear();
     m_directDrawList.clear();
     m_drawables.clear();
     for (auto& entry : frame.entries)
@@ -161,14 +186,31 @@ void RenderScene::submitDrawCmd(const DrawableRenderProxy& proxy, const Drawable
 void RenderScene::collectFoliage(const DrawableView& view, RenderQueue& queue) const
 {
     const bool shadow = view.type == RenderViewType::Shadow;
+    if (m_foliage.empty()) return;
+    if (m_foliageLevels.empty() || m_foliageCamera.x != view.cameraPosition.x ||
+        m_foliageCamera.y != view.cameraPosition.y || m_foliageCamera.z != view.cameraPosition.z)
+    {
+        m_foliageCamera = view.cameraPosition;
+        m_foliageLevels.clear();
+        for (const auto& group : m_foliage)
+        {
+            for (const auto& instance : group.instances)
+            {
+                const float distance = view.cameraPosition.distance(instance.transform.getTranslation());
+                int level = distance < 35.f ? 0 : (distance < 100.f ? 1 : 2);
+                while (level > 0 && group.lods[level].sections.empty()) --level;
+                m_foliageLevels.push_back(!group.persistent && distance > 200.f ? -1 : level);
+            }
+        }
+    }
+
+    size_t index = 0;
     for (const auto& group : m_foliage)
     {
         for (const auto& instance : group.instances)
         {
-            const float distance = view.cameraPosition.distance(instance.transform.getTranslation());
-            if (!group.persistent && distance > 200.f) continue;
-            int level = distance < 35.f ? 0 : (distance < 100.f ? 1 : 2);
-            while (level > 0 && group.lods[level].sections.empty()) --level;
+            const int level = m_foliageLevels[index++];
+            if (level < 0) continue;
             const auto& lod = group.lods[level];
             if (shadow && !lod.castShadow) continue;
             for (const auto& section : lod.sections)

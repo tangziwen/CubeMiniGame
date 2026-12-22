@@ -4,6 +4,7 @@
 #include "TerrainSampler.h"
 
 #include <algorithm>
+#include <unordered_set>
 
 namespace tzw {
 
@@ -155,7 +156,7 @@ bool TerrainMeshCache::commitReadyMeshes(const TerrainRenderSet& renderSet)
 	return true;
 }
 
-void TerrainMeshCache::publishReadyMeshes(const TerrainRenderSet& target,
+bool TerrainMeshCache::publishReadyMeshes(const TerrainRenderSet& target,
 	const std::vector<TerrainMeshSeamSet>& seams, TerrainRenderSet& active)
 {
 	// A handoff includes the meshes that change ownership of shared edges.
@@ -251,10 +252,7 @@ void TerrainMeshCache::publishReadyMeshes(const TerrainRenderSet& target,
 			remove.push_back(node->key());
 		}
 	}
-	if (!commitReadyMeshes(publish))
-	{
-		return;
-	}
+	if (!commitReadyMeshes(publish)) return false;
 	for (const TerrainNodeKey& key : remove)
 	{
 		active.removeNode(key);
@@ -266,6 +264,7 @@ void TerrainMeshCache::publishReadyMeshes(const TerrainRenderSet& target,
 			active.addNode(node);
 		}
 	}
+	return !publish.empty() || !remove.empty();
 }
 
 void TerrainMeshCache::releaseRetiredMeshes()
@@ -288,6 +287,7 @@ bool TerrainMeshCache::markFailed(const TerrainMeshRequest& request)
 
 void TerrainMeshCache::invalidate(const TerrainNodeKey& key)
 {
+	++m_invalidationRevision;
 	TerrainMeshCacheEntry& entry = ensure(key);
 	entry.state = TerrainMeshState::Empty;
 	entry.pendingMesh.reset();
@@ -306,6 +306,7 @@ void TerrainMeshCache::invalidate(const TerrainNodeKey& key)
 
 void TerrainMeshCache::invalidateInBounds(const TerrainEditBounds& bounds, const TerrainOctreeConfig& config, bool densityChanged)
 {
+	++m_invalidationRevision;
 	if (!config.isValid())
 	{
 		return;
@@ -417,35 +418,6 @@ void TerrainMeshCache::touchRenderSet(const TerrainRenderSet& renderSet, float c
 	}
 }
 
-int TerrainMeshCache::finishReadyMeshesForRender(const TerrainRenderSet& renderSet)
-{
-	int finishedCount = 0;
-	for (TerrainOctreeNode* node : renderSet.nodes())
-	{
-		if (!node)
-		{
-			continue;
-		}
-
-		TerrainMeshCacheEntry* entry = find(node->key());
-		if (!entry || entry->state != TerrainMeshState::Ready || !entry->mesh || entry->mesh->isEmpty())
-		{
-			continue;
-		}
-
-		RenderBuffer* indexBuffer = entry->mesh->getIndexBuf();
-		RenderBuffer* arrayBuffer = entry->mesh->getArrayBuf();
-		if (indexBuffer && indexBuffer->bufferId() && arrayBuffer && arrayBuffer->bufferId())
-		{
-			continue;
-		}
-
-		entry->mesh->finish();
-		++finishedCount;
-	}
-	return finishedCount;
-}
-
 void TerrainMeshCache::evictUnused(const TerrainRenderSet& renderSet, const TerrainOctreeConfig& config,
 	const vec3& viewerPosition, float currentTimeSeconds,
 	float unloadDistance, float keepAliveSeconds)
@@ -460,13 +432,12 @@ void TerrainMeshCache::evictUnused(const TerrainRenderSet& renderSet, const Terr
 	{
 		const TerrainNodeKey& key = iter->first;
 		const TerrainMeshCacheEntry& entry = iter->second;
-		const TerrainRegion region = config.regionForKey(key);
-		const AABB worldBounds = region.worldAABB(config.mapOffset, config.blockSize);
 		const bool canEvict = entry.state != TerrainMeshState::Requested
-			&& !renderSet.contains(key)
 			&& entry.lastTouchedTimeSeconds >= 0.0f
 			&& currentTimeSeconds - entry.lastTouchedTimeSeconds > keepAliveSeconds
-			&& worldBounds.distanceSquaredToPointXZ(viewerPosition) > unloadDistanceSq;
+			&& !renderSet.contains(key)
+			&& config.regionForKey(key).worldAABB(config.mapOffset, config.blockSize)
+				.distanceSquaredToPointXZ(viewerPosition) > unloadDistanceSq;
 		if (canEvict)
 		{
 			iter = m_entries.erase(iter);
@@ -480,6 +451,7 @@ void TerrainMeshCache::evictUnused(const TerrainRenderSet& renderSet, const Terr
 
 void TerrainMeshCache::clear()
 {
+	++m_invalidationRevision;
 	beginStitchPlan();
 	m_entries.clear();
 	m_retiredMeshes.clear();

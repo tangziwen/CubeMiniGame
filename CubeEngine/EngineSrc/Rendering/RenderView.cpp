@@ -58,17 +58,25 @@ void RenderView::collectProxies(const RenderScene& scene)
     scene.collect(m_drawableView, m_renderQueue);
 }
 
-void RenderView::captureCamera(Camera* camera)
+void RenderView::captureCamera(Camera* camera, RenderViewData& data)
 {
+    data = {};
     m_drawableView.passes = DrawPassType::Unset;
-	if(!camera)
-	{
-		return;
-	}
-    m_drawableView.cameraPosition = camera->getWorldPos();
+    if (!camera) return;
+
+    data.cameraTransform = camera->getTransform();
+    data.projection = camera->projection();
+    data.cameraPosition = data.cameraTransform.getTranslation();
+    const float* m = data.cameraTransform.data();
+    data.cameraDirection = vec3(-m[8], -m[9], -m[10]);
+    data.cameraInfo = vec4(camera->getNear(), camera->getFar(), camera->getFov(), camera->getAspect());
+    captureMatrices(data.cameraTransform.inverted(), data.projection);
+    data.viewProjection = data.projection * m_drawableView.view;
+    data.inverseViewProjection = data.viewProjection.inverted();
+    m_drawableView.cameraPosition = data.cameraPosition;
     m_drawableView.frustum = camera->frustum();
-	captureMatrices(camera->getViewMatrix(), camera->projection());
 }
+
 
 void RenderView::captureMatrices(const Matrix44& viewMatrix, const Matrix44& projectMatrix)
 {

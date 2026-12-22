@@ -30,8 +30,7 @@ InstancedMesh* InstancingMgr::submitInstanced(Mesh* mesh, const std::vector<Inst
         m_meshList.push_back(std::make_unique<InstancedMesh>(mesh));
     InstancedMesh* instanced = m_meshList[m_used++].get();
     instanced->setMesh(mesh);
-    instanced->pushInstances(instances);
-    instanced->submitInstanced();
+    instanced->submitInstanced(instances);
     return instanced;
 }
 }

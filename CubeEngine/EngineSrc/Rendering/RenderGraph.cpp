@@ -774,6 +774,7 @@ void RenderGraph::clearResources()
 {
 	clear();
 	releasePassCache();
+	for (auto& shader : m_ownedShaders) g_RetireDeviceResource(shader.release());
 	m_ownedShaders.clear();
 	releaseOwnedResources();
 	m_resources.clear();
@@ -1618,7 +1619,7 @@ void RenderGraph::resizeOwnedFrameBuffer(RenderGraphResourceHandle target, vec2 
     auto& graphResource = *targetResource;
     clear();
     invalidateRasterPassCache(target);
-    delete graphResource.frameBuffer;
+    g_RetireDeviceResource(graphResource.frameBuffer);
 	graphResource.frameBuffer = Engine::shared()->getRenderBackEnd()->createFrameBuffer_imp();
 	graphResource.frameBuffer->init(static_cast<int>(size.x), static_cast<int>(size.y), graphResource.renderPass);
 	graphResource.desc.size = size;
@@ -1670,7 +1671,7 @@ void RenderGraph::resizeOwnedTexture(RenderGraphResourceHandle target, vec2 size
     desc.usage = entry.desc.usage;
     auto replacement = Engine::shared()->getRenderBackEnd()->createTexture_imp(desc);
     if (!replacement) { tlogError("Failed to resize texture %s.", entry.desc.name.c_str()); abort(); }
-    delete entry.texture;
+    g_RetireDeviceResource(entry.texture);
     entry.texture = replacement;
     entry.depthTexture = desc.role == TextureRoleEnum::AS_DEPTH ? replacement : nullptr;
     entry.desc.size = size;
@@ -1689,14 +1690,14 @@ void RenderGraph::invalidateRasterPassCache(RenderGraphResourceHandle frameBuffe
 			++cache;
 			continue;
 		}
-		delete cache->stage;
+		g_RetireDeviceResource(cache->stage);
 		cache->stage = nullptr;
-		delete cache->vertexBuffer;
-		delete cache->indexBuffer;
-		delete cache->uniformBuffer;
+		g_RetireDeviceResource(cache->vertexBuffer);
+		g_RetireDeviceResource(cache->indexBuffer);
+		g_RetireDeviceResource(cache->uniformBuffer);
 		if(cache->ownsRenderPass)
 		{
-			delete cache->renderPass;
+			g_RetireDeviceResource(cache->renderPass);
 			cache->renderPass = nullptr;
 			cache->ownsRenderPass = false;
 		}
@@ -2560,16 +2561,16 @@ void RenderGraph::releasePassCache()
 {
 	for(auto& cache : m_rasterPassCache)
 	{
-		delete cache.stage;
+		g_RetireDeviceResource(cache.stage);
 		cache.stage = nullptr;
-		delete cache.vertexBuffer;
-		delete cache.indexBuffer;
-		delete cache.uniformBuffer;
+		g_RetireDeviceResource(cache.vertexBuffer);
+		g_RetireDeviceResource(cache.indexBuffer);
+		g_RetireDeviceResource(cache.uniformBuffer);
 		cache.vertexBuffer = cache.indexBuffer = cache.uniformBuffer = nullptr;
 	}
 	for(auto& cache : m_computePassCache)
 	{
-		delete cache.stage;
+		g_RetireDeviceResource(cache.stage);
 		cache.stage = nullptr;
 	}
 }
@@ -2580,7 +2581,7 @@ void RenderGraph::releaseOwnedResources()
 	{
 		if(graphResource.ownsTexture)
 		{
-			delete graphResource.texture;
+			g_RetireDeviceResource(graphResource.texture);
 			graphResource.texture = nullptr;
 			graphResource.ownsTexture = false;
 		}
@@ -2589,7 +2590,7 @@ void RenderGraph::releaseOwnedResources()
 	{
 		if(graphResource.kind == RenderGraphResourceKind::FrameBuffer && graphResource.ownsFrameBuffer)
 		{
-			delete graphResource.frameBuffer;
+			g_RetireDeviceResource(graphResource.frameBuffer);
 			graphResource.frameBuffer = nullptr;
 			graphResource.ownsFrameBuffer = false;
 		}
@@ -2598,7 +2599,7 @@ void RenderGraph::releaseOwnedResources()
 	{
 		if(graphResource.kind == RenderGraphResourceKind::FrameBuffer && graphResource.ownsRenderPass)
 		{
-			delete graphResource.renderPass;
+			g_RetireDeviceResource(graphResource.renderPass);
 			graphResource.renderPass = nullptr;
 			graphResource.ownsRenderPass = false;
 		}
@@ -2607,7 +2608,7 @@ void RenderGraph::releaseOwnedResources()
 	{
 		if(cache.ownsRenderPass)
 		{
-			delete cache.renderPass;
+			g_RetireDeviceResource(cache.renderPass);
 			cache.renderPass = nullptr;
 			cache.ownsRenderPass = false;
 		}

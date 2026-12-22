@@ -1,4 +1,5 @@
 #pragma once
+#include "DeviceResource.h"
 #include "Rendering/ImageFormat.h"
 #include <cstdint>
 
@@ -40,7 +41,7 @@ struct ImageMetaInfo
 
 
 
-class DeviceTexture
+class DeviceTexture : public DeviceResource
 {
 public:
 	virtual ~DeviceTexture() = default;

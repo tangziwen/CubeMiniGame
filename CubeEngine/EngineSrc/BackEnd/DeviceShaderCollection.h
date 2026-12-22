@@ -1,10 +1,11 @@
 #pragma once
+#include "DeviceResource.h"
 #include "DeviceShader.h"
 
 namespace tzw
 {
 
-class DeviceShaderCollection
+class DeviceShaderCollection : public DeviceResource
 {
 public:
 	virtual ~DeviceShaderCollection() = default;

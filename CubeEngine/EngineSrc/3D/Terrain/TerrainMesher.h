@@ -16,7 +16,6 @@ struct TerrainMeshBuildResult
 	TerrainRegion region;
 	TerrainMeshState state = TerrainMeshState::Empty;
 	bool isEmpty = true;
-	AABB worldBounds;
 };
 
 class TerrainMesher

@@ -1,4 +1,5 @@
 #pragma once
+#include "DeviceResource.h"
 #include "Rendering/ImageFormat.h"
 #include <vector>
 namespace tzw
@@ -12,7 +13,7 @@ struct DeviceRenderPassAttachmentInfo
 typedef std::vector<DeviceRenderPassAttachmentInfo> DeviceAttachmentInfoList;
 
 typedef std::vector<ImageFormat> colorAttachmentFormatList;
-class DeviceRenderPass
+class DeviceRenderPass : public DeviceResource
 {
 public:
 	enum class OpType

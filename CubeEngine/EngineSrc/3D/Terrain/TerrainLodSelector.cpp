@@ -57,44 +57,27 @@ int TerrainLodSelector::updateCompatibleRenderSet(TerrainOctree& octree, Terrain
 
 	cache.beginStitchPlan();
 	int refinedCount = 0;
-	bool refined = true;
-	while (refined)
+	// A refinement appends its children and any balancing splits to this work list.
+	TerrainRenderSet::NodeList pending = octree.renderSet().nodes();
+	for (size_t i = 0; i < pending.size(); ++i)
 	{
-		refined = false;
-		for (TerrainOctreeNode* node : octree.renderSet().nodes())
+		TerrainOctreeNode* node = pending[i];
+		const TerrainNodeKey key = node->key();
+		if (key.level < 2 || !octree.renderSet().contains(key)) continue;
+		for (int mask = 1; mask < 8; ++mask)
 		{
-			// The cut is 2:1 balanced. A fine leaf touches at most seven
-			// coarser neighbors across the outer faces of its parent.
-			const TerrainNodeKey key = node->key();
-			if (key.level < 2)
+			TerrainNodeKey adjacent = key.parent();
+			if (mask & 1) adjacent.x += (key.x & 1) ? 1 : -1;
+			if (mask & 2) adjacent.y += (key.y & 1) ? 1 : -1;
+			if (mask & 4) adjacent.z += (key.z & 1) ? 1 : -1;
+			const TerrainOctreeNode* coarse = octree.renderSet().findNode(adjacent);
+			if (!coarse) continue;
+			const TerrainMeshNeighbor neighbor{adjacent, coarse->region(),
+				coarse->region().sampleStride(octree.config().meshCellCount)};
+			if (!cache.canStitch(*node, neighbor, octree.config(), sampler, map, currentTimeSeconds)
+				&& octree.refineRenderNode(adjacent, context, &pending))
 			{
-				continue;
-			}
-			for (int mask = 1; mask < 8; ++mask)
-			{
-				TerrainNodeKey adjacent = key.parent();
-				if (mask & 1) adjacent.x += (key.x & 1) ? 1 : -1;
-				if (mask & 2) adjacent.y += (key.y & 1) ? 1 : -1;
-				if (mask & 4) adjacent.z += (key.z & 1) ? 1 : -1;
-				const TerrainOctreeNode* coarse = octree.renderSet().findNode(adjacent);
-				if (!coarse)
-				{
-					continue;
-				}
-				const TerrainMeshNeighbor neighbor{adjacent, coarse->region(),
-					coarse->region().sampleStride(octree.config().meshCellCount)};
-				if (!cache.canStitch(*node, neighbor, octree.config(), sampler, map, currentTimeSeconds)
-					&& octree.refineRenderNode(neighbor.key, context))
-				{
-					++refinedCount;
-					refined = true;
-					break;
-				}
-			}
-			if (refined)
-			{
-				// Refinement replaces the render-set vector; restart neighbor discovery.
-				break;
+				++refinedCount;
 			}
 		}
 	}

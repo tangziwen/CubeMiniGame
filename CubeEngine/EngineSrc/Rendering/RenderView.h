@@ -35,7 +35,7 @@ public:
 protected:
 	void setCamera(Camera* camera);
 	void addSubmitDrawPass(DrawPassTypeMask drawPassMask);
-	void captureCamera(Camera* camera);
+	void captureCamera(Camera* camera, RenderViewData& data);
 	void captureMatrices(const Matrix44& viewMatrix, const Matrix44& projectMatrix);
 
 	RenderViewType m_viewType;

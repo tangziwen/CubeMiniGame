@@ -70,6 +70,8 @@ void TerrainRuntime::resetStreaming()
 	m_activeRenderSet.clear();
 	m_targetSeams.clear();
 	m_hasTarget = false;
+	m_hasPendingMeshes = false;
+	m_nextEviction = 0.0f;
 }
 
 bool TerrainRuntime::updateTarget(const TerrainLodContext& context)
@@ -126,15 +128,26 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 	lodContext.viewerPosition = lodViewerPosition;
 	lodContext.maxViewDistance = m_viewDistance;
 	lodContext.keepDistantTerrain = focus != nullptr;
+	const auto buildDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
 	const bool targetChanged = updateTarget(lodContext);
 	const TerrainRenderSet& renderSet = m_octree->renderSet();
 	const bool firstBatch = m_activeRenderSet.empty();
+	if (targetChanged || m_runtimeSeconds >= m_nextEviction)
+	{
+		m_meshCache->touchRenderSet(renderSet, m_runtimeSeconds);
+		m_meshCache->evictUnused(m_activeRenderSet, m_octree->config(), lodViewerPosition, m_runtimeSeconds,
+			m_viewDistance + m_cacheUnloadMargin, m_cacheKeepAliveSeconds);
+		m_nextEviction = m_runtimeSeconds + std::min(0.5f, m_cacheKeepAliveSeconds);
+	}
 
-	// 2. Touch current render set in mesh cache
-	m_meshCache->touchRenderSet(renderSet, m_runtimeSeconds);
-	m_meshCache->touchRenderSet(m_activeRenderSet, m_runtimeSeconds);
+	if (!targetChanged && !m_hasPendingMeshes && m_invalidationRevision == m_meshCache->invalidationRevision()
+		&& std::none_of(renderSet.nodes().begin(), renderSet.nodes().end(),
+			[](TerrainOctreeNode* node) { return node->isDirty(); }))
+	{
+		return;
+	}
+	m_invalidationRevision = m_meshCache->invalidationRevision();
 
-	// 3. Collect and sort mesh generation candidates before spending the per-frame build budget.
 	std::vector<TerrainMeshBuildCandidate> buildCandidates;
 	for (size_t i = 0; i < renderSet.size(); ++i)
 	{
@@ -173,14 +186,10 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 		return left.node->key() < right.node->key();
 	});
 
-	bool meshReady = false;
-	// Empty nodes are cheap. Use spare time to drain them without making a
-	// frame wait for eight expensive surface meshes after the first batch.
-	const auto buildDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
-	size_t syncMeshBuildsThisFrame = 0;
+	size_t built = 0;
 	for (auto it = buildCandidates.begin(); it != batchEnd; ++it)
 	{
-		if (!firstBatch && syncMeshBuildsThisFrame >= 2 && std::chrono::steady_clock::now() >= buildDeadline)
+		if (!firstBatch && built > 0 && std::chrono::steady_clock::now() >= buildDeadline)
 		{
 			break;
 		}
@@ -190,7 +199,6 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 			*candidate.node, m_octree->config(), *candidate.seams);
 		m_meshCache->markRequested(request);
 
-		// First version: synchronous generation
 		TerrainSampleBuffer sampleBuffer;
 		if (m_sampler->sample(request, sampleBuffer))
 		{
@@ -198,7 +206,7 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 			if (result.state == TerrainMeshState::Ready && m_meshCache->storePending(request, std::move(result.mesh)))
 			{
 				candidate.node->setDirty(false);
-				meshReady = true;
+				++built;
 			}
 			else
 			{
@@ -209,23 +217,15 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 		{
 			m_meshCache->markFailed(request);
 		}
-
-		++syncMeshBuildsThisFrame;
 	}
+	m_hasPendingMeshes = built < buildCandidates.size();
 
-	if (meshReady || targetChanged)
-	{
-		m_meshCache->publishReadyMeshes(renderSet, m_targetSeams, m_activeRenderSet);
-	}
+	if (built == 0 && !targetChanged) return;
+	if (!m_meshCache->publishReadyMeshes(renderSet, m_targetSeams, m_activeRenderSet)) return;
 
-	// 4. Finish ready meshes on the render thread before drawables can submit commands.
-	m_meshCache->finishReadyMeshesForRender(m_activeRenderSet);
-
-	// 5. Sync drawable set with render set and mesh cache
 	m_drawableSet->sync(m_activeRenderSet, *m_meshCache);
 	m_meshCache->releaseRetiredMeshes();
 
-	// 6. Attach new drawables to scene root
 	for (auto& pair : m_drawableSet->drawables())
 	{
 		if (pair.second && !pair.second->getParent())
@@ -233,10 +233,6 @@ void TerrainRuntime::update(const vec3& viewerPosition, Node* sceneRoot, float d
 			sceneRoot->addChild(pair.second.get());
 		}
 	}
-
-	// 7. Evict unused cache entries
-	m_meshCache->evictUnused(m_activeRenderSet, m_octree->config(), lodViewerPosition, m_runtimeSeconds,
-		m_viewDistance + m_cacheUnloadMargin, m_cacheKeepAliveSeconds);
 }
 
 void TerrainRuntime::clear()

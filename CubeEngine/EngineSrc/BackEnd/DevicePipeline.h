@@ -1,4 +1,5 @@
 #pragma once
+#include "DeviceResource.h"
 #include <deque>
 #include "Math/vec2.h"
 #include <string>
@@ -18,7 +19,7 @@ const uint32_t PIPELINE_DYNAMIC_STATE_FLAG_NONE = 0;
 const uint32_t PIPELINE_DYNAMIC_STATE_FLAG_VIEWPORT = 1 << 1;
 const uint32_t PIPELINE_DYNAMIC_STATE_FLAG_SCISSOR = 1 << 2;
 
-class DevicePipeline
+class DevicePipeline : public DeviceResource
 {
 public:
 	virtual ~DevicePipeline() = default;

@@ -28,24 +28,17 @@ namespace tzw
 
 	void DeviceRenderStageVK::draw(RenderQueue * renderQueue, MaterialTechniqueType techniqueType)
 	{
-		if(renderQueue)
-		{
-			renderQueue->dispatch(m_selfRenderQueue, m_drawPassMask);
-		}
-        for(const RenderCommand& a : m_selfRenderQueue->getList())
+        if (!renderQueue) return;
+        for (const RenderCommand& a : renderQueue->getList())
         {
-
-            //if(a.batchType() != RenderCommand::RenderBatchType::Single) continue;
+            if (!a.hasDrawPass(m_drawPassMask)) continue;
             auto* mat = a.getMat();
             auto material = mat->getMaterial();
             const auto& technique = material->getTechnique(techniqueType);
 
             DevicePipelineVK * currPipeLine = nullptr;
             DeviceMaterialVK * currDeviceMat = nullptr;
-            // A material instance can be drawn through different techniques in future passes.
-            // Keep descriptor caches separated by technique so shader-layout-specific bindings do not collide.
-            std::string deviceMaterialKey = std::to_string(reinterpret_cast<uintptr_t>(mat)) + "|" + materialTechniqueTypeToString(techniqueType)
-                + "|" + std::to_string(reinterpret_cast<uintptr_t>(technique.m_program));
+            const DeviceMaterialKey deviceMaterialKey{mat, techniqueType, technique.m_program};
             auto deviceMatIter = m_deviceMaterialPool.find(deviceMaterialKey);
             if (deviceMatIter == m_deviceMaterialPool.end())
             {
@@ -105,9 +98,8 @@ namespace tzw
                 currPipeLine = static_cast<DevicePipelineVK*>(iter->second);
             }
             
-            if(m_activeMatList.find(currDeviceMat) == m_activeMatList.end())
+            if (m_activeMatList.insert(currDeviceMat).second)
             {
-                m_activeMatList.insert(currDeviceMat);
 
                 //update material-wise parameter.
                 currDeviceMat->setView(m_viewData, getFrameBuffer()->getSize());

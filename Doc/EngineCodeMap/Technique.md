@@ -11,6 +11,6 @@ Shared runtime materials, explicit material instances, shader parameters, render
 - `MaterialInstance` provides explicit parameter and texture overrides. `ShadingParams::findVar` resolves a local override or follows the parent. `ensureUniqueMaterial()` also isolates technique state when needed.
 - `MaterialTechnique`: vertex and pixel `ShaderSource` objects, `ShaderProgram`, render state, instancing/blend/depth/cull/topology/fill mode, and mutation/material flags.
 - `ShadingParams`: uniform/texture name map used by materials and device descriptor updates.
-- `TechniqueVar`: typed uniform value container.
+- `TechniqueVar`: typed uniform value container. Texture bindings capture the device handle for Vulkan descriptor updates.
 - `MaterialPool`: named `MaterialInstance` and mesh cache.
 - `MaterialState`: render-state enums and bit flags.

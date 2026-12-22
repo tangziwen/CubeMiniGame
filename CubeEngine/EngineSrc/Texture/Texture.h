@@ -5,6 +5,7 @@
 #include "../Math/vec2.h"
 #include "../Rendering/RenderFlag.h"
 #include <functional>
+#include <memory>
 #include "BackEnd/DeviceTexture.h"
 namespace tzw {
 class Texture
@@ -45,7 +46,8 @@ private:
     void setMinFilter(FilterType t);
     void setMagFilter(FilterType t);
     int m_width,m_height;
-    DeviceTexture * m_textureId;
+    DeviceTexture* m_textureId = nullptr;
+    std::shared_ptr<DeviceTexture> m_ownedTexture;
     bool m_isHaveMipMap;
 	unsigned char *m_imgData;
 	int m_channel;

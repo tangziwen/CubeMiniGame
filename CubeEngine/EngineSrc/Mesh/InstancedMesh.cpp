@@ -22,52 +22,36 @@ namespace tzw {
 		return m_instanceBuf;
 	}
 
-	void InstancedMesh::pushInstance(const InstanceData& instanceData)
+	void InstancedMesh::submitInstanced(const std::vector<InstanceData>& instances)
 	{
-		m_instanceOffset.push_back(instanceData);
-	}
-
-	void InstancedMesh::pushInstances(const std::vector<InstanceData>& instancePos)
-	{
-		m_instanceOffset = instancePos;
-	}
-
-	void InstancedMesh::clearInstances()
-	{
-		m_instanceOffset.clear();
-	}
-	std::array<int, 4> g_GrowList{16, 32, 64, 128};
-	void InstancedMesh::submitInstanced(int preserveNumber)
-	{
-		if(m_instanceOffset.size() <= 0) return;
+		m_instanceCount = static_cast<int>(instances.size());
+		if (instances.empty()) return;
 		m_instanceBuf->use();
-		size_t size = m_instanceOffset.size();
-		void * data = &m_instanceOffset[0];
-		if ( size > m_resverdSize)
+		const size_t size = instances.size() * sizeof(InstanceData);
+		// RenderBuffer copies the source synchronously and takes a non-const pointer.
+		InstanceData* data = const_cast<InstanceData*>(instances.data());
+		if (instances.size() > m_resverdSize)
 		{
-			bool isUsedFixedSize = false;
-			for(auto growSize : g_GrowList)
+			m_resverdSize = instances.size();
+			for (size_t capacity : {16, 32, 64, 128})
 			{
-				if(size <growSize)
+				if (instances.size() < capacity)
 				{
-					size = growSize;
-					isUsedFixedSize = true;
+					m_resverdSize = capacity;
 					break;
 				}
 			}
-			m_instanceBuf->allocateAndSet(size * sizeof(InstanceData), data, m_instanceOffset.size() * sizeof(InstanceData));
-			m_resverdSize = size;
+			m_instanceBuf->allocateAndSet(m_resverdSize * sizeof(InstanceData), data, size);
 		}
-		else //already have enough space
+		else
 		{
-			m_instanceBuf->use();
-			m_instanceBuf->copyData(data, size * sizeof(InstanceData));
+			m_instanceBuf->copyData(data, size);
 		}
 	}
 
 	int InstancedMesh::getInstanceSize()
 	{
-		return m_instanceOffset.size();
+		return m_instanceCount;
 	}
 
 	InstancedMesh::~InstancedMesh()

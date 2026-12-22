@@ -44,6 +44,9 @@ public:
 	std::array<TerrainNeighborRelation, 6> findNeighbors(const TerrainOctree& octree,
 		const TerrainRenderSet& renderSet, const TerrainOctreeNode& node) const;
 
+	std::array<TerrainNeighborRelation, 6> findNeighbors(const TerrainOctreeNode& node,
+		const TerrainRenderSet::NodeList& touching) const;
+
 	std::vector<TerrainNeighborRelation> findFinerNeighbors(const TerrainRenderSet& renderSet,
 		const TerrainOctreeNode& node, TerrainNeighborFace face) const;
 
@@ -54,9 +57,6 @@ private:
 		TerrainOctreeNode* neighbor, TerrainNeighborFace face) const;
 	bool offsetKey(const TerrainNodeKey& key, TerrainNeighborFace face,
 		TerrainNodeKey& outKey) const;
-	bool touchesFace(const TerrainRegion& selfRegion, const TerrainRegion& otherRegion,
-		TerrainNeighborFace face) const;
-	bool rangesOverlap(int minA, int maxA, int minB, int maxB) const;
 };
 
 } // namespace tzw

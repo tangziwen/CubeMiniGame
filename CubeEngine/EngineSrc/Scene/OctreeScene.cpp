@@ -1,7 +1,6 @@
 #include "OctreeScene.h"
 #include "../Interface/Drawable3D.h"
 #include <algorithm>
-#include "../base/Camera.h"
 #include <cassert>
 #include "3D/Primitive/CubePrimitive.h"
 #include "Base/TAssert.h"
@@ -42,11 +41,6 @@ void OctreeScene::subDivide(OctreeNode *node, int level)
     }
 }
 
-std::vector<Drawable3D *> &OctreeScene::getVisibleList()
-{
-    return m_visibleList;
-}
-
 bool OctreeScene::isInOctree(Drawable3D * obj)
 {
 	return m_objSet.find(obj) != m_objSet.end();
@@ -59,15 +53,7 @@ OctreeNode* OctreeScene::getNodeByIndex(int index)
 
 void OctreeScene::addObj(Drawable3D *obj)
 {
-    auto result = addObj_R(m_root,obj);
-    if(result)
-    {
-		m_objSet.insert(obj);
-	}else
-	{
-		//printf("can't add Object\n");
-		//assert(0);
-	}
+    if (addObj_R(m_root, obj)) m_objSet.insert(obj);
 }
 
 bool OctreeScene::addObj_R(OctreeNode *node, Drawable3D *obj)
@@ -79,7 +65,6 @@ bool OctreeScene::addObj_R(OctreeNode *node, Drawable3D *obj)
             if (addObj_R(child, obj)) return true;
     }
 
-    if (node->m_drawlist.empty()) m_occupiedNodes.emplace(node->m_index, node);
     node->m_drawlist.push_back(obj);
     obj->setOctNodeIndex(node->m_index);
     return true;
@@ -87,48 +72,10 @@ bool OctreeScene::addObj_R(OctreeNode *node, Drawable3D *obj)
 
 void OctreeScene::removeObj(Drawable3D *obj)
 {
-    removeObj_R(m_root,obj);
-
-	{	
-		auto iter = m_objMap.find(obj);
-		if (iter != m_objMap.end())
-		{
-			m_objMap.erase(iter);
-		}
-	}
-
-	{	
-		auto iter = m_objSet.find(obj);
-		if (iter != m_objSet.end())
-		{
-			m_objSet.erase(iter);
-		}
-	}
-
-}
-
-bool OctreeScene::removeObj_R(OctreeNode *node, Drawable3D *obj)
-{
-    auto result = std::find(node->m_drawlist.begin(),node->m_drawlist.end(),obj);
-    if(result != node->m_drawlist.end())
-    {
-        node->m_drawlist.erase(result);
-        if (node->m_drawlist.empty()) m_occupiedNodes.erase(node->m_index);
-        obj->setOctNodeIndex(-1);
-        return true;
-    }else
-    {
-        if(!node->m_child[0]) return false;//terminal node.
-
-        for(int i =0;i<8;i++)
-        {
-            if(removeObj_R(node->m_child[i],obj))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
+    if (!m_objSet.erase(obj)) return;
+    auto& list = getNodeByIndex(obj->getOctNodeIndex())->m_drawlist;
+    list.erase(std::find(list.begin(), list.end(), obj));
+    obj->setOctNodeIndex(-1);
 }
 
 bool OctreeScene::hitByRay_R(OctreeNode *node, const Ray &ray, vec3 &hitPoint)
@@ -163,36 +110,19 @@ bool OctreeScene::hitByRay_R(OctreeNode *node, const Ray &ray, vec3 &hitPoint)
 
 void OctreeScene::updateObj(Drawable3D *obj)
 {
-	if(isInOctree(obj) && obj->getOctNodeIndex() >= 0)
-	{
-		auto node = getNodeByIndex(obj->getOctNodeIndex());
-		if(node->aabb.isCanCotain(obj->getAABB()))// no need to update;
-		{
-			return;
-		}
-	}
-	
-    removeObj(obj);
+    if (isInOctree(obj))
+    {
+        OctreeNode* node = getNodeByIndex(obj->getOctNodeIndex());
+        if (node->aabb.isCanCotain(obj->getAABB())) return;
+        removeObj(obj);
+    }
     addObj(obj);
 }
+
 
 bool OctreeScene::hitByRay(const Ray &ray, vec3 &hitPoint)
 {
     return hitByRay_R(m_root,ray,hitPoint);
-}
-
-void OctreeScene::cullingByCamera(Camera *camera, DrawPassTypeMask drawPassMask)
-{
-    //clear visible List;
-    m_visibleList.clear();
-	cullingByCameraExtraFlag(camera, static_cast<uint32_t>(DrawableFlag::Drawable), drawPassMask, m_visibleList);
-}
-
-void OctreeScene::cullingByCameraExtraFlag(Camera* camera, uint32_t drawableFlag, DrawPassTypeMask drawPassMask, std::vector<Drawable3D*>& resultList)
-{
-	cullingByCameraFlag_R(m_root,camera, drawableFlag, drawPassMask, resultList);
-    //auto test = [camera](const AABB& targetAABB){return !camera->isOutOfFrustum(targetAABB);};
-	//cullingImp_R(m_root,flags, &resultList,test);
 }
 
 void OctreeScene::getRange(std::vector<Drawable3D *> *list, uint32_t drawableFlag, DrawPassTypeMask drawPassMask,  AABB aabb)
@@ -216,51 +146,6 @@ int OctreeScene::getAmount_R(OctreeNode *node)
     }
     return the_size;
 }
-static Camera * currentCamera = nullptr;
-static int compare(const void * a, const void * b)
-{
-	auto nodeA = (OctreeNode *)a;
-	auto nodeB = (OctreeNode *)b;
-    auto vA = nodeA->aabb.centre() - currentCamera->getPos();
-    auto vB = nodeB->aabb.centre() - currentCamera->getPos();
-    auto distA  = fabs(vA.x) + fabs(vA.y) + fabs(vA.z);
-    auto distB  = fabs(vB.x) + fabs(vB.y) + fabs(vB.z);
-    if(distA > distB)
-    {
-        return 1;
-    }
-    else if(fabs(distA  - distB) < 0.00001)
-    {
-        return 0;
-    }else
-    {
-        return -1;
-    }
-}
-
-void OctreeScene::cullingByCameraFlag_R(OctreeNode* node, Camera* camera, uint32_t itemFlags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D*>& resultList)
-{
-	if(!camera->isOutOfFrustum(node->aabb))
-    {
-        for(int i=0;i<node->m_drawlist.size();i++)
-        {
-            Drawable3D * obj = node->m_drawlist[i];
-            if((obj->getDrawableFlag() & itemFlags) && !camera->isOutOfFrustum(obj->getAABB()))
-            {
-				if(obj->getDrawPassForRequest(obj->getMaterial(), drawPassMask))
-            	{
-            		resultList.push_back (obj);
-            	}
-            }
-        }
-        if(!node->m_child[0]) return;//terminal node return directly
-        for(int i=0;i<8;i++)
-        {
-            cullingByCameraFlag_R(node->m_child[i],camera, itemFlags, drawPassMask, resultList);
-        }
-    }
-}
-
 void OctreeScene::cullingImp_R(OctreeNode *node, uint32_t itemFlags, DrawPassTypeMask drawPassMask, std::vector<Drawable3D *> *list, const std::function<bool(const AABB&)>& testFunc)
 {
 	if(testFunc(node->aabb))

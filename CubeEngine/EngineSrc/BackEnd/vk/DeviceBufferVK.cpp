@@ -19,7 +19,7 @@ namespace tzw
         {
             return;
         }
-        VKRenderBackEnd::shared()->waitForFrameResources();
+
         if(m_isUsePool)
         {
             VKRenderBackEnd::shared()->getMemoryPool()->destroyBuffer(m_buffer, m_bufferInfo);

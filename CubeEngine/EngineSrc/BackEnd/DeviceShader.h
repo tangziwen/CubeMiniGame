@@ -1,4 +1,5 @@
 #pragma once
+#include "DeviceResource.h"
 #include "Shader/ShaderSource.h"
 #include <string>
 #include <cstdint>
@@ -71,7 +72,7 @@ struct DeviceShaderBindingInfo{
 	int arraySize = -1;
 };
 
-class DeviceShader
+class DeviceShader : public DeviceResource
 {
 public:
 	DeviceShader() = default;

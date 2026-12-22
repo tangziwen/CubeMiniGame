@@ -12,6 +12,7 @@ RenderBuffer::RenderBuffer(Type bufferType)
 
 void RenderBuffer::create()
 {
+    g_RetireDeviceResource(m_bufferId);
     m_bufferId = Engine::shared()->getRenderBackEnd()->createBuffer_imp();
     DeviceBufferType targetType = DeviceBufferType::Vertex;
     switch(m_type)
@@ -69,9 +70,7 @@ unsigned RenderBuffer::getAmount() const
 
 RenderBuffer::~RenderBuffer()
 {
-    // The sealed list may still dereference this device buffer during playback.
-    if (m_bufferId) Engine::shared()->getRenderBackEnd()->waitForFrameResources();
-	delete m_bufferId;
+    g_RetireDeviceResource(m_bufferId);
 }
 } // namespace tzw
 

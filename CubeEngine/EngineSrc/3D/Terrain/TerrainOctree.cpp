@@ -42,7 +42,8 @@ void TerrainOctree::update(const TerrainLodContext& context)
 		return;
 	}
 	traverse(m_root.get(), context);
-	balanceRenderSet(context);
+	TerrainRenderSet::NodeList pending = m_renderSet.nodes();
+	balanceRenderSet(context, pending, 0);
 }
 
 void TerrainOctree::update(const vec3& viewerPosition)
@@ -170,16 +171,17 @@ void TerrainOctree::markDirtyInBoundsRecursive(TerrainOctreeNode* node, const Te
 	}
 }
 
-bool TerrainOctree::refineRenderNode(const TerrainNodeKey& key, const TerrainLodContext& context)
+bool TerrainOctree::refineRenderNode(const TerrainNodeKey& key, const TerrainLodContext& context,
+	TerrainRenderSet::NodeList* added)
 {
-	TerrainOctreeNode* node = m_renderSet.findNode(key);
-	if (!node || !replaceRenderNodeWithChildren(node, context))
-	{
-		return false;
-	}
-	balanceRenderSet(context);
+	TerrainRenderSet::NodeList children;
+	TerrainRenderSet::NodeList& pending = added ? *added : children;
+	const size_t start = pending.size();
+	if (!replaceRenderNodeWithChildren(m_renderSet.findNode(key), context, pending)) return false;
+	balanceRenderSet(context, pending, start);
 	return true;
 }
+
 
 const TerrainOctreeConfig& TerrainOctree::config() const
 {
@@ -231,51 +233,29 @@ void TerrainOctree::traverse(TerrainOctreeNode* node, const TerrainLodContext& c
 	m_renderSet.addNode(node);
 }
 
-bool TerrainOctree::balanceRenderSet(const TerrainLodContext& context)
+void TerrainOctree::balanceRenderSet(const TerrainLodContext& context,
+	TerrainRenderSet::NodeList& pending, size_t start)
 {
-	while (true)
+	// Splitting a balanced leaf can only introduce a new violation on its finer side.
+	TerrainRenderSet::NodeList coarse;
+	for (size_t i = start; i < pending.size(); ++i)
 	{
-		TerrainOctreeNode* node = findFirstUnbalancedRenderNode();
-		if (!node)
+		TerrainOctreeNode* node = pending[i];
+		if (!m_renderSet.contains(node->key())) continue;
+		coarse.clear();
+		m_renderSet.findCoarserNeighbors(node->key(), 2, coarse);
+		bool recheck = false;
+		for (TerrainOctreeNode* other : coarse)
 		{
-			return true;
+			if (replaceRenderNodeWithChildren(other, context, pending)
+				&& node->key().level > other->key().level + 2) recheck = true;
 		}
-
-		if (!replaceRenderNodeWithChildren(node, context))
-		{
-			return false;
-		}
+		if (recheck) pending.push_back(node);
 	}
 }
 
-TerrainOctreeNode* TerrainOctree::findFirstUnbalancedRenderNode() const
-{
-	// Snapping reads diagonal cells as well as face neighbors. Keep all touching
-	// leaves within 2:1 so the sampling and edit-invalidation footprints agree.
-	for (TerrainOctreeNode* node : m_renderSet.nodes())
-	{
-		const vec3i min = node->region().voxelMin;
-		const vec3i max = node->region().cellMaxExclusive();
-		for (TerrainOctreeNode* other : m_renderSet.nodes())
-		{
-			if (other->key().level <= node->key().level + 1)
-			{
-				continue;
-			}
-			const vec3i otherMin = other->region().voxelMin;
-			const vec3i otherMax = other->region().cellMaxExclusive();
-			if (otherMax.x >= min.x && otherMin.x <= max.x
-				&& otherMax.y >= min.y && otherMin.y <= max.y
-				&& otherMax.z >= min.z && otherMin.z <= max.z)
-			{
-				return node;
-			}
-		}
-	}
-	return nullptr;
-}
-
-bool TerrainOctree::replaceRenderNodeWithChildren(TerrainOctreeNode* node, const TerrainLodContext& context)
+bool TerrainOctree::replaceRenderNodeWithChildren(TerrainOctreeNode* node, const TerrainLodContext& context,
+	TerrainRenderSet::NodeList& pending)
 {
 	if (!node || !node->subdivide(m_config))
 	{
@@ -291,6 +271,7 @@ bool TerrainOctree::replaceRenderNodeWithChildren(TerrainOctreeNode* node, const
 			if (m_lodSelector.select(*child, m_config, context) != TerrainLodDecision::DelayLoad)
 			{
 				m_renderSet.addNode(child);
+				pending.push_back(child);
 				addedChild = true;
 			}
 		}
