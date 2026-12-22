@@ -5,6 +5,7 @@
 
 #include "BackEnd/DeviceMaterial.h"
 #include "BackEnd/DeviceBuffer.h"
+#include "BackEnd/DeviceTextureReadback.h"
 #include "BackEnd/DeviceDescriptor.h"
 #include "BackEnd/DeviceFrameBuffer.h"
 #include "BackEnd/DevicePipeline.h"
@@ -18,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <sstream>
+#include <stdexcept>
 
 namespace tzw
 {
@@ -962,6 +964,23 @@ RenderGraphNode RenderGraph::addBlitNode(const std::string& name, RenderGraphRes
 	auto handle = addPass(pass);
 	setPassOutput(handle, destination);
 	return RenderGraphNode(this, handle, destination);
+}
+
+RenderGraphNode RenderGraph::addReadbackNode(const std::string& name, RenderGraphResourceHandle source,
+                                            DeviceTextureReadback& destination)
+{
+    auto* texture = source->get<DeviceTexture>();
+    if (!texture || !DeviceTextureReadback::supports(*texture))
+        throw std::invalid_argument("Unsupported texture for readback: " + name);
+    RenderGraphPassDesc pass;
+    pass.name = name;
+    pass.transferRead(source);
+    pass.execute = [source, &destination, name](RenderGraphPassContext& context)
+    {
+        if (!context.cmd()->readbackTexture(source->get<DeviceTexture>(), destination))
+            throw std::runtime_error("Cannot record texture readback: " + name);
+    };
+    return addExternalNode(pass);
 }
 
 RenderGraphNode RenderGraph::addIndexedRasterNode(const RenderGraphRasterPassDesc& desc, RenderGraphIndexedDrawData data)

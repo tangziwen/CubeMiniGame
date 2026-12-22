@@ -51,16 +51,20 @@ public:
         uint32_t firstInstance = 0;
     };
     struct Dispatch { uint32_t x, y, z; };
+    struct ReadbackTexture { DeviceTexture* source; DeviceBuffer* destination; };
 
     using Command = std::variant<BeginPass, EndPass, BeginCompute, EndCompute, BindPipeline,
         BindDescriptors, BindVertex, BindIndex, Scissor, DrawIndexed, Dispatch,
-        DeviceTextureBarrier, DeviceTextureBlit>;
+        DeviceTextureBarrier, DeviceTextureBlit, ReadbackTexture>;
 
     DeviceCommandList();
     void startRecord() override;
     void endRecord() override;
     bool textureBarrier(const DeviceTextureBarrier& barrier) override;
     bool blitTexture(const DeviceTextureBlit& blit) override;
+    bool readbackTexture(DeviceTexture* source, DeviceTextureReadback& destination) override;
+    void completeReadbacks() const;
+    size_t drawCallCount(const char* passName = nullptr) const;
     void append(Command command);
     // Per-pipeline slots span every pass in this recording and are reused after the fence.
     size_t nextDrawIndex(DevicePipeline* pipeline);
@@ -74,5 +78,6 @@ private:
     std::unordered_map<DevicePipeline*, size_t> m_drawCounts;
     std::vector<Command> m_commands;
     std::vector<DeviceDescriptor*> m_descriptors;
+    std::vector<DeviceTextureReadback*> m_readbacks;
 };
 }

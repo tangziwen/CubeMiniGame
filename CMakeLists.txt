@@ -152,6 +152,7 @@ if(BUILD_TESTING)
         target_compile_options(RenderGraphTests PRIVATE /utf-8)
     endif()
     add_test(NAME RenderGraphTests COMMAND RenderGraphTests)
+    add_test(NAME HiZTests COMMAND RenderGraphTests --hiz "${CMAKE_CURRENT_SOURCE_DIR}/Asset")
     add_test(NAME ModelMaterialTests COMMAND RenderGraphTests --model-materials)
 
     add_executable(HlslTests Tests/HlslTests.cpp Tests/HlslMatrixProbe.cpp)

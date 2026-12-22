@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Bloom.h"
+#include "HiZ.h"
 #include "OutlinePass.h"
 #include "RenderGraph.h"
 #include "Rendering/RenderView.h"
@@ -28,6 +29,7 @@ public:
 	void collect() override;
     void collectProxies(const RenderScene& scene) override;
     void resize(vec2 size);
+    void resetOcclusionHistory() { m_hiZ.reset(); }
 	RenderGraphNode buildRenderGraph() override;
 	void onGraphExecuted();
 	void preTick(const RenderSettings& settings);
@@ -60,6 +62,7 @@ private:
 	TSAA m_tsaa;
 	SSGI m_ssgi;
     SDFGI m_sdfgi;
+    HiZ m_hiZ;
 	Bloom m_bloom;
 	OutlinePass m_outlinePass;
 	const RenderSettings* m_renderSettings;

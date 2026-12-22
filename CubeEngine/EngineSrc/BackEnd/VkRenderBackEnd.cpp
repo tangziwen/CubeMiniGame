@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <assert.h>
+#include <cstring>
 #include <numeric>
 #include <vector>
 #define GLFW_INCLUDE_NONE
@@ -1304,11 +1305,17 @@ bool VKRenderBackEnd::executeCommandList(const DeviceCommandList& list)
     // One frame owns the mutable device buffers until its fence signals.
     VkFence fence = imagesInFlight[m_imageIndex];
     VK_CHECK_RESULT(vkWaitForFences(m_device, 1, &fence, VK_TRUE, UINT64_MAX));
+    list.completeReadbacks();
     if (readback)
     {
         void* data = nullptr;
         VK_CHECK_RESULT(vkMapMemory(m_device, memory, 0, bytes, 0, &data));
-        auto* pixels = static_cast<unsigned char*>(data);
+        // PNG filtering rereads each row many times. The mapped staging memory can be uncached.
+        std::vector<unsigned char> pixels(bytes);
+        std::memcpy(pixels.data(), data, bytes);
+        vkUnmapMemory(m_device, memory);
+        vkDestroyBuffer(m_device, readback, nullptr);
+        vkFreeMemory(m_device, memory, nullptr);
         const auto format = GetSurfaceFormat().format;
         const bool bgra = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_B8G8R8A8_UNORM;
         for (size_t offset = 0; offset < bytes; offset += 4)
@@ -1321,12 +1328,9 @@ bool VKRenderBackEnd::executeCommandList(const DeviceCommandList& list)
         {
             static_cast<std::ofstream*>(out)->write(static_cast<const char*>(chunk), length);
         };
-        const bool encoded = file && stbi_write_png_to_func(write, &file, size.width, size.height, 4, pixels, size.width * 4);
+        const bool encoded = file && stbi_write_png_to_func(write, &file, size.width, size.height, 4, pixels.data(), size.width * 4);
         file.close();
         if (!encoded || !file) tlogError("Cannot save screenshot %s", m_screenshotPath.c_str());
-        vkUnmapMemory(m_device, memory);
-        vkDestroyBuffer(m_device, readback, nullptr);
-        vkFreeMemory(m_device, memory, nullptr);
         m_screenshotPath.clear();
     }
     return true;
@@ -1801,7 +1805,7 @@ void VKRenderBackEnd::initDevice(GLFWwindow * window)
             || ImageFormatIsDepth(desc.format) != (desc.role == TextureRoleEnum::AS_DEPTH)) return nullptr;
         VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         if(desc.usage == TextureUsageEnum::SAMPLE_AND_STORAGE)
-            usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+            usage |= VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         else if(desc.usage == TextureUsageEnum::SAMPLE_AND_ATTACHMENT)
         {
             usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;

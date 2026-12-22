@@ -22,6 +22,9 @@ High-level render pipeline orchestration, 3D render views, render queues, post e
 - `ShadowView::collect()` captures the cascade range, light matrices, camera position and both shadow materials for single and instanced draws.
 - `RenderPath` carries the native frame command buffer into Vulkan `endFrame()`. The graph records the ordered frame operations in `DeviceCommandList`.
 - `RenderQueue` stores a view’s commands. Its `InstancingMgr` groups visible instances by pass, material and mesh and reuses the view’s own upload buffers.
+- Each `SceneView` owns a `HiZ` maximum-depth pyramid. `RenderSettings::needsHiZ()` enables it for occlusion culling, SSR or SSGI. SSR and SSGI use the current frame’s 16- and 32-pixel tiles.
+- `Rendering.OcclusionCullingEnable` requests a GPU readback. After frustum culling, `RenderScene::collectSceneView()` tests opaque bounds with the previous view projection. `HiZ::shouldCull()` skips submission after three consecutive occluded frames and restores it on the first visible result.
+- `RenderGraph::addReadbackNode()` declares a transfer read of a 2D color texture. Keep the `DeviceTextureReadback` destination alive until the submission fence completes.
 - `DrawableFrame::syncResources()` captures device buffers and the index count in `MeshRenderProxy` and resolves each `MaterialRenderProxy`. `RenderCommand` carries these bindings plus transforms, tint, pass flags and outline state.
 - `RenderScene::applyUpdates()` uploads newly published static terrain meshes before culling. `DrawableFrame::syncResources()` schedules missing uploads again if a frame was skipped.
 - `RenderBuffer` retires its device buffer on replacement or destruction. Mesh and instance buffers follow the same lifetime rules.

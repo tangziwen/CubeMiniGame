@@ -1,6 +1,7 @@
 #include "RenderScene.h"
 
 #include "Mesh/Mesh.h"
+#include "HiZ.h"
 #include "RenderQueues.h"
 #include "RenderThread.h"
 #include "Technique/MaterialInstance.h"
@@ -9,6 +10,22 @@
 
 namespace tzw
 {
+namespace
+{
+bool canOcclusionCull(const DrawableRenderProxy& proxy, const DrawableView& view)
+{
+    const auto& state = proxy.state;
+    if (state.outlineEnabled || state.wireframe || state.lines || !proxy.instances.empty()) return false;
+    for (const auto& section : proxy.sections)
+    {
+        const auto* material = section.materialProxy->getMaterial();
+        if (g_ResolveDrawPass(state.drawPassMask, material->getDrawPassType(), state.castShadow, view.passes) != DrawPassType::GBuffer ||
+            !material->isIsDepthTestEnable() || material->isIsEnableBlend()) return false;
+    }
+    return !proxy.sections.empty();
+}
+}
+
 void MeshRenderProxy::sync(Mesh* mesh)
 {
     vertexBuffer = mesh->getArrayBuf()->bufferId();
@@ -124,6 +141,7 @@ void RenderScene::collectSceneView(const DrawableView& view, RenderQueue& queue)
         const auto& state = proxy->state;
         if (!(state.viewMask & mask)) continue;
         if (view.frustum.isOutOfFrustum(state.bounds)) continue;
+        if (view.hiZ && canOcclusionCull(*proxy, view) && view.hiZ->shouldCull(proxy)) continue;
         submitDrawCmd(*proxy, view, queue);
     }
 }

@@ -178,6 +178,16 @@ void checkShader(const fs::path& path, const std::string& source, Stage stage, b
         checkMember(material, "TU_ShadowCascadeCount", 336, sizeof(int));
         expect(names["TU_ShadowMap"].binding == 8 && names["TU_ShadowMap"].arraySize == 3, "CSM array");
     }
+    if (file == "HiZ.hlsl")
+    {
+        expect(names["reduction"].binding == 0 && names["pyramid"].binding == 2 &&
+            names.count("depth") == (entryName == "BuildTiles"), entryName + " Hi-Z bindings");
+        expect(resources.storage_images.size() == 1 &&
+            module.get_type(resources.storage_images.front().type_id).image.format == spv::ImageFormatR32ui,
+            entryName + " R32_UINT depth pyramid");
+    }
+    if (file == "SSR_f.hlsl" || file == "SSGI_f.hlsl")
+        expect(names["RT_HiZ"].binding == (file == "SSR_f.hlsl" ? 10 : 5), file + " Hi-Z binding");
     if (file == "SDFGI.hlsl")
     {
         const std::map<std::string, std::set<int>> expected = {
@@ -235,6 +245,8 @@ int main(int argc, char** argv)
             {DeviceShaderType::FragmentShader, "PSMain"},
             {DeviceShaderType::ComputeShader, "CSMain"}
         };
+        if (entry.path().filename() == "HiZ.hlsl")
+            stages = {{DeviceShaderType::ComputeShader, "BuildTiles"}, {DeviceShaderType::ComputeShader, "Reduce"}};
         if (entry.path().filename() == "SDFGI.hlsl")
         {
             stages.clear();

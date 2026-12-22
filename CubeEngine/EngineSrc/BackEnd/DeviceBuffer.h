@@ -8,7 +8,8 @@ namespace tzw
 enum class DeviceBufferType{
 	Vertex,
 	Index,
-	Uniform
+	Uniform,
+    Readback
 };
 class DeviceBuffer : public DeviceResource
 {
@@ -32,6 +33,8 @@ public:
     virtual void map(size_t offset = 0, size_t size = 0);
 	virtual void unmap();
 	virtual void copyFrom( void * ptr, size_t size, size_t memOffset = 0);
+    // Readback buffers are host-readable after the submission fence.
+    virtual bool copyTo(void* destination, size_t size) { return false; }
 protected:
 	size_t m_alignment = 0;
 };

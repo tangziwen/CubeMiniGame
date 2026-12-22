@@ -53,6 +53,7 @@ Texture2D<float4> environmentMap : register(t8);
 SamplerState environmentMapSampler : register(s8);
 Texture2D<float4> prefilterMap : register(t9);
 SamplerState prefilterMapSampler : register(s9);
+Texture2D<uint> RT_HiZ : register(t10);
 
 float2 getScreenCoord(PSInput input)
 {
@@ -71,6 +72,24 @@ float LinearizeDepth(float depth)
 
     float Zeye = (2.0 * near * far) / (far + near - Zndc * (far - near));
     return (Zeye - near)/ ( far - near);
+}
+
+// A ray past the entire tile by more than the hit tolerance must backtrack.
+// Fall back to full resolution when filtering could cross a tile boundary.
+float traceDepth(float2 uv, float rayZ, float epsilon, bool coarse)
+{
+    float2 size = t_shaderUnifom.TU_winSize;
+    float2 p = uv * size;
+    uint scale = coarse && any(size > 16) ? 32 : 16;
+    uint2 tile = uint2(p) / scale;
+    float2 local = p - tile * scale;
+    if (all(local >= 0.5) && all(local <= scale - 0.5) && all(p <= size - 0.5))
+    {
+        if (scale == 32) tile.y += (uint(size.y) + 15) / 16;
+        float farZ = LinearizeDepth(asfloat(RT_HiZ.Load(int3(tile, 0))));
+        if (rayZ > farZ + epsilon) return farZ;
+    }
+    return LinearizeDepth(RT_depth.SampleLevel(RT_depthSampler, uv, 0).r);
 }
 
 float4 getWorldPosFromDepth(PSInput input, float depthValue)
@@ -172,23 +191,22 @@ PSOutput PSMain(PSInput input)
             stepWorldPos += reflectDir * stepLength * stepDirection;
 
             float4 projectedPos = mul(t_ObjectUniform.VP, float4(stepWorldPos, 1.0));
+            if (projectedPos.w <= 0) break;
             projectedPos.xyz /= projectedPos.w;
             float2 newUV = projectedPos.xy;
             newUV = newUV * 0.5 + (float2)(0.5);
-            float currDepth = RT_depth.Sample(RT_depthSampler, newUV).r;
-            currDepth = LinearizeDepth(currDepth);
-            projectedPos.z = LinearizeDepth(projectedPos.z);
-            float3 sceneColor = RT_SceneCopy.Sample(RT_SceneCopySampler, newUV).rgb;
             if(newUV.x > 1.0 || newUV.x < 0.0 || newUV.y > 1.0 || newUV.y < 0.0)
             {
                 break;
             }
 
+            projectedPos.z = LinearizeDepth(projectedPos.z);
+            float currDepth = traceDepth(newUV, projectedPos.z, epsilon, stepLength > 1.5);
             if(projectedPos.z > currDepth)
             {
                 if(abs(projectedPos.z - currDepth) < epsilon)
                 {
-                    reflectColor = sceneColor;
+                    reflectColor = RT_SceneCopy.SampleLevel(RT_SceneCopySampler, newUV, 0).rgb;
                     float faceFade = NoV;
                     isHit = clamp(1.0 - (i / 31.0) * 0.8, 0.0, 1.0);
                     isHit *= (1.0 - Roughness);

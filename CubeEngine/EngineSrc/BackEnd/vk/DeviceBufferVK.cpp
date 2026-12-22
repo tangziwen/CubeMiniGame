@@ -97,6 +97,10 @@ namespace tzw
         else if(m_type == DeviceBufferType::Uniform){
             bufferInfo.usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
         }
+        else if (m_type == DeviceBufferType::Readback)
+        {
+            bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        }
         bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
         res = vkCreateBuffer(device, &bufferInfo, nullptr, &m_buffer);
@@ -118,6 +122,11 @@ namespace tzw
                                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                                                VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
                                            &alloc_info.memoryTypeIndex);
+        if (!pass)
+        {
+            fprintf(stderr, "No host-visible coherent memory for device buffer\n");
+            abort();
+        }
  
         res = vkAllocateMemory(device, &alloc_info, NULL,
                                &(m_memory));
@@ -259,6 +268,15 @@ namespace tzw
             abort();
         }
         memcpy(static_cast<char*>(m_tmpData) + memOffset, ptr, size);
+    }
+
+    bool DeviceBufferVK::copyTo(void* destination, size_t size)
+    {
+        if (m_type != DeviceBufferType::Readback || !destination || !size || size > m_bufferSize) return false;
+        map(0, size);
+        memcpy(destination, m_tmpData, size);
+        unmap();
+        return true;
     }
  
 }

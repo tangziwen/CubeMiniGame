@@ -7,6 +7,7 @@
 namespace tzw
 {
 class RenderQueue;
+class HiZ;
 
 // Frozen on the main thread before camera jitter or shadow state can change.
 struct DrawableView
@@ -20,6 +21,7 @@ struct DrawableView
     AABB shadowRange;
     MaterialBinding* shadowMaterial = nullptr;
     MaterialBinding* shadowInstancedMaterial = nullptr;
+    HiZ* hiZ = nullptr;
 };
 
 class RenderScene

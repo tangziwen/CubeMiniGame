@@ -18,6 +18,7 @@
 		"AAEnable": true,
 		"ShadowEnable": true,
 		"SSREnable": true,
+		"OcclusionCullingEnable": true,
 		"GIEnable": true,
 		"GIMethod": "SDFGI",
 		"SDFGI": {

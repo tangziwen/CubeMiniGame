@@ -22,6 +22,8 @@ namespace tzw
 		GraphicsRenderer();
 		void init();
 		void render();
+        // For offline measurements. Waits for the last submission before inspecting it.
+        size_t lastFrameDrawCallCount(const char* passName = nullptr);
         void shutdown();
 		RenderSettings& renderSettings();
 		const RenderSettings& renderSettings() const;

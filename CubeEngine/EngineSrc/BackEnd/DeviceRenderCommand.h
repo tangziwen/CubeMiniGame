@@ -7,6 +7,7 @@ namespace tzw
 {
 
 class DeviceTexture;
+class DeviceTextureReadback;
 
 enum class DeviceTextureLayout
 {
@@ -70,6 +71,7 @@ public:
 	virtual void endRecord() = 0;
 	virtual bool textureBarrier(const DeviceTextureBarrier& barrier) = 0;
 	virtual bool blitTexture(const DeviceTextureBlit& blit) = 0;
+    virtual bool readbackTexture(DeviceTexture* source, DeviceTextureReadback& destination) { return false; }
 	void * get();
 protected:
 	void * m_handle;

@@ -71,6 +71,9 @@ public:
 	void setFogEnabled(bool enabled);
 	bool ssrEnabled() const;
 	void setSSREnabled(bool enabled);
+    bool occlusionCullingEnabled() const { return m_occlusionCullingEnabled; }
+    void setOcclusionCullingEnabled(bool enabled) { m_occlusionCullingEnabled = enabled; }
+    bool needsHiZ() const { return occlusionCullingEnabled() || ssrEnabled() || ssgiEnabled(); }
     bool giEnabled() const { return m_giEnabled; }
     void setGIEnabled(bool enabled);
     GIMethod giMethod() const { return m_giMethod; }
@@ -87,6 +90,7 @@ private:
 	bool m_bloomEnabled = true;
 	bool m_fogEnabled = true;
 	bool m_ssrEnabled = true;
+    bool m_occlusionCullingEnabled = true;
     bool m_giEnabled = true;
     GIMethod m_giMethod = GIMethod::SSGI;
     SDFGISettings m_sdfgi;

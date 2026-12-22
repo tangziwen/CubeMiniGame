@@ -387,6 +387,8 @@ public:
 	RenderGraphNode addFullscreenNode(const RenderGraphRasterPassDesc& desc, std::function<void(RenderGraphPassContext&)> execute = nullptr);
 	RenderGraphNode addComputeNode(const RenderGraphComputePassDesc& desc, std::function<void(RenderGraphPassContext&)> execute = nullptr);
 	RenderGraphNode addBlitNode(const std::string& name, RenderGraphResourceHandle source, RenderGraphResourceHandle destination);
+    // Copies mip zero of a transfer-capable 2D color texture. Borrowed destination must outlive submission.
+    RenderGraphNode addReadbackNode(const std::string& name, RenderGraphResourceHandle source, DeviceTextureReadback& destination);
 	RenderGraphNode addExternalNode(const RenderGraphPassDesc& desc);
 	RenderGraphNode addIndexedRasterNode(const RenderGraphRasterPassDesc& desc, RenderGraphIndexedDrawData data);
 	RenderGraphNode addPresentNode(const std::string& name, RenderGraphResourceHandle resource);

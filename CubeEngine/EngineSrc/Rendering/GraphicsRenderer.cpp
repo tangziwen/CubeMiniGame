@@ -154,6 +154,8 @@ namespace tzw
         }
         if (status != FrameStatus::Ready)
         {
+            m_sceneView->resetOcclusionHistory();
+            for (auto* view : m_additionalSceneViews) view->resetOcclusionHistory();
             IMGUISystem::shared()->discardFrame();
             return;
         }
@@ -166,6 +168,12 @@ namespace tzw
                 if (!backEnd->executeCommandList(m_commandList))
                     throw std::runtime_error("Failed to execute the frame device command list");
             }, frame.settings.renderThreadEnabled());
+    }
+
+    size_t GraphicsRenderer::lastFrameDrawCallCount(const char* passName)
+    {
+        m_renderThread.flush();
+        return m_commandList.drawCallCount(passName);
     }
 
     void GraphicsRenderer::collectFrame(RenderFrame& frame)
@@ -234,10 +242,10 @@ namespace tzw
         list.startRecord();
         m_renderScene.applyUpdates(frame.drawables);
         m_renderScene.collectUICommands(frame.guiView, frame.guiSize, m_guiQueue);
-        for (auto* view : m_additionalSceneViews) view->collectProxies(m_renderScene);
-        m_sceneView->collectProxies(m_renderScene);
         m_sceneView->setRenderSettings(&frame.settings);
         for (auto* view : m_additionalSceneViews) view->setRenderSettings(&frame.settings);
+        for (auto* view : m_additionalSceneViews) view->collectProxies(m_renderScene);
+        m_sceneView->collectProxies(m_renderScene);
         m_renderGraph.beginBuild();
         std::vector<RenderGraphNode> shadows;
         if (frame.settings.shadowsEnabled()) shadows = m_csmShadowSystem->buildRenderGraph(m_renderScene);

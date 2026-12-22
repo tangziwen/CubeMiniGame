@@ -1,6 +1,8 @@
 #include "EngineSrc/Engine/Engine.h"
 #include "Application/GameEntry.h"
 #include "Application/CornellBoxEntry.h"
+#include "Application/HiZBenchmarkEntry.h"
+#include <charconv>
 #include <rapidjson/rapidjson.h>
 #include <iostream>
 #include <cstring>
@@ -45,6 +47,8 @@ int main(int argc, char *argv[])
 {
     bool enableEditor = false;
     bool cornellBox = false;
+    bool hiZBenchmark = false;
+    unsigned seed = 20261222;
     std::filesystem::path captureDir;
     std::filesystem::path rootDir;
     for (int i = 1; i < argc; ++i)
@@ -53,6 +57,19 @@ int main(int argc, char *argv[])
             enableEditor = true;
         else if (std::strcmp(argv[i], "--cornell-box") == 0)
             cornellBox = true;
+        else if (std::strcmp(argv[i], "--hiz-benchmark") == 0)
+            hiZBenchmark = true;
+        else if (std::strcmp(argv[i], "--hiz-seed") == 0)
+        {
+            if (++i == argc) return 1;
+            const char* end = argv[i] + std::strlen(argv[i]);
+            const auto parsed = std::from_chars(argv[i], end, seed);
+            if (parsed.ec != std::errc{} || parsed.ptr != end)
+            {
+                std::cerr << "Expected an unsigned integer after --hiz-seed\n";
+                return 1;
+            }
+        }
         else if (std::strcmp(argv[i], "--capture-dir") == 0)
         {
             if (++i == argc || !argv[i][0]) return 1;
@@ -70,6 +87,8 @@ int main(int argc, char *argv[])
     }
     if (!Engine::preSetting(rootDir))
         return 1;
+    if (hiZBenchmark)
+        return Engine::run(argc, argv, new HiZBenchmarkEntry(seed, captureDir));
     if (cornellBox)
         return Engine::run(argc, argv, new CornellBoxEntry(captureDir));
     return Engine::run(argc, argv, new GameEntry(enableEditor));

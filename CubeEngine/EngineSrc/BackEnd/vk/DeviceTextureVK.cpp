@@ -288,7 +288,7 @@ void DeviceTextureVK::initEmpty(size_t texWidth, size_t texHeight, ImageFormat f
     	}
         break;
     case TextureUsageEnum::SAMPLE_AND_STORAGE:
-        usageFlag |= VK_IMAGE_USAGE_STORAGE_BIT;
+        usageFlag |= VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         break;
     case TextureUsageEnum::SAMPLE_AND_ATTACHMENT:
         if(m_textureRole == TextureRoleEnum::AS_COLOR)

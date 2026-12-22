@@ -225,6 +225,24 @@ bool DeviceRenderCommandVK::executeCommandList(const DeviceCommandList& list)
         {
             if (!blitTexture(*blit)) return false;
         }
+        else if (const auto* copy = std::get_if<Cmd::ReadbackTexture>(&entry))
+        {
+            auto* texture = static_cast<DeviceTextureVK*>(copy->source);
+            auto* buffer = static_cast<DeviceBufferVK*>(copy->destination);
+            VkBufferImageCopy region{};
+            region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+            region.imageExtent = {uint32_t(texture->m_metaInfo.width), uint32_t(texture->m_metaInfo.height), 1};
+            vkCmdCopyImageToBuffer(cmd, texture->getImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   buffer->getBuffer(), 1, &region);
+            VkBufferMemoryBarrier host{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+            host.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            host.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+            host.srcQueueFamilyIndex = host.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            host.buffer = buffer->getBuffer();
+            host.size = VK_WHOLE_SIZE;
+            vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                                 0, 0, nullptr, 1, &host, 0, nullptr);
+        }
         else return false;
     }
     return true;

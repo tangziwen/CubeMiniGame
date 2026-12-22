@@ -116,6 +116,7 @@ set(ENGINE_SOURCES
     BackEnd/DeviceShader.cpp
     BackEnd/DeviceShaderCollection.cpp
     BackEnd/DeviceTexture.cpp
+    BackEnd/DeviceTextureReadback.cpp
     BackEnd/FontEngine.cpp
     BackEnd/gl/DeviceBufferGL.cpp
     BackEnd/gl/DeviceShaderGL.cpp
@@ -226,6 +227,7 @@ set(ENGINE_SOURCES
     Rendering/RenderScene.cpp
     Rendering/RenderView.cpp
     Rendering/SceneView.cpp
+    Rendering/HiZ.cpp
     Rendering/ShadowView.cpp
     Rendering/SSGI.cpp
     Rendering/SDFGI.cpp
@@ -380,6 +382,7 @@ set(ENGINE_HEADERS
     BackEnd/DeviceShader.h
     BackEnd/DeviceShaderCollection.h
     BackEnd/DeviceTexture.h
+    BackEnd/DeviceTextureReadback.h
     BackEnd/FontEngine.h
     BackEnd/gl/DeviceBufferGL.h
     BackEnd/gl/DeviceShaderGL.h
@@ -504,6 +507,7 @@ set(ENGINE_HEADERS
     Rendering/RenderView.h
     Rendering/RenderViewType.h
     Rendering/SceneView.h
+    Rendering/HiZ.h
     Rendering/ShadowView.h
     Rendering/SSGI.h
     Rendering/SDFGI.h

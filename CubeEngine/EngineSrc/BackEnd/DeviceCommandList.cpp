@@ -1,4 +1,6 @@
 #include "DeviceCommandList.h"
+#include "DeviceTextureReadback.h"
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 
@@ -14,6 +16,7 @@ void DeviceCommandList::startRecord()
     m_commands.clear();
     m_drawCounts.clear();
     m_descriptors.clear();
+    m_readbacks.clear();
     m_ready = false;
 }
 
@@ -55,5 +58,35 @@ bool DeviceCommandList::blitTexture(const DeviceTextureBlit& blit)
     if (!blit.source || !blit.destination || blit.size.x <= 0 || blit.size.y <= 0) return false;
     append(blit);
     return true;
+}
+
+bool DeviceCommandList::readbackTexture(DeviceTexture* source, DeviceTextureReadback& destination)
+{
+    if (m_ready || !source || std::find(m_readbacks.begin(), m_readbacks.end(), &destination) != m_readbacks.end() ||
+        !destination.prepare(*source)) return false;
+    append(ReadbackTexture{source, destination.m_buffer.get()});
+    m_readbacks.push_back(&destination);
+    return true;
+}
+
+void DeviceCommandList::completeReadbacks() const
+{
+    for (auto* readback : m_readbacks) readback->m_ready = true;
+}
+
+size_t DeviceCommandList::drawCallCount(const char* passName) const
+{
+    size_t count = 0;
+    bool matches = !passName;
+    for (const auto& command : m_commands)
+    {
+        if (const auto* pass = std::get_if<BeginPass>(&command))
+            matches = !passName || pass->name == passName;
+        else if (std::holds_alternative<EndPass>(command))
+            matches = !passName;
+        else if (matches && std::holds_alternative<DrawIndexed>(command))
+            ++count;
+    }
+    return count;
 }
 }

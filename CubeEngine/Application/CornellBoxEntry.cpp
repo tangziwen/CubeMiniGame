@@ -84,7 +84,14 @@ void CornellBoxEntry::onStart()
     gi.focus = vec3(0, 2.75f, 0);
     if (!m_captureDir.empty())
     {
-        std::filesystem::create_directories(m_captureDir);
+        std::error_code error;
+        std::filesystem::create_directories(m_captureDir, error);
+        if (error)
+        {
+            tlogError("Cannot create capture directory %s: %s", m_captureDir.u8string().c_str(), error.message().c_str());
+            m_captureDir.clear();
+            return;
+        }
         settings.setRenderThreadEnabled(false);
         settings.setGIEnabled(false);
     }

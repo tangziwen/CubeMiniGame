@@ -61,6 +61,7 @@ bool checkConfig()
     std::ofstream("EngineConfig.json") << R"({
         "Engine":"CubeEngine","Window":{"Width":1280,"Height":720,"IsFullScreen":true,"BorderlessFullscreen":true},
         "Rendering":{"RenderThreadEnable":false,"ShadowEnable":false,"AAEnable":false,"SkyEnable":true,"GIMethod":"SDFGI","GIEnable":true,
+                     "OcclusionCullingEnable":false,
                      "SDFGI":{"HorizontalRange":33,"VerticalRange":17,"VoxelsPerMeter":3,"MaxRaySteps":61,
                               "RaysPerPixel":2,"MaxRayDistance":42,"HistoryWeight":0.75,"NormalBias":1.25,
                               "EdgeFadeDistance":2,"Intensity":1.5,"Future":17}},
@@ -112,7 +113,7 @@ bool checkConfig()
     if (!saved.unserialize(root) || saved.m_language != "English" || !saved.m_isGraphicsDebugCheck ||
         !saved.m_shaderDebug.enabled || !saved.m_shaderDebug.disableOptimization ||
         !saved.m_renderSettings.sdfgiEnabled() || saved.m_renderSettings.ssgiEnabled() ||
-        saved.m_renderSettings.renderThreadEnabled() ||
+        saved.m_renderSettings.renderThreadEnabled() || saved.m_renderSettings.occlusionCullingEnabled() ||
         saved.m_renderSettings.shadowsEnabled() || saved.m_renderSettings.aaEnabled() ||
         saved.m_searchPaths.size() != 4 ||
         saved.m_searchPaths[0].m_path != "local" || saved.m_searchPaths[0].m_type != AssetPathType::Discrete ||
@@ -140,7 +141,9 @@ bool checkConfig()
     saved.m_renderSettings.sdfgi().volume.voxelsPerMeter = 16;
     saved.m_renderSettings.sdfgi().historyWeight = 0.99f;
     saved.m_renderSettings.setGIMethod(GIMethod::SSGI);
+    saved.m_renderSettings.setOcclusionCullingEnabled(true);
     if (!saved.serializeOptions(root) || !saved.unserialize(root) ||
+        !saved.m_renderSettings.occlusionCullingEnabled() ||
         !saved.m_renderSettings.ssgiEnabled() || saved.m_renderSettings.sdfgiEnabled() ||
         saved.m_renderSettings.sdfgi().volume.gridSize().width != 256 ||
         saved.m_renderSettings.sdfgi().historyWeight != 0.99f)

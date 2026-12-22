@@ -25,6 +25,7 @@ public:
 	void map(size_t offset = 0, size_t size = 0) override;
 	void unmap() override;
 	void copyFrom( void * ptr, size_t size, size_t memOffset = 0) override;
+    bool copyTo(void* destination, size_t size) override;
 private:
 	void allocateEmptySingleImp(size_t ammount);
 	void allocateEmptyPoolImp(size_t ammount);

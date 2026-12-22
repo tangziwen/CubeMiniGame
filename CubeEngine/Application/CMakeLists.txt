@@ -112,6 +112,8 @@ set(APP_SOURCES
     CubeEditor/CubeEditor.cpp
     CornellBoxEntry.cpp
     CornellBoxEntry.h
+    HiZBenchmarkEntry.cpp
+    HiZBenchmarkEntry.h
     GameEntry.cpp
     PTMGame/PTMAlchemyDepartment.cpp
     PTMGame/PTMArmy.cpp

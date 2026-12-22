@@ -15,6 +15,8 @@
 #include "BackEnd/vk/DeviceRenderStageVK.h"
 #include "Rendering/RenderThread.h"
 #include "Rendering/RenderScene.h"
+#include "Rendering/HiZ.h"
+#include "Rendering/RenderSettings.h"
 #include "Mesh/InstancedMesh.h"
 #include "Scene/OctreeScene.h"
 #include "3D/Terrain/TerrainDrawableNode.h"
@@ -199,6 +201,14 @@ public:
         std::memcpy(upload.data(), data, size);
     }
 	bool init(DeviceBufferType type) override { m_type = type; return true; }
+    size_t getSize() override { return upload.size(); }
+    void allocateEmpty(size_t size) override { upload.resize(size); }
+    bool copyTo(void* data, size_t size) override
+    {
+        if (size > upload.size()) return false;
+        std::memcpy(data, upload.data(), size);
+        return true;
+    }
 	void bind() override {}
 	void setUsePool(bool) override {}
     void map(size_t offset, size_t size) override
@@ -440,6 +450,8 @@ void testVulkanStageRecording()
     using Cmd = DeviceCommandList;
     const auto& commands = list.commands();
     expect(commands.size() == 8, "Vulkan stage must record the whole pass");
+    expect(list.drawCallCount() == 1 && list.drawCallCount("Overlay") == 1 && list.drawCallCount("GBufferPass") == 0,
+        "the draw counter filters by submitted pass and counts an instanced draw once");
     const auto& begin = std::get<Cmd::BeginPass>(commands.at(0));
     expect(begin.name == "Overlay" && begin.target == &target && begin.pass == &pass,
         "pass parameters must be independent of the stage lifetime");
@@ -1223,6 +1235,145 @@ RenderGraphNode addReadRoot(RenderGraph& graph, RenderGraphResourceHandle resour
 	return graph.addExternalNode(desc);
 }
 
+void testHiZ()
+{
+    RenderSettings settings;
+    settings.setOcclusionCullingEnabled(false);
+    settings.setSSREnabled(false);
+    settings.setGIEnabled(true);
+    settings.setGIMethod(GIMethod::SDFGI);
+    expect(!settings.needsHiZ(), "SDFGI alone has no screen-space Hi-Z dependency");
+    settings.setGIMethod(GIMethod::SSGI);
+    expect(settings.needsHiZ(), "SSGI alone requests Hi-Z");
+    settings.setGIEnabled(false);
+    settings.setSSREnabled(true);
+    expect(settings.needsHiZ(), "SSR alone requests Hi-Z");
+    settings.setSSREnabled(false);
+    settings.setOcclusionCullingEnabled(true);
+    expect(settings.needsHiZ(), "occlusion culling alone requests Hi-Z");
+
+    FakeBackend backend;
+    DeviceCommandList list;
+    DeviceTextureReadback result;
+    FakeTexture color;
+    color.m_metaInfo.width = 3;
+    color.m_metaInfo.height = 2;
+    color.m_metaInfo.m_imageFormat = ImageFormat::RGBA16_Float;
+    list.startRecord();
+    expect(!list.readbackTexture(&color, result), "sample-only images cannot be transferred");
+    color.setTextureUsage(TextureUsageEnum::SAMPLE_AND_ATTACHMENT);
+    expect(list.readbackTexture(&color, result) && !list.readbackTexture(&color, result),
+        "one outstanding transfer per destination");
+    list.endRecord();
+    uint8_t pixels[48]{};
+    expect(!result.isReady() && !result.copyTo(pixels, sizeof(pixels)), "recording does not imply GPU completion");
+    list.completeReadbacks();
+    expect(result.isReady() && result.byteSize() == sizeof(pixels) && !result.copyTo(pixels, 47) &&
+        result.copyTo(pixels, sizeof(pixels)), "readback respects pixel format and caller capacity");
+
+    HiZ hiZ;
+    RenderGraph graph;
+    FakeTexture depth;
+    depth.setTextureRole(TextureRoleEnum::AS_DEPTH);
+    auto desc = textureDesc("Depth");
+    desc.role = TextureRoleEnum::AS_DEPTH;
+    desc.format = ImageFormat::D24_UNorm_S8_UInt;
+    desc.size = vec2(257, 129);
+    desc.initialDepthLayout = RenderGraphResourceLayout::DepthRead;
+    auto handle = graph.importTexture(desc, &depth);
+    RenderViewData view;
+    auto proxy = std::make_shared<DrawableRenderProxy>();
+    proxy->state.bounds.update(vec3(-0.12f, -0.25f, 0.6f));
+    proxy->state.bounds.update(vec3(0.12f, 0.25f, 0.7f));
+    auto frame = [&](float z, bool readback = true, int hole = -1, float cameraMotion = 0.f)
+    {
+        graph.beginBuild();
+        RenderGraphPassDesc input;
+        input.name = "GBuffer";
+        input.readDepth(handle);
+        auto gBuffer = graph.addExternalNode(input).withOutput("depth", handle);
+        auto node = hiZ.buildRenderGraph(graph, gBuffer, 0, view, readback);
+        auto root = addReadRoot(graph, hiZ.texture()).dependsOn(node);
+        std::string message;
+        list.startRecord();
+        RenderGraphContext context(&list, nullptr, nullptr);
+        if (!graph.compile(root, &message) || !graph.execute(context, &message))
+            throw std::runtime_error(message);
+        list.endRecord();
+        int copies = 0;
+        for (const auto& command : list.commands())
+        {
+            if (const auto* copy = std::get_if<DeviceCommandList::ReadbackTexture>(&command))
+            {
+                ++copies;
+                expect(copy->source->m_metaInfo.width == 17 && copy->source->m_metaInfo.height == 21,
+                    "ceil reduction preserves partial tiles on odd extents");
+                std::vector<float> values(copy->destination->getSize() / sizeof(float), z);
+                if (hole >= 0) values.at(hole) = 1.f;
+                copy->destination->allocate(values.data(), values.size() * sizeof(float));
+            }
+        }
+        expect(copies == int(readback), "only CPU culling records a single transfer");
+        list.completeReadbacks();
+        view.cameraPosition.x += cameraMotion;
+        hiZ.beginFrame(view, readback);
+        return hiZ.shouldCull(proxy);
+    };
+    expect(!hiZ.shouldCull(proxy), "no history on first frame");
+    expect(!frame(0.2f) && !hiZ.shouldCull(proxy) && !frame(0.2f) && frame(0.2f),
+        "N and N+1 draw, repeated query does not count twice, N+2 culls");
+    Material material;
+    proxy->sections.push_back({nullptr, &material});
+    proxy->sections.back().materialProxy = material.syncRenderProxy();
+    proxy->state.viewMask = renderViewTypeToMask(RenderViewType::Scene) | renderViewTypeToMask(RenderViewType::Shadow);
+    proxy->state.castShadow = true;
+    RenderScene scene;
+    DrawableFrame drawables;
+    drawables.entries.push_back({proxy, proxy->state});
+    scene.applyUpdates(drawables);
+    RenderThread worker;
+    auto submitted = [&](bool shadow)
+    {
+        DrawableView camera;
+        camera.hiZ = &hiZ;
+        camera.type = shadow ? RenderViewType::Shadow : RenderViewType::Scene;
+        camera.passes = shadow ? DrawPassType::Shadow : DrawPassType::GBuffer | DrawPassType::Transparent;
+        camera.frustum.initFrustumFromProjectMatrix(Matrix44());
+        camera.shadowRange.update(vec3(-1.f));
+        camera.shadowRange.update(vec3(1.f));
+        camera.shadowMaterial = &material;
+        RenderQueue queue;
+        worker.submit([&] { scene.collect(camera, queue); }, [] {}, false);
+        return queue.getList().size();
+    };
+    expect(submitted(false) == 0 && submitted(true) == 1, "occlusion skips the scene command but not the shadow caster");
+    proxy->state.drawPassMask = DrawPassType::Transparent;
+    expect(submitted(false) == 1, "transparent submissions bypass Hi-Z");
+    proxy->state.drawPassMask = DrawPassType::GBuffer;
+    proxy->state.outlineEnabled = true;
+    expect(submitted(false) == 1, "outlined objects remain available to the outline pass");
+    proxy->state.outlineEnabled = false;
+    expect(!frame(0.2f, true, 4 * 17 + 8), "a single uncovered interior tile restores visibility immediately");
+    expect(submitted(false) == 1, "visibility restores the scene command on the same frame");
+    expect(!frame(0.2f) && !frame(0.2f) && frame(0.2f), "visibility resets the consecutive tick count");
+    expect(!frame(0.6f), "equal depth never self-occludes");
+    proxy->state.bounds.setMin(vec3(-0.8f, -0.8f, 0.6f));
+    proxy->state.bounds.setMax(vec3(0.8f, 0.8f, 0.7f));
+    expect(!frame(0.2f) && !frame(0.2f) && frame(0.2f), "large bounds use coarser levels");
+    expect(!frame(0.2f, true, (9 + 5 + 1) * 17 + 1), "coarser level includes a hole in the footprint");
+    proxy->state.bounds.setMax(vec3(0.1f, 0.1f, 0.7f));
+    proxy->state.bounds.setMin(vec3(-0.1f, -0.1f, -0.1f));
+    expect(!frame(0.2f) && !frame(0.2f) && !frame(0.2f), "near plane crossings stay visible");
+    proxy->state.bounds.setMin(vec3(-0.1f, -0.1f, 0.6f));
+    expect(!frame(0.2f) && !frame(0.2f) && !frame(0.2f, false) && !frame(0.2f),
+        "GPU-only frames discard culling history");
+    expect(!frame(0.2f) && frame(0.2f), "readback resumes");
+    expect(!frame(0.2f, true, -1, 10.f) && !frame(0.2f) && !frame(0.2f) && frame(0.2f),
+        "a camera cut rejects stale depth and restarts the entire delay");
+    hiZ.resize(graph, vec2(320, 240));
+    expect(!hiZ.shouldCull(proxy), "resizing invalidates the previous projection and tick count");
+}
+
 void testTypedResourceHandles()
 {
     FakeBackend backend;
@@ -1999,6 +2150,12 @@ int main(int argc, char** argv)
 {
 	using namespace tzw;
 	Engine::shared()->setRenderBackEnd(nullptr);
+    if (argc == 3 && std::string(argv[1]) == "--hiz")
+    {
+        Tfile::shared()->addSearchPath(std::string(argv[2]) + "/");
+        testHiZ();
+        return failureCount == 0 ? 0 : 1;
+    }
     if(argc == 2 && std::string(argv[1]) == "--model-materials")
     {
         testSharedModelMaterials();

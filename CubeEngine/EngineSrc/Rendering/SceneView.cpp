@@ -150,6 +150,7 @@ void SceneView::resize(vec2 size)
     m_renderGraph.resizeOwnedTexture(m_sceneColorCopyResource, size);
     m_bloom.init(m_renderGraph, size);
     m_sdfgi.resize(m_renderGraph, size);
+    m_hiZ.resize(m_renderGraph, size);
     m_outputTexture = nullptr;
     m_tsaaHistoryInitialized[0] = m_tsaaHistoryInitialized[1] = false;
     m_tsaa.resetHistory();
@@ -315,6 +316,10 @@ RenderGraphNode SceneView::buildRenderGraph()
 		.withOutput("color", m_gBufferBaseColorResource)
 		.withOutput("depth", m_gBufferDepthResource);
 
+    auto geometryNode = gBufferNode;
+    if (settings.needsHiZ())
+        geometryNode = m_hiZ.buildRenderGraph(m_renderGraph, gBufferNode, viewIndex(), m_viewData, m_drawableView.hiZ != nullptr);
+
 	RenderGraphRasterPassDesc deferredLightingPass;
 	deferredLightingPass.camera = camera();
 	deferredLightingPass.viewData = &m_viewData;
@@ -338,7 +343,7 @@ RenderGraphNode SceneView::buildRenderGraph()
 	}).withOutput(m_sceneColorResource)
 		.withOutput("sceneColor", m_sceneColorResource);
 	for(const auto& shadow : m_shadowNodes) deferredLightingNode.dependsOn(shadow);
-	auto sceneChainNode = gBufferNode.connect(deferredLightingNode);
+	auto sceneChainNode = geometryNode.connect(deferredLightingNode);
 
 	RenderGraphRasterPassDesc pointLightingPass;
 	pointLightingPass.camera = camera();
@@ -500,7 +505,8 @@ RenderGraphNode SceneView::buildRenderGraph()
 		{
 			RenderGraphPassDesc accesses;
 			readGBuffer(accesses);
-			accesses.readColor(m_sceneColorCopyResource)
+			accesses.readColor(m_hiZ.texture())
+				.readColor(m_sceneColorCopyResource)
 				.readColor(m_hbaoOutputResource)
 				.readWriteColor(m_sceneColorResource)
 				.readWriteDepth(m_sceneDepthResource);
@@ -529,7 +535,8 @@ RenderGraphNode SceneView::buildRenderGraph()
 		ssgiPass.material = m_ssgi.material();
 		{
 			RenderGraphPassDesc accesses;
-			accesses.readColor(m_sceneColorCopyResource)
+			accesses.readColor(m_hiZ.texture())
+			.readColor(m_sceneColorCopyResource)
 			.readDepth(m_gBufferDepthResource)
 			.readColor(m_gBufferNormalResource)
 			.readColor(m_gBufferBaseColorResource)
@@ -833,6 +840,9 @@ void SceneView::collect()
 
 void SceneView::collectProxies(const RenderScene& scene)
 {
+    const bool culling = camera() && m_renderSettings && m_renderSettings->occlusionCullingEnabled();
+    m_hiZ.beginFrame(m_viewData, culling);
+    m_drawableView.hiZ = culling ? &m_hiZ : nullptr;
     RenderView::collectProxies(scene);
     scene.collectPointLights(m_drawableView, m_pointLights);
 }
@@ -958,6 +968,7 @@ void SceneView::executeSSRPass(RenderGraphPassContext& graphContext)
 	auto gbufferTextureCount = bindGBufferTextures(descriptorSet, 1);
 	descriptorSet->updateDescriptorByBinding(static_cast<int>(gbufferTextureCount) + 1, sceneColorCopy);
 	descriptorSet->updateDescriptorByBinding(static_cast<int>(gbufferTextureCount) + 2, hbaoOutput);
+    graphContext.bindTexture(10, m_hiZ.texture());
 
 	Matrix44 m = m_viewData.viewProjection;
 	if(!graphContext.bindItemUniform(0, &m, sizeof(Matrix44))) return;
@@ -974,6 +985,7 @@ void SceneView::executeSSGIPass(RenderGraphPassContext& graphContext)
 	{
 		return;
 	}
+    graphContext.bindTexture(5, m_hiZ.texture());
 	m_ssgi.execute(graphContext, sceneColorCopy, gBufferDepth, gBufferNormal, gBufferBaseColor);
 }
 
@@ -1009,7 +1021,9 @@ void SceneView::preTick(const RenderSettings& settings)
     if (settings.sdfgiEnabled())
         m_sdfgi.resizeVolume(m_renderGraph, settings.sdfgi().volume.gridSize());
 	auto scene = g_GetCurrScene();
-	setCamera(m_viewCamera ? m_viewCamera : (scene ? scene->defaultCamera() : nullptr));
+    auto* nextCamera = m_viewCamera ? m_viewCamera : (scene ? scene->defaultCamera() : nullptr);
+    if (camera() != nextCamera) m_hiZ.reset();
+    setCamera(nextCamera);
     if (settings.aaEnabled() && !(settings.sdfgiEnabled() && settings.sdfgi().debugView != SDFGIDebugView::None))
     {
         m_tsaa.preTick(camera());

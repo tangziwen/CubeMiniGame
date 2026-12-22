@@ -192,6 +192,7 @@ bool EngineConfig::unserialize(const std::filesystem::path& rootDir)
     settings.setBloomEnabled(readBool(rendering, "BloomEnable", settings.bloomEnabled()));
     settings.setFogEnabled(readBool(rendering, "FogEnable", settings.fogEnabled()));
     settings.setSSREnabled(readBool(rendering, "SSREnable", settings.ssrEnabled()));
+    settings.setOcclusionCullingEnabled(readBool(rendering, "OcclusionCullingEnable", settings.occlusionCullingEnabled()));
     settings.setGIEnabled(readBool(rendering, "GIEnable", settings.giEnabled()));
     if (rendering.HasMember("GIMethod"))
     {
@@ -233,6 +234,7 @@ bool EngineConfig::serializeOptions(const std::filesystem::path& rootDir) const
     getOption(doc, "Rendering", "BloomEnable").SetBool(m_renderSettings.bloomEnabled());
     getOption(doc, "Rendering", "FogEnable").SetBool(m_renderSettings.fogEnabled());
     getOption(doc, "Rendering", "SSREnable").SetBool(m_renderSettings.ssrEnabled());
+    getOption(doc, "Rendering", "OcclusionCullingEnable").SetBool(m_renderSettings.occlusionCullingEnabled());
     getOption(doc, "Rendering", "GIEnable").SetBool(m_renderSettings.giEnabled());
     getOption(doc, "Rendering", "GIMethod").SetString(
         m_renderSettings.giMethod() == GIMethod::SDFGI ? "SDFGI" : "SSGI", doc.GetAllocator());
