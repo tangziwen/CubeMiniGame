@@ -30,6 +30,10 @@
 #include "EngineSrc/3D/Terrain/TerrainEditSystem.h"
 #include "Rail/RailSystem.h"
 #include "LayoutVegetation.h"
+#include "LayoutWater.h"
+#include "2D/NotificationSystem.h"
+#include "ScenerySystem.h"
+#include "SceneryVisuals.h"
 
 #include "Utility/file/JsonUtility.h"
 
@@ -98,7 +102,8 @@ void WorldInfo::load(std::string filepath)
 {
 	rapidjson::Document doc = Tfile::shared()->getJsonObject(filepath);
 	std::string worldName = doc["WorldName"].GetString();
-	strcpy(m_gameName, worldName.c_str());
+	if (WorldStorage::validName(worldName))
+		strcpy(m_gameName, worldName.c_str());
 	m_gameMode = doc["GameMode"].GetInt();
 	m_terrainProceduralType = doc.HasMember("TerrainProceduralType") ? doc["TerrainProceduralType"].GetInt() : 1;
 	m_proceduralSeed = doc.HasMember("ProceduralSeed") ? doc["ProceduralSeed"].GetInt() : 1337;
@@ -113,6 +118,22 @@ GameWorld *GameWorld::shared()
         m_instance = new GameWorld();
     }
     return m_instance;
+}
+
+void GameWorld::initScenery()
+{
+	const char* path = "Blocks/Scenery.json";
+	rapidjson::Document data;
+	if (Tfile::shared()->isExist(path))
+		data.Parse(Tfile::shared()->getData(path, true).getString().c_str());
+	m_scenery = std::make_unique<ScenerySystem>();
+	if (!m_scenery->loadCatalog(data))
+	{
+		tlog("[error] invalid or missing scenery catalog %s", path);
+		m_scenery.reset();
+		return;
+	}
+	m_sceneryVisuals = std::make_unique<SceneryVisuals>(m_mainRoot);
 }
 
 void GameWorld::createWorld(Scene *scene, int widthVoxels, int depthVoxels, int heightVoxels, float ratio)
@@ -131,10 +152,13 @@ void GameWorld::createWorld(Scene *scene, int widthVoxels, int depthVoxels, int 
 	m_terrainRuntime = std::make_unique<TerrainRuntime>();
 	m_terrainRuntime->init(config);
 	m_terrainRuntime->setDebugWireframeEnabled(false);
+	m_water = std::make_unique<LayoutWater>(m_mainRoot);
 	m_vegetation = std::make_unique<LayoutVegetation>();
 	m_vegetation->initVisuals();
+	initScenery();
 	m_railSystem = std::make_unique<RailSystem>();
 	m_railSystem->init();
+	m_railSystem->bindScenery(m_scenery.get());
 }
 
 void GameWorld::createWorldFromFile(Scene* scene, int widthVoxels, int depthVoxels, int heightVoxels, float ratio, std::string filePath)
@@ -146,12 +170,13 @@ void GameWorld::createWorldFromFile(Scene* scene, int widthVoxels, int depthVoxe
     m_height = heightVoxels;
 	initTerrainMap(m_currWorldInfo, widthVoxels, depthVoxels, heightVoxels, ratio);
 	CropSystem::shared()->initFromFile();
-	auto worldLocation = getWorldLocation();
+	const auto& worldLocation = m_loadLocation;
 	const std::filesystem::path terrainManifestPath = worldLocation / "Terrain.json";
 	const std::filesystem::path terrainPagePath = worldLocation / "TerrainPages.bin";
 	if (std::filesystem::exists(terrainManifestPath)
 		&& !GameMap::shared()->unserializeTerrainSnapshot(terrainManifestPath.string(), terrainPagePath.string()))
 	{
+		m_loadFailed = true;
 		tlog("[error] failed to load terrain snapshot %s", terrainManifestPath.string().c_str());
 	}
 
@@ -161,16 +186,20 @@ void GameWorld::createWorldFromFile(Scene* scene, int widthVoxels, int depthVoxe
 		TERRAIN_MESH_CELL_COUNT, GameMap::shared()->blockSize(), mapOffset);
 	m_terrainRuntime = std::make_unique<TerrainRuntime>();
 	m_terrainRuntime->init(config);
+	m_water = std::make_unique<LayoutWater>(m_mainRoot);
 	m_vegetation = std::make_unique<LayoutVegetation>();
 	m_vegetation->initVisuals();
+	initScenery();
 	m_railSystem = std::make_unique<RailSystem>();
 	m_railSystem->init();
+	m_railSystem->bindScenery(m_scenery.get());
 	const std::filesystem::path railPath = worldLocation / "Rail.json";
 	if (std::filesystem::exists(railPath))
 	{
 		rapidjson::Document railDoc = Tfile::shared()->getJsonObject(railPath.u8string());
 		if (!m_railSystem->unserialize(railDoc))
 		{
+			m_loadFailed = true;
 			tlog("[error] failed to load rail data %s", railPath.string().c_str());
 			m_railSystem->clear();
 			m_railSystem->init();
@@ -220,6 +249,12 @@ void GameWorld::onFrameUpdate(float delta)
 		m_railSystem->update(m_mainRoot, delta, GameState::shared()->getPlayerMode() == PlayerMode::Builder);
 	}
 
+	m_saveElapsed += delta;
+	if (m_saveElapsed >= 120.f)
+	{
+		m_saveElapsed = 0;
+		autosave();
+	}
 	BuildingSystem::shared()->update(delta);
 	AssistDrawSystem::shared()->handleDraw(delta);
 	BulletMgr::shared()->handleDraw(delta);
@@ -252,12 +287,14 @@ void GameWorld::startGame(WorldInfo worldInfo)
 	
 }
 
-void GameWorld::loadGame(std::string worldName)
+void GameWorld::loadGame(std::string worldName, bool automatic)
 {
-	const std::filesystem::path saveDir = Engine::shared()->getRootDir() / "Data/PlayerData/Save";
-	;
-	//load world Meta info
-	m_currWorldInfo.load((saveDir / std::filesystem::u8path(worldName) / "meta.json").u8string());
+	const auto folder = Engine::shared()->getRootDir() / "Data" / "PlayerData" / (automatic ? "AutoSave" : "Save") /
+		std::filesystem::u8path(worldName);
+	m_loadLocation = automatic ? WorldStorage::latest(folder) : folder;
+	if (m_loadLocation.empty())
+		return;
+	m_currWorldInfo.load((m_loadLocation / "meta.json").u8string());
 	prepare();
 	WorkerThreadSystem::shared()->pushMainThreadOrderWithLoading("Init Map",
 		WorkerJob([&]()
@@ -270,12 +307,22 @@ void GameWorld::loadGame(std::string worldName)
 
 	WorkerThreadSystem::shared()->pushMainThreadOrder(WorkerJob([=]()
 	{
-		std::filesystem::path staticObjPath =  this->getWorldLocation() / "StaticObj.json";
+		std::filesystem::path staticObjPath =  m_loadLocation / "StaticObj.json";
 		rapidjson::Document doc = Tfile::shared()->getJsonObject(staticObjPath.u8string());
 		//load Static IslandList
 		BuildingSystem::shared()->loadStatic(doc);
+		if (m_scenery && doc.HasMember("Scenery") && !m_scenery->unserialize(doc["Scenery"]))
+		{
+			tlog("[error] invalid scenery in %s", staticObjPath.string().c_str());
+			m_railSystem->bindScenery(nullptr);
+			m_scenery.reset();
+			m_sceneryVisuals.reset();
+		}
+		if (doc.HasMember("Water") && !m_water->unserialize(doc["Water"]))
+			m_loadFailed = true;
 		if (doc.HasMember("Vegetation") && !m_vegetation->unserialize(doc["Vegetation"]))
 		{
+			m_loadFailed = true;
 			tlog("[error] invalid vegetation in %s", staticObjPath.string().c_str());
 		}
 	}));
@@ -290,8 +337,52 @@ void GameWorld::loadGame(std::string worldName)
 void GameWorld::saveGame(std::string filePath)
 {
 	(void)filePath;
-	std::filesystem::path worldLocation = getWorldLocation();
+	if (!WorldStorage::validName(m_currWorldInfo.m_gameName) || !saveSnapshot(getWorldLocation()))
+		NotificationSystem::shared()->push(u8"保存世界失败", NotificationLevel::Error);
+}
 
+std::string GameWorld::snapshotKey()
+{
+	// Check railway data only at save intervals. Camera movement and editor previews are transient.
+	rapidjson::Document railway;
+	if (m_railSystem)
+		m_railSystem->serialize(railway, railway.GetAllocator());
+	rapidjson::StringBuffer buffer;
+	rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+	railway.Accept(writer);
+	auto* edits = getTerrainEditSystem();
+	return std::to_string(m_scenery ? m_scenery->revision() : 0) + "/" +
+		std::to_string(m_vegetation ? m_vegetation->revision() : 0) + "/" +
+		std::to_string(m_water ? m_water->revision() : 0) + "/" +
+		std::to_string(edits ? edits->currentRevision() : 0) + "/" +
+		std::to_string(m_bookmarks.revision()) + "/" + buffer.GetString();
+}
+
+void GameWorld::autosave()
+{
+	if (m_loadFailed || !m_player || !m_scenery || !WorldStorage::validName(m_currWorldInfo.m_gameName))
+		return;
+	const auto key = snapshotKey();
+	if (key == m_savedKey)
+		return;
+	const auto folder = Engine::shared()->getRootDir() / "Data" / "PlayerData" / "AutoSave" /
+		std::filesystem::u8path(m_currWorldInfo.m_gameName);
+	const auto slot = WorldStorage::next(folder);
+	std::error_code error;
+	if (std::filesystem::exists(slot / "meta.json", error))
+		std::filesystem::remove(slot / "meta.json", error);
+	if (error || !saveSnapshot(slot))
+	{
+		tlog("[error] failed to save automatic snapshot %s", slot.string().c_str());
+		NotificationSystem::shared()->push(u8"自动保存失败，手动存档未改动", NotificationLevel::Warning);
+		return;
+	}
+	m_savedKey = key;
+	NotificationSystem::shared()->push(u8"世界已自动保存");
+}
+
+bool GameWorld::saveSnapshot(const std::filesystem::path& worldLocation)
+{
 	tlog("world location is %s", worldLocation.string().c_str());
 	std::error_code fsError;
 	std::filesystem::create_directories(worldLocation, fsError);
@@ -299,41 +390,50 @@ void GameWorld::saveGame(std::string filePath)
 	{
 		tlog("[error] failed to create world directory %s: %s",
 			worldLocation.string().c_str(), fsError.message().c_str());
-		return;
+		return false;
 	}
 
-	//save world meta info
-	{
-		std::filesystem::path metaPath = worldLocation / "meta.json";
-		if (!m_currWorldInfo.save(metaPath.string()))
-		{
-			return;
-		}
-	}
-	
 	//save static directory
 	{
 		std::filesystem::path staticObjPath = worldLocation / "StaticObj.json";
 		rapidjson::Document doc;
 		doc.SetObject();
 		BuildingSystem::shared()->dumpStatic(doc, doc.GetAllocator());
+		if (m_scenery)
+		{
+			rapidjson::Value objects;
+			m_scenery->serialize(objects, doc.GetAllocator());
+			doc.AddMember("Scenery", objects, doc.GetAllocator());
+		}
+		else if (std::filesystem::exists(staticObjPath))
+		{
+			auto original = Tfile::shared()->getJsonObject(staticObjPath.u8string());
+			if (original.HasMember("Scenery"))
+				doc.AddMember("Scenery", rapidjson::Value(original["Scenery"], doc.GetAllocator()), doc.GetAllocator());
+		}
 		if (m_vegetation)
 		{
 			rapidjson::Value vegetation;
 			m_vegetation->serialize(vegetation, doc.GetAllocator());
 			doc.AddMember("Vegetation", vegetation, doc.GetAllocator());
 		}
+		if (m_water)
+		{
+			rapidjson::Value water;
+			m_water->serialize(water, doc.GetAllocator());
+			doc.AddMember("Water", water, doc.GetAllocator());
+		}
 		if (!writeJsonFile(staticObjPath, doc))
 		{
-			return;
+			return false;
 		}
 	}
 
 
 	//save playerInfo
-	if (!savePlayerInfo())
+	if (!savePlayerInfo(worldLocation))
 	{
-		return;
+		return false;
 	}
 
 	//save terrain
@@ -341,6 +441,7 @@ void GameWorld::saveGame(std::string filePath)
 		(worldLocation / "TerrainPages.bin").string()))
 	{
 		tlog("[error] failed to save terrain snapshot");
+		return false;
 	}
 
 	//save rail
@@ -349,12 +450,19 @@ void GameWorld::saveGame(std::string filePath)
 		std::filesystem::path railPath = worldLocation / "Rail.json";
 		rapidjson::Document doc;
 		doc.SetObject();
+		m_railSystem->syncStations();
 		m_railSystem->serialize(doc, doc.GetAllocator());
 		if (!writeJsonFile(railPath, doc))
 		{
-			return;
+			return false;
 		}
 	}
+	// Metadata is the commit marker for the load menu.
+	const auto pending = worldLocation / "meta.pending";
+	if (!m_currWorldInfo.save(pending.string()))
+		return false;
+	std::filesystem::rename(pending, worldLocation / "meta.json", fsError);
+	return !fsError;
 }
 
 bool GameWorld::onKeyPress(int keyCode)
@@ -417,9 +525,8 @@ GameWorld::~GameWorld()
 	tlog("hello world");
 }
 
-bool GameWorld::savePlayerInfo()
+bool GameWorld::savePlayerInfo(const std::filesystem::path& worldLocation)
 {
-	std::filesystem::path worldLocation = getWorldLocation();
 	rapidjson::Document doc;
 	doc.SetObject();
 	auto camera = m_player->editorCamera();
@@ -427,14 +534,18 @@ bool GameWorld::savePlayerInfo()
 	JsonUtility::shared()->addV4(doc, doc, "PlayerRot", camera->getRotateQ().toVec4());
 	if (camera->mode() == EditorCamera::Mode::CityBuilder)
 		doc.AddMember("BuilderFocusDistance", camera->focusDistance(), doc.GetAllocator());
+	rapidjson::Value bookmarks;
+	m_bookmarks.serialize(bookmarks, doc.GetAllocator());
+	doc.AddMember("CameraBookmarks", bookmarks, doc.GetAllocator());
 	return writeJsonFile(worldLocation / "player.json", doc);
 }
 
 void GameWorld::loadPlayerInfo()
 {
-	std::filesystem::path worldLocation = getWorldLocation();
-	auto filePath = worldLocation / "player.json";
+	auto filePath = m_loadLocation / "player.json";
 	rapidjson::Document doc = Tfile::shared()->getJsonObject(filePath.u8string());
+	if (doc.HasMember("CameraBookmarks"))
+		m_bookmarks.unserialize(doc["CameraBookmarks"]);
 	m_player->setPos(JsonUtility::shared()->getV3(doc["PlayerPos"]));
 	m_player->setRotateQ(JsonUtility::shared()->getV4(doc["PlayerRot"]));
 	const float distance = doc.HasMember("BuilderFocusDistance") && doc["BuilderFocusDistance"].IsNumber()
@@ -444,12 +555,13 @@ void GameWorld::loadPlayerInfo()
 
 std::filesystem::path GameWorld::getWorldLocation()
 {
-	return Engine::shared()->getRootDir() / "Data/PlayerData/Save" / std::filesystem::u8path(m_currWorldInfo.m_gameName);
+	return Engine::shared()->getRootDir() / "Data" / "PlayerData" / "Save" / std::filesystem::u8path(m_currWorldInfo.m_gameName);
 }
 
 void GameWorld::prepare()
 {
-
+	m_bookmarks = {};
+	m_loadFailed = false;
 
 	WorkerThreadSystem::shared()->pushMainThreadOrderWithLoading("Load Blocks",
 		WorkerJob([&]()
@@ -493,7 +605,10 @@ void GameWorld::unloadGame()
 	gi.debugView = SDFGIDebugView::None;
 	++gi.resetIndex;
 	GameState::shared()->returnToBuilder();
+	m_water.reset();
 	m_vegetation.reset();
+	m_sceneryVisuals.reset();
+	m_scenery.reset();
 	if (m_terrainRuntime)
 	{
 		m_terrainRuntime->clear();
@@ -517,6 +632,8 @@ void GameWorld::setCurrentState(const int &currentState)
 	m_currentState = currentState;
 	if (currentState == GAME_STATE_RUNNING)
 	{
+		m_savedKey = snapshotKey();
+		m_saveElapsed = 0;
 		++GraphicsRenderer::shared()->renderSettings().sdfgi().resetIndex;
 		GameState::shared()->returnToBuilder();
 		m_mainMenu->refreshCursorAndCrosshair();

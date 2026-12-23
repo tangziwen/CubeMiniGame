@@ -4,7 +4,6 @@
 #include "CubeGame/BuildingSystem.h"
 #include "CubeGame/GameWorld.h"
 #include "CubeGame/Rail/RailSystem.h"
-#include "CubeGame/UI/InspectPanel.h"
 
 namespace tzw {
 
@@ -21,27 +20,27 @@ void notifyRailEditResult(RailEditResult result)
 
 void RailEditingController::setRailState(EditorState& state, const RailEditorState& railState)
 {
-	state.clear();
-	state.module = EditorModuleId::Rail;
+	if (!state.setMode(EditorMode::EditRailway))
+		return;
 	state.rail = railState;
 }
 
 bool RailEditingController::isLineControlEditState(const EditorState& state) const
 {
-	return state.module == EditorModuleId::Rail && state.rail.isLineControlEditState();
+	return state.mode() == EditorMode::EditRailway && state.rail.isLineControlEditState();
 }
 
 bool RailEditingController::isRailStateSelected(const EditorState& state, const RailEditorState& railState) const
 {
-	return state.module == EditorModuleId::Rail && state.rail == railState;
+	return state.mode() == EditorMode::EditRailway && state.rail == railState;
 }
 
-bool RailEditingController::handlePrimaryClick(const EditorState& state, InspectPanel& inspectPanel)
+bool RailEditingController::handlePrimaryClick(const EditorState& state)
 {
 	RailSystem* railSystem = GameWorld::shared()->railSystem();
-	if (state.module != EditorModuleId::Rail || !state.rail.isActive())
+	if (!state.isRailActive())
 	{
-		return handleInspectPrimaryClick(railSystem, inspectPanel);
+		return false;
 	}
 
 	if (!railSystem)
@@ -54,7 +53,7 @@ bool RailEditingController::handlePrimaryClick(const EditorState& state, Inspect
 	case RailEditDomain::Track:
 		if (state.rail.trackAction == RailTrackAction::AddTrack)
 		{
-			railSystem->handleTrackAddPrimaryClick(PlacementMode::CursorBased);
+			railSystem->handleTrackAddPrimaryClick(PlacementMode::CursorBased,state.groupId());
 		}
 		else if (state.rail.trackAction == RailTrackAction::DeleteTrack)
 		{
@@ -96,21 +95,10 @@ bool RailEditingController::handlePrimaryClick(const EditorState& state, Inspect
 	return false;
 }
 
-bool RailEditingController::handleSecondaryClick(const EditorState& state)
-{
-	RailSystem* railSystem = GameWorld::shared()->railSystem();
-	if (railSystem && state.module == EditorModuleId::Rail && state.rail.isTrackEditState())
-	{
-		railSystem->cancelTrackEdit();
-		return true;
-	}
-	return false;
-}
-
 void RailEditingController::syncWorldVisuals(const EditorState& state)
 {
 	RailSystem* railSystem = GameWorld::shared()->railSystem();
-	const RailEditorState railState = state.module == EditorModuleId::Rail ? state.rail : RailEditorState();
+	const RailEditorState railState = state.isRailActive() ? state.rail : RailEditorState();
 	if (!railSystem)
 	{
 		m_syncedRailState = railState;
@@ -348,30 +336,6 @@ void RailEditingController::assignTrainLine(RailTrainId trainId, RailLineId line
 	{
 		railSystem->trainManager().assignLine(trainId, lineId, railSystem->lineManager());
 	}
-}
-
-bool RailEditingController::handleInspectPrimaryClick(RailSystem* railSystem, InspectPanel& inspectPanel)
-{
-	if (!railSystem)
-	{
-		return false;
-	}
-
-	RailInspectTarget target;
-	if (!railSystem->pickInspectTarget(PlacementMode::CursorBased, target))
-	{
-		inspectPanel.clearTarget(railSystem);
-		return true;
-	}
-
-	if (inspectPanel.isInspecting(target))
-	{
-		inspectPanel.clearTarget(railSystem);
-		return true;
-	}
-
-	inspectPanel.inspect(target, railSystem);
-	return true;
 }
 
 } // namespace tzw

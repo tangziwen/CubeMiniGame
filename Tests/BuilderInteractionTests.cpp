@@ -1,7 +1,14 @@
 #include "CubeGame/AvatarCamera.h"
 #include "CubeGame/GameState.h"
 #include "CubeGame/LayoutVegetation.h"
+#include "CubeGame/LayoutWater.h"
+#include "CubeGame/WorldStorage.h"
+#include "Engine/Engine.h"
 #include "CubeGame/Editor/VegetationEditingController.h"
+#include "CubeGame/Editor/EditorController.h"
+#include "CubeGame/Editor/BulldozerTarget.h"
+#include "CubeGame/SceneryVisuals.h"
+#include "Base/Node.h"
 #include "CubeGame/Rail/RailSystem.h"
 #include "3D/Terrain/GameMap.h"
 #include "3D/Terrain/TerrainEditSystem.h"
@@ -25,6 +32,744 @@ void require(bool condition, const char* message)
         throw std::runtime_error(message);
 }
 
+void testBuilderDispatch(ScenerySystem& system, int group, int child, int loose, int foreign)
+{
+    using Hit = BuilderPicking::WorldHit;
+    EditorController editor;
+    auto& state = editor.state();
+    auto& edit = editor.scenery();
+    require(state.canInspect() && editor.page() == BuilderPage::None, "builder did not start idle");
+    editor.inspectHit(Hit{loose}, &system);
+    for (auto page : {BuilderPage::Terrain, BuilderPage::Vegetation, BuilderPage::Build,
+                      BuilderPage::Rail, BuilderPage::Tools})
+    {
+        editor.browse(page);
+        require(editor.page() == page && state.canInspect() && edit.selected == loose,
+                "a category activated a tool or cleared the inspection");
+        editor.browse(page);
+        require(editor.page() == BuilderPage::None && state.canInspect(), "category didn't collapse");
+    }
+    editor.browse(BuilderPage::Build);
+    for (auto category : {SceneryCategory::Structure, SceneryCategory::Decoration, SceneryCategory::Prefab})
+    {
+        editor.browseCategory(category);
+        require(editor.category() == category && state.canInspect() && edit.selected == loose,
+                "browsing the catalogue changed the inspection");
+    }
+    Hit rail;
+    rail.railObject = RailInspectTarget::track(6);
+    editor.inspectHit(rail, &system);
+    require(!edit.selected && state.canInspect(), "switching to rail required a second click");
+    editor.inspectHit(Hit{child}, &system);
+    require(edit.selected == group && !state.groupId(), "single click didn't inspect the building");
+    editor.browse(BuilderPage::Rail);
+    editor.inspectHit(Hit{child}, &system);
+    require(editor.page() == BuilderPage::None, "rail tools remained accessible after entering a group");
+    require(state.groupId() == group && !edit.selected, "double click didn't enter the building");
+    editor.inspectHit(Hit{child}, &system);
+    require(edit.selected == child, "group inspection didn't select a single part");
+    editor.browse(BuilderPage::Build);
+    require(editor.category() == SceneryCategory::Basic, "prefab tab survived entering a group");
+    editor.browseCategory(SceneryCategory::Structure);
+    editor.browseCategory(SceneryCategory::Prefab);
+    require(editor.category() == SceneryCategory::Structure, "nested prefab was offered");
+    const auto size = system.nodes().size();
+    require(!editor.sampleScenery(system, foreign) && !editor.sampleScenery(system, group) &&
+            state.canInspect() && edit.selected == child, "sampling bypassed the current group");
+    require(editor.sampleScenery(system, child) && state.mode() == EditorMode::GroupPlaceObject &&
+            state.groupId() == group && !edit.selected && editor.page() == BuilderPage::Build &&
+            editor.category() == SceneryCategory::Basic && edit.definition == "cube" &&
+            edit.material == 2 && edit.tint == 3 && std::abs(edit.yaw - 90.f) < .001f &&
+            system.nodes().size() == size, "placing the same part must use its appearance and local orientation");
+    require(editor.cancelPreview(true) && state.mode() == EditorMode::GroupInspect, "sampling left the group");
+    editor.browseCategory(SceneryCategory::Structure);
+    edit.choose(state, "wall");
+    require(!editor.cancelPreview(false) && state.isPlacing(), "cancelled without a preview");
+    require(editor.cancelPreview(true) && state.mode() == EditorMode::GroupInspect && state.groupId() == group &&
+            editor.page() == BuilderPage::Build && editor.category() == SceneryCategory::Structure &&
+            !editor.cancelPreview(true), "second right click should not close the group or the palette");
+    edit.choose(state, "wall");
+    editor.browseCategory(SceneryCategory::Basic);
+    require(state.canInspect(), "tab left hidden placement active");
+    editor.beginTool();
+    edit.choose(state, "cube");
+    edit.step = .25f;
+    edit.yaw = 90;
+    edit.brush = SceneryEditingController::Brush::Row;
+    edit.hasStart = true;
+    edit.drawing = true;
+    editor.toggleBulldozer();
+    require(state.mode() == EditorMode::GroupRemovePart && !state.canInspect() && state.groupId() == group && !edit.drawing,
+            "bulldozer left the group or continued a stroke");
+    require(!editor.cancelPreview(true) && state.isRemoving(), "demolition highlight treated as placement");
+    Hit plant;
+    plant.plant = {PlantKind::Tree, 0};
+    for (const auto hit : {Hit{foreign}, Hit{loose}, rail, plant, Hit{}})
+    {
+        const auto blocked = BulldozerTarget::resolve(hit, &system, state.groupId());
+        require(!blocked.scenery && !blocked.railObject.isValid() && blocked.plant.index < 0 &&
+                !blocked.part && blocked.label().empty(), "group bulldozer leaked a foreign target");
+        editor.inspectHit(hit, &system);
+        require(state.groupId() == group && !edit.selected, "bulldozer fell through to inspection");
+    }
+    require(BulldozerTarget::resolve(Hit{child}, &system, group).scenery == child &&
+            BulldozerTarget::resolve(Hit{child}, &system, 0).scenery == group &&
+            BulldozerTarget::resolve(Hit{loose}, &system, 0).scenery == loose, "wrong demolition scope");
+    editor.toggleBulldozer();
+    require(state.mode() == EditorMode::GroupInspect && state.groupId() == group &&
+            !edit.hasStart && edit.step == .25f && edit.yaw == 90, "bulldozer resumed a stale tool");
+    editor.browse(BuilderPage::Build);
+    for (auto page : {BuilderPage::Rail, BuilderPage::Terrain, BuilderPage::Vegetation})
+    {
+        editor.browse(page);
+        require(state.groupId() == group && editor.page() == BuilderPage::Build, "illegal group page opened");
+    }
+    editor.inspectHit(Hit{child}, &system);
+    for (auto hit : {rail, plant, Hit{loose}, Hit{foreign}})
+    {
+        editor.inspectHit(hit, &system);
+        require(edit.selected == child && state.groupId() == group, "foreign inspection cleared the selection");
+    }
+    editor.inspectHit({}, &system);
+    require(!edit.selected && state.groupId() == group, "empty click must stay inside the group");
+    editor.terrain().selectAction(state, TerrainToolAction::Smooth);
+    editor.rail().setRailState(state, {RailEditDomain::Track, RailTrackAction::AddTrack});
+    require(state.mode() == EditorMode::GroupInspect && !state.isRailActive() && !state.isTerrainActive() &&
+            !state.setMode(EditorMode::PlaceVegetation) && !state.setMode(EditorMode::AssignToGroup) &&
+            !state.setMode(EditorMode::Bulldozer), "world tool entered group mode");
+    editor.toggleBulldozer();
+    edit.leave(state, system);
+    require(state.mode() == EditorMode::None && !state.groupId() && edit.selected == group &&
+            !state.setMode(EditorMode::GroupRemovePart), "group demolition leaked into world");
+    editor.terrain().selectAction(state, TerrainToolAction::Smooth);
+    editor.toggleBulldozer();
+    editor.toggleBulldozer();
+    require(state.mode() == EditorMode::None && !state.isTerrainActive(), "terrain unexpectedly resumed");
+    state.setMode(EditorMode::AssignToGroup);
+    edit.selected = loose;
+    editor.toggleBulldozer();
+    require(state.mode() == EditorMode::Bulldozer && !edit.selected, "assignment leaked through bulldozer");
+    editor.closeTools();
+    require(state.canInspect() && !state.groupId() && editor.page() == BuilderPage::None, "idle reset failed");
+    for (auto mode : {EditorMode::PlaceObject, EditorMode::MoveObject, EditorMode::DuplicateObject,
+                      EditorMode::PlaceVegetation, EditorMode::EditTerrain})
+    {
+        state.setMode(mode);
+        if (mode == EditorMode::EditTerrain)
+            state.terrainAction = TerrainToolAction::Flatten;
+        require(editor.cancelPreview(true) && state.mode() == EditorMode::None, "brush or placement didn't end");
+    }
+    for (auto mode : {EditorMode::SampleObject, EditorMode::Bulldozer, EditorMode::None})
+    {
+        state.setMode(mode);
+        require(!editor.cancelPreview(true) && state.mode() == mode, "right click acted as global escape");
+    }
+    state.setMode(EditorMode::AssignToGroup);
+    edit.selected = loose;
+    require(editor.cancelPreview(false) && edit.selected == loose && state.canInspect(), "assignment cancel lost source");
+    editor.rail().setRailState(state, {RailEditDomain::Track, RailTrackAction::AddTrack});
+    require(editor.cancelPreview(true) && state.canInspect() && !state.rail.isActive(), "laying track needs two clicks");
+    for (auto point : {RailPointAction::AddStation, RailPointAction::AddRoutePoint})
+    {
+        editor.rail().setRailState(state, {RailEditDomain::Point, RailTrackAction::None, point});
+        require(editor.cancelPreview(true) && state.canInspect(), "point placement remained active");
+    }
+    editor.rail().setRailState(state, {RailEditDomain::Line});
+    require(!editor.cancelPreview(true) && state.isRailActive(), "right click closed rail management");
+}
+
+void testOwnership(const rapidjson::Value& catalog)
+{
+    ScenerySystem system;
+    require(system.loadCatalog(catalog), "ownership test catalog failed");
+    EditorState state;
+    SceneryEditingController edit;
+    const auto* floor = system.findDefinition("floor");
+    const auto* wall = system.findDefinition("wall");
+    require(floor && floor->groupStarter && wall && !wall->groupStarter &&
+            floor->sockets.at(0).matches(wall->sockets.at(0)) &&
+            !floor->sockets[0].matches(floor->sockets[1]), "invalid starter or socket pairing");
+
+    const SceneryPose origin{{5,3,8}, 37};
+    edit.choose(state, "floor");
+    const int base = edit.stamp(state, system, origin);
+    const int group = system.find(base)->parent;
+    require(group && system.childCount(group) == 1 && state.mode() == EditorMode::PlaceObject &&
+            !state.groupId(), "auto group changed editing mode");
+    const auto attach = [&](int index)
+    {
+        return edit.joinSockets(origin.compose(floor->sockets.at(index).pose), wall->sockets[0].pose);
+    };
+    edit.choose(state, "wall");
+    const int side = edit.stamp(state, system, attach(0), base);
+    require(system.find(side)->parent == group && system.childCount(group) == 2 && !state.inGroup(),
+            "socket failed to join the owner's group");
+    const int adjacent = edit.stamp(state, system, attach(1));
+    require(!system.find(adjacent)->parent, "touching geometry caused implicit membership");
+    edit.smartGrouping = false;
+    const int independent = edit.stamp(state, system, attach(2), base);
+    require(!system.find(independent)->parent, "independent mode inherited a socket owner");
+    edit.choose(state, "deck");
+    const int deck = edit.stamp(state, system, {{20,0,0}});
+    require(!system.find(deck)->parent, "independent starter created a group");
+    edit.smartGrouping = true;
+    const int next = edit.stamp(state, system, {{22.4f,0,0}}, deck);
+    const int platform = system.find(next)->parent;
+    const int last = edit.stamp(state, system, {{24.8f,0,0}}, next);
+    require(platform && !system.find(deck)->parent && system.find(last)->parent == platform,
+            "starter changed an existing loose part or split a connected group");
+
+    const SceneryPose original = system.worldPose(independent);
+    auto unchanged = [&]
+    {
+        auto p = system.worldPose(independent);
+        return p.position.distance(original.position) < .0001f && std::abs(p.yaw - original.yaw) < .0001f;
+    };
+    edit.selected = independent;
+    state.setMode(EditorMode::AssignToGroup);
+    require(!edit.assign(state, system, adjacent) && edit.selected == independent &&
+            state.mode() == EditorMode::AssignToGroup, "loose target accepted in assignment");
+    require(edit.assign(state, system, side) && state.mode() == EditorMode::None &&
+            system.find(independent)->parent == group && unchanged(), "manual join changed world pose");
+    require(!system.joinGroup(group, platform) && !system.joinGroup(independent, platform) &&
+            !system.detach(independent, platform), "membership guard bypassed");
+    require(system.detach(independent, group) && !system.find(independent)->parent && unchanged(),
+            "detach changed world pose");
+    require(system.remove(base) && system.find(group) && system.find(side)->parent == group,
+            "starter removal destroyed a populated group");
+    require(edit.enter(state, system, group), "cannot reenter after removing starter");
+    edit.choose(state, "deck");
+    const int cross = edit.stamp(state, system, {{27.2f,0,0}}, last);
+    require(system.find(cross)->parent == group, "cross-group socket stole a member");
+    edit.choose(state, "stationShell");
+    require(!edit.stamp(state, system, {}), "template nested in a group");
+    require(system.remove(side) && system.remove(cross) && system.find(group), "lost group before finishing");
+    rapidjson::Document save;
+    system.serialize(save, save.GetAllocator());
+    for (const auto& item : save.GetArray())
+        require(item["Id"].GetInt() != group, "temporary empty group persisted");
+    edit.leave(state, system);
+    require(!edit.selected && !system.find(group) && state.mode() == EditorMode::None,
+            "empty group survived editor exit");
+}
+
+void testSceneryUnload()
+{
+    Node world;
+    auto* other = new Node();
+    world.addChild(other, false);
+    {
+        SceneryVisuals visuals(&world);
+        require(world.getChildrenAmount() == 2, "scenery root missing");
+    }
+    require(world.getChildrenAmount() == 1 && world.getChildByIndex(0) == other,
+            "unloading scenery left a dangling root or removed another system");
+}
+
+void testDenseScenery(const rapidjson::Value& data)
+{
+    ScenerySystem system;
+    require(system.loadCatalog(data), "dense layout catalog failed");
+    const SceneryPose origin{{1,0,-1}, 42};
+    const int wedge = system.place("wedge", 0, origin);
+    const int column = system.place("column", 0, {{-2,0,1},0});
+    auto hit = [&](vec3 eye, vec3 direction, float& limit) { return system.pick(Ray(eye, direction), limit); };
+    float limit = 10;
+    require(hit(origin.transform({0,2,-.15f}), {0,-1,0}, limit) == wedge && std::abs(limit - 1.9f) < .001f,
+            "rotated wedge was picked on its bounding box");
+    limit = 10;
+    require(hit({-1.78f,2,1.22f}, {0,-1,0}, limit) == 0, "cylinder corner occluded a ray");
+    require(hit({-1.85f,.4f,2}, {0,0,-1}, limit) == column && std::abs(limit - .8f) < .001f,
+            "cylinder side intersection is inaccurate");
+
+    for (int i = 0; i < 4096; ++i)
+        system.place(i % 2 ? "cube" : "floor", 0, {{20.f + (i % 64) * 2.5f,0,20.f + (i / 64) * 2.5f},0});
+    int shell = system.place("stationShell", 0, {{0,0,8},0});
+    const int upper = system.duplicate(shell, {0,3,0});
+    limit = 30;
+    const Ray sight({0,20,8}, {0,-1,0});
+    require(system.resolveTarget(system.pick(sight, limit), 0) == upper && system.childCount(upper) == 9,
+            "stacked building did not select the nearest complete copy");
+    limit = 30;
+    require(system.resolveTarget(system.pick(sight, limit, upper), 0) == shell, "ignoring upper copy lost lower shell");
+
+    const auto& a = system.findDefinition("picket")->sockets[1];
+    const auto& b = system.findDefinition("short")->sockets[0];
+    const int owner = system.place("picket", 0, origin);
+    const auto target = origin.compose(a.pose);
+    require(!system.socketOccupied(owner, a, target.position), "free socket reported occupied in a dense scene");
+    const auto attached = SceneryEditingController::joinSockets(target, b.pose);
+    const int moved = system.place("short", 0, attached);
+    Engine::shared()->onFramebufferResize(1024, 768);
+    std::unique_ptr<Camera> camera(Camera::CreatePerspective(60,1024,768,.01f,350));
+    camera->setOffsetPixel(0,0);
+    camera->setPos(target.position + vec3(0,8,5));
+    camera->setRotateE(-58,0,0);
+    TerrainEditSystem terrain;
+    SceneryEditingController editor;
+    const auto snapped = editor.snapSocket(system, terrain, *camera, camera->worldToScreen(target.position).xy(),
+                                           *system.findDefinition("short"), attached.yaw, moved);
+    require(snapped.valid && snapped.socketOwner == owner && snapped.pose.position.distance(attached.position) < .001f,
+            "camera socket search missed the correct endpoint among dense objects");
+    require(system.socketOccupied(owner, a, target.position) && !system.socketOccupied(owner, a, target.position, moved) &&
+            !system.find(moved)->parent, "moving a piece changed its attachment availability or parent");
+}
+
+void testHandles(EditorCamera& camera, vec3 pivot)
+{
+    Engine::shared()->onFramebufferResize(1024, 768);
+    const auto file = std::filesystem::path(__FILE__).parent_path().parent_path() / "Asset/Blocks/Scenery.json";
+    std::ifstream stream(file);
+    std::string json((std::istreambuf_iterator<char>(stream)), {});
+    rapidjson::Document data;
+    data.Parse(json.c_str());
+    ScenerySystem system;
+    require(system.loadCatalog(data), "gizmo catalog failed");
+    const int shell = system.place("stationShell", 0, {pivot,0});
+    const int bench = system.place("bench", shell, {pivot + vec3(1,0,0),0});
+    const int loose = system.place("cube", 0, {pivot,0});
+    const float size = 2.f * camera.focusDistance() * std::tan(camera.getFov() * .008726646f) * 92.f / 768.f;
+    auto screen = [&](float x, float z)
+    {
+        return camera.worldToScreen(pivot + vec3(x,.12f,z) * size).xy();
+    };
+    const vec2 begin = screen(.509117f,.509117f), end = screen(.509117f,-.509117f);
+    SceneryGizmo gizmo;
+    const auto before = system.revision();
+    require(gizmo.layout(camera, {pivot,0}, begin) && gizmo.begin(*system.find(shell), begin), "ring not selectable");
+    require(std::abs(gizmo.preview(end,.5f,false).yaw - 90) < .01f, "rotation preview missed quadrant");
+    rapidjson::Document snapshot;
+    system.serialize(snapshot, snapshot.GetAllocator());
+    gizmo.cancel();
+    require(!gizmo.commit(system, shell, end, .5f, false) && system.revision() == before &&
+            system.worldPose(shell).yaw == 0 && snapshot[0]["Yaw"].GetFloat() == 0, "cancelled rotation persisted");
+    require(gizmo.layout(camera, {pivot,0}, begin) && gizmo.begin(*system.find(shell), begin), "could not retry drag");
+    gizmo.updateButton(true);
+    gizmo.updateButton(false);
+    require(gizmo.commit(system, shell, end, .5f, false), "release frame discarded the pending group rotation");
+    require(system.worldPose(bench).position.distance(pivot + vec3(0,0,-1)) < .001f &&
+            system.worldPose(loose).position.distance(pivot) < .001f, "rotation scope was wrong");
+
+    const vec2 arrow = screen(.95f,0);
+    require(gizmo.layout(camera, {pivot,0}, arrow) && gizmo.begin(*system.find(loose), arrow) &&
+            gizmo.commit(system, loose, screen(.95f + .64f/size,0), .5f, false) &&
+            system.worldPose(loose).position.distance(pivot + vec3(.5f,0,0)) < .001f, "axis drag missed the grid");
+    const auto adjusted = SceneryGizmo::offset(system.find(bench)->local, SceneryGizmo::X, .226f, .5f, true);
+    require(system.setPose(bench,adjusted), "fine adjustment failed");
+    system.serialize(snapshot, snapshot.GetAllocator());
+    ScenerySystem restored;
+    require(restored.loadCatalog(data) && restored.unserialize(snapshot) && restored.find(bench)->parent == shell &&
+            restored.worldPose(bench).position.distance(pivot + vec3(0,0,-1.23f)) < .001f &&
+            restored.worldPose(bench).yaw == 90 && restored.worldPose(shell).position.distance(pivot) < .001f,
+            "local-axis adjustment altered the parent or was lost on load");
+}
+
+void testAutoSlots()
+{
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("CubeAuto-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    require(!WorldStorage::validName("..") && !WorldStorage::validName("a/b") && WorldStorage::validName(u8"小镇"),
+            "invalid autosave path handling");
+    const auto a = WorldStorage::next(dir);
+    fs::create_directories(a);
+    std::ofstream(a / "meta.json") << "{}";
+    const auto b = WorldStorage::next(dir);
+    fs::create_directories(b);
+    std::ofstream(b / "StaticObj.json") << "{}";
+    require(a != b && WorldStorage::latest(dir) == a, "partial autosave replaced the last complete world");
+    std::ofstream(b / "meta.json") << "{}";
+    fs::last_write_time(a / "meta.json", fs::last_write_time(b / "meta.json") - std::chrono::seconds(1));
+    require(WorldStorage::latest(dir) == b && WorldStorage::next(dir) == a, "autosave slots did not alternate");
+    fs::remove(b / "StaticObj.json");
+    fs::remove(b / "meta.json");
+    fs::remove(a / "meta.json");
+    fs::remove(b);
+    fs::remove(a);
+    fs::remove(dir);
+}
+
+void testStationKits(const rapidjson::Document& data)
+{
+    ScenerySystem scene;
+    RailSystem rail;
+    require(scene.loadCatalog(data),"kit catalog");
+    rail.bindScenery(&scene);
+    auto& net = rail.network();
+    auto& stations = rail.stationManager();
+    SceneryEditingController edit;
+    EditorState state;
+    edit.choose(state,"islandTrack");
+    const int a = net.createNode({-5,0,-1.6f}), b = net.createNode({0,0,-1.6f});
+    const int initial = net.createSegment(a,b);
+    const int first = edit.stamp(state,scene,{});
+    require(first && net.segments().size()==3 && net.segment(initial),"kit failed to fill missing half only");
+    const int group = scene.find(first)->parent;
+    auto* station = stations.forGroup(group);
+    require(station && station->platforms.size()==2,"island must give two tracks");
+    for (int id : station->platforms)
+        require(std::abs(stations.platform(id)->length()-2.4f)<.02f,"shared segment not clipped to platform");
+    require(!rail.removeStationTracks(group),"connected station removal broke through tracks");
+    edit.choose(state,"sidePlatform");
+    edit.smartGrouping = false;
+    const int next = edit.stamp(state,scene,{{-2.4f,0,-3.2f}});
+    const int adjacent = scene.createGroup(next);
+    scene.makeStation(adjacent);
+    rail.syncStations();
+    const auto* adjacentStation = stations.forGroup(adjacent);
+    require(adjacentStation && adjacentStation->platforms.size()==1 &&
+        std::abs(stations.platform(adjacentStation->platforms[0])->length()-2.4f)<.02f,
+        "adjacent stations on the same physical segment lost their boundaries");
+    const int branch = net.createSegment(b,net.createNode({0,0,-8}));
+    rail.syncStations();
+    require(stations.forGroup(group)->platforms.size()==2 && rail.includeTrack(group,branch),"manual branch inclusion");
+    const int manualId = stations.forGroup(group)->platforms.back();
+    RailSplitResult split;
+    require(net.splitSegment(branch,3,split),"split explicitly included branch");
+    stations.splitManualTrack(branch,net,split);
+    rail.syncStations();
+    require(stations.platform(manualId)->spans.size()==2 && stations.platform(manualId)->manual,"manual branch split lost");
+    const int spur = net.createSegment(split.nodeId,net.createNode({3,0,-5}));
+    rail.syncStations();
+    require(stations.platform(manualId)->spans.size()==2 && rail.trackImpact(spur).empty(),
+        "manual ownership leaked into connected turnout");
+    edit.smartGrouping = true;
+    edit.choose(state,"betweenDecks");
+    const int freeDeck = edit.stamp(state,scene,{{0,0,20}});
+    const int freeGroup = scene.find(freeDeck)->parent;
+    auto count = net.segments().size();
+    require(rail.removeStationTracks(freeGroup) && net.segments().size()+1==count && !scene.find(freeGroup),
+        "isolated station demolition did not preserve other tracks");
+}
+
+void testStationSnap(const rapidjson::Document& data)
+{
+    ScenerySystem scene;
+    require(scene.loadCatalog(data),"station snap catalog");
+    RailSystem rail;
+    rail.bindScenery(&scene);
+    auto& net = rail.network();
+    auto& stations = rail.stationManager();
+    const auto* platform = scene.findDefinition("sidePlatform");
+    SceneryEditingController edit;
+    EditorState state;
+    edit.choose(state,platform->id);
+    const int deck = edit.stamp(state,scene,{{0,0,0}});
+    const int group = scene.find(deck)->parent;
+    vec3 start(-1.12f,.02f,1.73f);
+    require(scene.snapRailEnd(start,nullptr) && start.distance({-1.2f,0,1.6f}) < .001f,"guide missed endpoint");
+    vec3 middle(.22f,.03f,1.42f);
+    require(scene.snapRailEnd(middle,&start) && std::abs(middle.z-1.6f)<.001f,"guide missed middle");
+    vec3 intersect(0,0,4), away(0,0,2.4f), above(0,.8f,1.6f), hit(0,0,1.7f);
+    require(!scene.snapRailEnd(hit,&intersect) && !scene.snapRailEnd(away,nullptr) &&
+        !scene.snapRailEnd(above,nullptr),"guide pulled across rails or levels");
+    int a = net.createNode({-1.2f,0,1.6f}), b = net.createNode({1.2f,0,1.6f});
+    int bend = net.createSegmentWithTangents(a,b,{2.4f,0,1},{2.4f,0,-1});
+    rail.syncStations();
+    SceneryPose nearby{{0,.05f,.14f},5};
+    require(!rail.alignPlatform(*platform,nearby) && stations.forGroup(group)->platforms.empty(),
+        "both ends fit but bowed midpoint occupied a platform");
+    require(!rail.planStationModule(*scene.findDefinition("sideTrack"),{},false),"invalid combo bent collision");
+    rail.deleteTrack(bend);
+    a = net.createNode({-1.2f,0,1.85f});
+    b = net.createNode({1.2f,0,1.85f});
+    bend = net.createSegmentWithTangents(a,b,{2.4f,0,-1},{2.4f,0,1});
+    rail.syncStations();
+    require(stations.forGroup(group)->platforms.empty(),"tangent midpoint ignored diverging ends");
+    rail.deleteTrack(bend);
+    a = net.createNode({-5,0,1.6f});
+    b = net.createNode({5,0,1.6f});
+    net.createSegment(a,b);
+    rail.syncStations();
+    require(rail.alignPlatform(*platform,nearby) && nearby.position.distance({0,0,0}) < .16f &&
+        std::abs(nearby.yaw)<.01f,"platform did not align to parallel track");
+    SceneryPose crossed{{0,0,1.6f},90}, separated{{0,0,1}}, elevated{{0,.45f,0}};
+    require(!rail.alignPlatform(*platform,crossed) && !rail.alignPlatform(*platform,separated) &&
+        !rail.alignPlatform(*platform,elevated),"aggressive snap");
+    const auto* station = stations.forGroup(group);
+    require(station->platforms.size()==1 &&
+        std::abs(stations.platform(station->platforms.front())->length()-2.4f)<.02f,"partial coverage length");
+}
+
+void testPlannedRailway(const rapidjson::Document& data)
+{
+    RailSystem rail;
+    ScenerySystem scenery;
+    require(scenery.loadCatalog(data),"catalog");
+    rail.bindScenery(&scenery);
+    auto& net = rail.network();
+    auto& lines = rail.lineManager();
+    auto& stations = rail.stationManager();
+    auto& trains = rail.trainManager();
+    int route = lines.createLine();
+    lines.setSelectedLineId(route);
+    auto* line = lines.line(route);
+    SceneryEditingController edit;
+    EditorState state;
+    edit.choose(state,"sidePlatform");
+    int groups[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        int part = edit.stamp(state,scenery,{{float(20*i),0,0}});
+        groups[i] = scenery.find(part)->parent;
+        require(rail.addStationToSelectedLine(stations.forGroup(groups[i])->id),"could not plan unbuilt station");
+    }
+    require(!line->isUsable && line->invalidReason.find(u8"尚未接入")!=std::string::npos,"no rail should disable line");
+    int id = trains.createTrain(0);
+    auto* train = trains.train(id);
+    require(trains.assignLine(id,route,lines),"cannot assign train to planned line");
+    trains.update(2,lines,stations);
+    require(!train->active && train->headDistance==0,"premature movement");
+    int a = net.createNode({-5,0,1.6f}), b = net.createNode({25,0,1.6f});
+    int c = net.createNode({35,0,1.6f}), d = net.createNode({45,0,1.6f});
+    net.createSegment(a,b);
+    net.createSegment(c,d);
+    rail.syncStations();
+    require(!line->isUsable && line->invalidReason.find(u8"不连通")!=std::string::npos &&
+        line->invalidReason.find(stations.forGroup(groups[2])->name)!=std::string::npos,
+        "third station is unreachable, whole train should wait");
+    trains.update(1,lines,stations);
+    require(!train->active && !train->headDistance,"train used partial path");
+    int bridge = net.createSegment(b,c);
+    rail.syncStations();
+    trains.update(1,lines,stations);
+    require(train->active && train->headDistance>0,"connection should automatically release waiting train");
+    require(rail.deleteTrack(bridge) && !line->isUsable && !train->active,"cut route must immediately stop");
+    const float stopped = train->headDistance;
+    trains.setTrainRunning(id,false);
+    net.createSegment(b,c);
+    rail.syncStations();
+    trains.update(1,lines,stations);
+    require(line->isUsable && train->headDistance==stopped && !train->active,"manual stop was lost");
+    trains.setTrainRunning(id,true);
+    trains.update(8,lines,stations);
+    require(train->isDwelling && train->dwellingPlatformId==line->controlPoints[1].resolvedPlatform,"missed middle station");
+    trains.update(6,lines,stations);
+    trains.update(10,lines,stations);
+    require(train->isDwelling && train->dwellingPlatformId==line->controlPoints[2].resolvedPlatform,
+        "terminal arrival lost on reversal");
+    trains.updateWorldPoses(net,lines);
+    require(train->pose.valid && train->pose.tangent.x<-.99f &&
+        std::abs(train->pose.frontBogie.distance(train->pose.rearBogie)-RailChassis::Wheelbase)<.02f,
+        "single-car geometry and reversal");
+    train->carriageCount = 2;
+    trains.updateWorldPoses(net,lines);
+    require(train->carPoses.size()==3 && train->carPoses[0].rearCoupler.distance(train->carPoses[1].frontCoupler)<.01f &&
+        train->carPoses[1].rearCoupler.distance(train->carPoses[2].frontCoupler)<.01f &&
+        train->carPoses[0].position.distance(train->carPoses[1].position)>1.f,"consist spacing and coupling");
+}
+
+void testStationLayout(const rapidjson::Document& catalog)
+{
+    ScenerySystem scenery;
+    RailSystem rail;
+    require(scenery.loadCatalog(catalog),"station catalog");
+    rail.bindScenery(&scenery);
+    auto& net = rail.network();
+    auto& stations = rail.stationManager();
+    SceneryEditingController edit;
+    EditorState state;
+    edit.choose(state,"sideTrack");
+    int deck = edit.stamp(state,scenery,{{0,0,0}});
+    int group = scenery.find(deck)->parent;
+    require(group && scenery.find(group)->station && scenery.find(group)->name.find("Station ") == 0,"station creation");
+    require(net.segments().size()==1 && stations.forGroup(group)->platforms.size()==1,"combined prefab");
+    const int trackId = stations.forGroup(group)->platforms.front();
+    const int occupied = stations.platform(trackId)->spans[0].segmentId;
+    int end = net.segment(occupied)->endNode;
+    const int outer = net.createNode({12,0,1.6f});
+    const int extension = net.createSegment(end,outer);
+    const int branch = net.createSegment(end,net.createNode({6,0,7}));
+    rail.syncStations();
+    auto length = [&]{return stations.platform(trackId)->length();};
+    require(std::abs(length()-2.4f)<.02f && stations.platform(trackId)->spans.size()==1 &&
+        stations.forGroup(group)->platforms.size()==1,"connection propagated ownership");
+    const int extra = edit.stamp(state,scenery,{{2.4f,0,0}},deck);
+    require(extra && scenery.find(extra)->parent == group && net.segments().size()==3 &&
+        std::abs(length()-4.8f)<.02f,"extension did not reuse part of existing track");
+    require(!scenery.canMove(group) && !scenery.setPose(group,{{1,0,0}}),"moved externally connected station");
+    const int copy = scenery.duplicate(group,{0,0,30});
+    require(copy && scenery.find(copy)->name!=scenery.find(group)->name && net.segments().size()==5,
+            "station copy included external connections");
+    const int copyId = stations.forGroup(copy)->platforms.front();
+    require(std::abs(stations.platform(copyId)->length()-4.8f)<.03f,"copy included uncovered track");
+    require(scenery.canMove(copy) && scenery.setPose(copy,{{5,0,32},90}),"isolated station should move");
+    rail.syncStations();
+    require(std::abs(stations.platform(copyId)->length()-4.8f)<.03f,"station rotation lost rails");
+    require(scenery.remove(extra),"remove platform");
+    rail.syncStations();
+    require(std::abs(length()-2.4f)<.02f && net.segment(extension) && net.segment(branch),"shrinking deleted rails");
+    require(rail.deleteTrack(occupied) && stations.platform(trackId)->spans.empty(),"disconnected track must survive");
+    const int restored = net.createSegmentWithTangents(net.createNode({-1.2f,0,1.6f}),end,{2.4f,0,0},{2.4f,0,0});
+    rail.syncStations();
+    require(stations.platform(trackId)->spans.front().segmentId==restored,"reconnect changed track identity");
+    RailSplitResult split;
+    require(net.splitSegment(restored,1.2f,split),"split station");
+    rail.syncStations();
+    require(stations.platform(trackId)->spans.size()==2 && std::abs(length()-2.4f)<.02f,"split lost membership");
+    edit.choose(state,"sidePlatform");
+    int opposite = edit.stamp(state,scenery,{{0,0,3.2f},180});
+    require(scenery.find(opposite)->parent == group && stations.forGroup(group)->platforms.size()==1,
+            "opposite face duplicated station track");
+    edit.choose(state,"sideTrack");
+    int other = edit.stamp(state,scenery,{{0,0,-3.2f}});
+    require(scenery.find(other)->parent==group && stations.forGroup(group)->platforms.size()==2,"parallel platform");
+    const int stationId = stations.forGroup(group)->id;
+    const int second = stations.forGroup(group)->platforms.back();
+    const int distant = stations.createStation(rail.anchorManager().createAnchor({extension,6}),"Legacy");
+    int lineId=rail.lineManager().createLine();
+    rail.lineManager().setSelectedLineId(lineId);
+    require(rail.addStationToSelectedLine(stationId) && rail.addStationToSelectedLine(distant),"add stations");
+    auto* line=rail.lineManager().line(lineId);
+    require(line->isUsable && line->controlPoints.front().resolvedPlatform == trackId,"auto choose reachable track");
+    require(rail.choosePlatform(lineId,0,second) && !line->isUsable,"forced disconnected track silently rerouted");
+    require(rail.choosePlatform(lineId,0,trackId) && line->isUsable,"explicit choice failed");
+    rapidjson::Document data, objects;
+    rail.serialize(data,data.GetAllocator());
+    scenery.serialize(objects,objects.GetAllocator());
+    ScenerySystem scene2;
+    RailSystem rail2;
+    require(scene2.loadCatalog(catalog) && scene2.unserialize(objects) && rail2.unserialize(data),"station save roundtrip");
+    rail2.bindScenery(&scene2);
+    rail2.syncStations();
+    require(rail2.stationManager().forGroup(group)->id == stationId &&
+        rail2.lineManager().line(lineId)->controlPoints[0].requestedPlatform==trackId &&
+        rail2.lineManager().line(lineId)->isUsable,"lost saved platform preference");
+    require(scene2.remove(group),"station removal");
+    rail2.syncStations();
+    require(!rail2.stationManager().forGroup(group) && rail2.network().segment(extension) &&
+            !rail2.lineManager().line(lineId)->isUsable,"ordinary demolition removed railway or kept line");
+}
+
+void testScenery()
+{
+    using Edit = SceneryEditingController;
+    ScenerySystem system;
+    const auto path = std::filesystem::path(__FILE__).parent_path().parent_path() / "Asset/Blocks/Scenery.json";
+    std::ifstream stream(path);
+    std::string json((std::istreambuf_iterator<char>(stream)), {});
+    rapidjson::Document data;
+    data.Parse(json.c_str());
+    require(system.loadCatalog(data), "scenery catalog failed");
+    testOwnership(data);
+    testStationLayout(data);
+    testPlannedRailway(data);
+    testStationSnap(data);
+    testStationKits(data);
+    testDenseScenery(data);
+    require(system.findDefinition("cube")->category == SceneryCategory::Basic &&
+            system.findDefinition("deck")->category == SceneryCategory::Structure &&
+            system.findDefinition("bench")->category == SceneryCategory::Decoration &&
+            system.findDefinition("stationShell")->category == SceneryCategory::Prefab, "wrong catalogue tab");
+    for (const auto& def : system.catalog())
+        require(def.isTemplate() == (def.category == SceneryCategory::Prefab),
+                "wrong prefab scope");
+    const SceneryPose root{{11, 3, -2}, 37};
+    const int shell = system.place("stationShell", 0, root);
+    require(shell && system.find(shell)->isGroup() && system.childCount(shell) == 9 &&
+            !system.place("stationShell", shell, root), "shell must instantiate one non-nested group");
+    Edit preview;
+    EditorState state;
+    preview.selected = shell;
+    state.setMode(EditorMode::DuplicateObject);
+    preview.cancel();
+    state.clear();
+    require(system.nodes().size() == 10 && system.worldPose(shell).position.distance(root.position) < .001f,
+            "cancelled copy changed the world");
+    state.setMode(EditorMode::DuplicateObject);
+    const vec3 drop(-6,2,0);
+    require(preview.transformSelection(state, system, drop) && preview.selected != shell &&
+            system.worldPose(preview.selected).position.distance(drop) < .001f &&
+            system.childCount(preview.selected) == 9 && system.remove(preview.selected),
+            "copy placement did not use the confirmed cursor position");
+    const auto originalCount = system.nodes().size();
+    const int another = system.place("stationShell", 0, {{2,0,2}, 90});
+    require(another != shell && system.childCount(another) == 9 && system.remove(another) &&
+            system.nodes().size() == originalCount && system.remove(shell), "shell instances shared ownership");
+    state.clear();
+    const int second = system.place("half", 0, root);
+    const int group = system.createGroup(second);
+    require(!system.createGroup(0) && !system.createGroup(group), "empty or nested group accepted");
+    Edit editor;
+    require(editor.enter(state, system, group), "cannot enter group");
+    const SceneryPose point = Edit::gridPose(root, root.transform({.51f,.25f,-1.1f}), .5f, 90);
+    const int part = system.place("cube", state.groupId(), point, 2, 3);
+    require(part && system.find(part)->local.position.distance({.5f,.25f,-1}) < .0001f,
+            "rotated local grid or automatic parenting failed");
+    require(std::abs(system.worldPose(part).yaw - 127) < .001f, "local rotation lost");
+    const int loose = system.place("cube", 0, {point.position + vec3(0,1,0)});
+    const int foreign = system.place("cube", 0, {point.position + vec3(0,2,0)});
+    require(!system.createGroup(part), "group member became nested group");
+    const int other = system.createGroup(foreign);
+    require(!editor.enter(state, system, other), "nested editing accepted");
+    testBuilderDispatch(system, group, part, loose, foreign);
+    EditorController sampler;
+    sampler.browse(BuilderPage::Tools);
+    require(sampler.state().setMode(EditorMode::SampleObject) && !sampler.sampleScenery(system, 0) &&
+            sampler.state().isSampling() && sampler.sampleScenery(system, part) &&
+            sampler.page() == BuilderPage::Build && sampler.state().mode() == EditorMode::PlaceObject &&
+            !sampler.state().inGroup() && std::abs(sampler.scenery().yaw - 127.f) < .001f,
+            "world sampling should open the catalogue without inheriting group membership");
+    require(system.resolveTarget(part, 0) == group && system.resolveTarget(part, group) == part &&
+            system.resolveTarget(loose, 0) == loose && !system.resolveTarget(loose, group) &&
+            !system.resolveTarget(foreign, group), "wrong bulldozer scope");
+    const Ray sight(point.position + vec3(0,5,0), {0,-1,0});
+    float limit = 12;
+    const int hit = system.pick(sight, limit);
+    require(hit == foreign && !system.remove(system.resolveTarget(hit, group)) && system.find(part) &&
+            system.find(foreign), "foreign object must occlude, never receive group demolition");
+    require(system.remove(system.resolveTarget(hit, 0)) && !system.find(other) && !system.find(foreign),
+            "world demolition did not remove entire group");
+    limit = 12;
+    require(system.pick(sight, limit) == loose && !system.remove(system.resolveTarget(loose, group)),
+            "group demolition went through a loose part");
+    require(system.remove(system.resolveTarget(loose, 0)) && system.find(part), "world loose demolition failed");
+    const auto before = system.worldPose(part);
+    require(system.setPivot(group, {4, 6, -1}) && system.worldPose(part).position.distance(before.position) < .001f,
+            "moving a pivot moved children");
+    require(system.rename(group, u8"山谷小站") && !system.rename(group, "") && system.setPose(group, {{5,2,1}, -45}), "group edit failed");
+    const int copy = system.duplicate(group, {2,0,0});
+    require(copy != group && system.childCount(copy) == 2, "copy contents missing");
+    require(system.remove(system.resolveTarget(part, group)) && system.find(second) && system.find(group) &&
+            system.childCount(copy) == 2, "member deletion affected group or independent copy");
+    editor.leave(state, system);
+    require(!state.groupId() && editor.selected == group, "failed to exit group");
+    rapidjson::Document save, savedAgain;
+    system.serialize(save, save.GetAllocator());
+    ScenerySystem restored;
+    require(restored.loadCatalog(data) && restored.unserialize(save), "group load failed");
+    restored.serialize(savedAgain, savedAgain.GetAllocator());
+    require(save == savedAgain && restored.find(group)->name == u8"山谷小站", "scenery changed on save/load");
+    for (auto& item : save.GetArray())
+        if (item["Id"].GetInt() == group)
+            item["Parent"].SetInt(copy);
+    require(!restored.unserialize(save) && restored.childCount(copy) == 2, "invalid nesting replaced world data");
+    const auto single = restored.worldPose(second);
+    require(restored.ungroup(group) && !restored.find(second)->parent &&
+            restored.worldPose(second).position.distance(single.position) < .001f, "ungroup changed world pose");
+    require(restored.createGroup(second) && restored.worldPose(second).position.distance(single.position) < .001f,
+            "regroup changed world pose");
+    const auto* longFence = system.findDefinition("picket");
+    const auto* shortFence = system.findDefinition("short");
+    const auto* deck = system.findDefinition("deck");
+    require(longFence && shortFence && deck && longFence->sockets.size() == 2 && shortFence->sockets.size() == 2 &&
+            deck->sockets.size() == 2, "missing sample sockets");
+    const auto& end = longFence->sockets[1];
+    const auto& start = shortFence->sockets[0];
+    require(end.type == start.type && end.type != deck->sockets[0].type, "socket types not distinct");
+    const auto target = root.compose(end.pose);
+    const auto joined = Edit::joinSockets(target, start.pose);
+    require(joined.transform(start.pose.position).distance(target.position) < .0001f &&
+            std::abs(std::remainder(joined.yaw + start.pose.yaw - target.yaw - 180.f, 360.f)) < .001f,
+            "socket axes or endpoints disagree");
+    const int fence = system.place("short", copy, joined);
+    require(system.find(fence)->parent == copy && system.worldPose(fence).position.distance(joined.position) < .001f,
+            "socket attachment replaced the build context");
+    const SceneryPose last{root.transform({-1,0,1.5f}),root.yaw};
+    require(Edit::footprint(root, root, last, .5f, Edit::Brush::Row).size() == 4 &&
+            Edit::footprint(root, root, last, .5f, Edit::Brush::Rectangle).size() == 12, "incorrect rotated stamp");
+}
+
 void testCameraGestures()
 {
     Scene scene;
@@ -39,19 +784,28 @@ void testCameraGestures()
     const vec3 pivot(20, 4, 10);
     camera->setCityBuilderView(pivot, 42.0f);
 
+    testHandles(*camera, pivot);
+    CameraBookmarks views;
+    views.record(1, *camera);
     const vec2 start(200, 220);
     const vec3 initial = camera->getPos();
     camera->onMousePress(TZW_MOUSE_BUTTON_RIGHT, start);
     require(!camera->onMouseRelease(TZW_MOUSE_BUTTON_RIGHT, start + vec2(1, 1)), "single right click must reach the tool");
     require(camera->getPos().distance(initial) < 0.001f, "click moved the camera");
 
+    const vec3 direction = camera->getTransform().forward();
+    camera->onMousePress(TZW_MOUSE_BUTTON_MIDDLE, start);
+    camera->onMouseMove(start + vec2(25, 0));
+    require(camera->getPos().x < initial.x && camera->getTransform().forward().distance(direction) < .001f,
+            "middle drag must pan without rotating");
+    require(camera->onMouseRelease(TZW_MOUSE_BUTTON_MIDDLE, start), "middle drag must be consumed");
+
     camera->onMousePress(TZW_MOUSE_BUTTON_RIGHT, start);
     camera->onMouseMove(start + vec2(25, 0));
-    require(camera->getPos().x < initial.x, "landscape must follow a right-button drag");
-    require(camera->onMouseRelease(TZW_MOUSE_BUTTON_RIGHT, start), "returning to the starting pixel must still count as a drag");
-
-    camera->onMousePress(TZW_MOUSE_BUTTON_MIDDLE, start);
-    require(camera->onMouseRelease(TZW_MOUSE_BUTTON_MIDDLE, start + vec2(40, 20)), "middle drag must be consumed");
+    require(camera->getTransform().forward().distance(direction) > .01f, "right drag did not rotate");
+    require(camera->onMouseRelease(TZW_MOUSE_BUTTON_RIGHT, start), "returning to the starting pixel cancelled a tool");
+    camera->onMousePress(TZW_MOUSE_BUTTON_RIGHT, start);
+    require(camera->onMouseRelease(TZW_MOUSE_BUTTON_RIGHT, start + vec2(40, 20)), "right drag must be consumed");
     require(camera->getPos().y > initial.y, "moving the mouse up must steepen the view");
     const auto focus = [&]() { return camera->getPos() + camera->getTransform().forward() * camera->focusDistance(); };
     require(pivot.distance(focus()) < 0.001f, "orbit moved the point being observed");
@@ -67,6 +821,12 @@ void testCameraGestures()
     const vec3 stopped = focus();
     camera->logicUpdate(0.05f);
     require(stopped.distance(focus()) < 0.001f, "capturing input left a movement key stuck");
+    rapidjson::Document saved;
+    views.serialize(saved, saved.GetAllocator());
+    CameraBookmarks loaded;
+    loaded.unserialize(saved);
+    require(!loaded.recall(0, *camera) && loaded.recall(1, *camera) && camera->getPos().distance(initial) < .001f &&
+            camera->focusPosition().distance(pivot) < .001f, "camera bookmark changed after a round trip");
 }
 
 void testVegetationBrush(const TerrainEditSystem& terrain, const vec3& center)
@@ -111,6 +871,125 @@ void testVegetationBrush(const TerrainEditSystem& terrain, const vec3& center)
     paint(1.4f, 2.f, true);
 }
 
+void testLandscape(TerrainEditSystem& terrain, const vec3& center)
+{
+    const auto file = std::filesystem::path(__FILE__).parent_path().parent_path() / "Asset/Blocks/Scenery.json";
+    std::ifstream stream(file);
+    std::string json((std::istreambuf_iterator<char>(stream)), {});
+    rapidjson::Document data;
+    data.Parse(json.c_str());
+    ScenerySystem system;
+    require(system.loadCatalog(data), "landscape catalog failed");
+    const int shell = system.place("stationShell", 0, {center,45});
+    const vec3 uphill = center + vec3(1,0,0);
+    const int bench = system.place("bench", shell, {uphill,90});
+    const int lamp = system.place("lamp", 0, {uphill,0});
+    RailNetwork network;
+    const auto a = network.createNode(uphill);
+    const auto b = network.createNode(uphill + vec3(5,0,0));
+    const auto rail = network.createSegment(a, b);
+
+    LayoutVegetation forest;
+    forest.plant(PlantKind::Tree, uphill);
+    forest.plant(PlantKind::Grass, center - vec3(1,0,0));
+    const auto before = forest.revision();
+    TerrainSurfaceBrush slope;
+    slope.tool = TerrainSurfaceTool::Slope;
+    slope.centerWorld = center;
+    slope.radius = 2;
+    slope.strength = 1;
+    slope.gradient = {.5f,0};
+    slope.hardness = 1;
+    slope.targetHeight = center.y;
+    require(terrain.applySurfaceBrush(slope).changed, "slope stamp made no changes");
+    float surface = 0;
+    require(terrain.surfaceHeightNear(uphill, 2, surface) && std::abs(surface - center.y - .5f) < .02f,
+            "slope did not respect the chosen grade and edge hardness");
+    require(forest.revision() == before, "unlinked vegetation moved");
+    forest.followSurface(terrain,center,2,4);
+    rapidjson::Document roots;
+    forest.serialize(roots, roots.GetAllocator());
+    require(std::abs(roots["SimpleTree"][0][1].GetFloat() - surface) < .01f &&
+            std::abs(roots["SimpleGrass"][0][1].GetFloat() - center.y + .5f) < .02f,
+            "linked vegetation did not follow the slope");
+    require(network.segment(rail) && network.node(a)->position.distance(uphill) < .001f &&
+            system.worldPose(lamp).position.distance(uphill) < .001f &&
+            system.worldPose(bench).position.distance(uphill) < .001f &&
+            system.worldPose(shell).position.distance(center) < .001f, "terrain moved a fixed object");
+    const int copy = system.duplicate(shell,{4,0,0});
+    require(system.childCount(copy) == 10 && forest.revision() == before + 2, "station copied the forest");
+    forest.eraseStroke(center,center,2);
+    require(system.childCount(shell) == 10 && system.childCount(copy) == 10 && network.segment(rail) &&
+            forest.canPlant(uphill,1), "eraser affected the station, rail or spacing index");
+
+    LayoutWater water;
+    require(water.place({center,2}) && water.place({center + vec3(0,.5f,0),1}), "water placement failed");
+    rapidjson::Document saved;
+    water.serialize(saved, saved.GetAllocator());
+    LayoutWater restored;
+    require(restored.unserialize(saved) && restored.find(1)->radius == 1, "water snapshot lost extent");
+    const Ray down(center + vec3(0,3,0),{0,-1,0});
+    require(restored.pick(down,10) == 1 && restored.remove(1) && restored.pick(down,10) == 0 &&
+            restored.pick(down,2) == -1 && system.find(shell), "water removal crossed layers or scope");
+}
+
+void testPlantingModes(const TerrainEditSystem& terrain, vec3 center)
+{
+    using Mode = VegetationEditingController::Mode;
+    EditorController editor;
+    auto& brush = editor.vegetation();
+    LayoutVegetation plants;
+    const vec3 start = center - vec3(2,0,0);
+    editor.state().setMode(EditorMode::PlaceVegetation);
+    brush.mode = Mode::Path;
+    brush.pathStep = 1;
+    brush.spacing = .75f;
+    brush.beginStroke(PlantKind::Tree, start, terrain, plants);
+    brush.extendStroke(start + vec3(.6f,0,0), terrain, plants);
+    brush.extendStroke(center, terrain, plants);
+    brush.extendStroke(center + vec3(0,0,1.7f), terrain, plants);
+    require(editor.cancelPreview(true) && editor.state().canInspect(), "path tool didn't cancel");
+    brush.extendStroke(center + vec3(0,0,2.5f), terrain, plants);
+    rapidjson::Document saved;
+    plants.serialize(saved, saved.GetAllocator());
+    require(saved["SimpleTree"].Size() == 4 &&
+            std::abs(saved["SimpleTree"][3][2].GetFloat() - center.z - 1) < .001f,
+            "path spacing reset at a bend or continued after release");
+    require(!plants.canPlant(start + vec3(.3f,0,0), .75f), "existing tree did not block planting");
+    LayoutVegetation loaded;
+    require(loaded.unserialize(saved) && !loaded.canPlant(start,.5f), "spacing index missing after load");
+    editor.state().setMode(EditorMode::PlaceVegetation);
+    brush.mode = Mode::Erase;
+    brush.radius = .3f;
+    brush.beginStroke(PlantKind::Tree, start, terrain, loaded);
+    brush.extendStroke(center, terrain, loaded);
+    require(editor.cancelPreview(true), "eraser didn't cancel");
+    brush.extendStroke(center + vec3(0,0,2), terrain, loaded);
+    loaded.serialize(saved,saved.GetAllocator());
+    require(saved["SimpleTree"].Size() == 1 && loaded.canPlant(start,.5f),
+            "swept eraser skipped plants or kept erasing after cancellation");
+
+    LayoutVegetation mixed;
+    brush.mode = Mode::Density;
+    brush.radius = 2.6f;
+    brush.treeDensity = 2;
+    brush.mixed = true;
+    brush.spacing = .55f;
+    brush.beginStroke(PlantKind::Tree,center,terrain,mixed);
+    brush.endStroke();
+    mixed.serialize(saved,saved.GetAllocator());
+    require(!saved["SimpleTree"].Empty() && !saved["SimpleGrass"].Empty(), "mixed stroke had only one species");
+    std::vector<vec2> positions;
+    for (const char* key : {"SimpleTree","SimpleGrass"})
+        for (const auto& root : saved[key].GetArray())
+        {
+            const vec2 pos(root[0].GetFloat(), root[2].GetFloat());
+            for (const auto& p : positions)
+                require((pos-p).length() >= .549f, "tree/grass spacing was violated");
+            positions.push_back(pos);
+        }
+}
+
 void testAvatarVisit()
 {
     GameMap map;
@@ -129,7 +1008,9 @@ void testAvatarVisit()
                 map.writeVoxelDensity(x, y, z, y < 12 ? 0 : 255);
     TerrainEditSystem terrain;
     terrain.bind(&map, nullptr, nullptr);
-    testVegetationBrush(terrain, map.getMapOffset() + vec3(33, 11.5f, 33));
+    const vec3 center = map.getMapOffset() + vec3(33, 11.5f, 33);
+    testVegetationBrush(terrain, center);
+    testPlantingModes(terrain, center);
 
     std::unique_ptr<Camera> builder(Camera::CreatePerspective(60, 1024, 768, 0.01f, 350));
     const vec3 overview = map.getMapOffset() + vec3(33, 20, 35);
@@ -168,6 +1049,7 @@ void testAvatarVisit()
 
     builder->setRotateE(80, 0, 0);
     require(!avatar.beginVisit(*builder, terrain), "sky is not a valid entry point");
+    testLandscape(terrain, center);
 }
 
 void testPlantedVegetation()
@@ -218,7 +1100,10 @@ void testBulldozerRailTargets()
     require(rail.deleteObject(RailInspectTarget::station(station)), "station demolition failed");
     require(!rail.stationManager().station(station) && rail.routePointManager().routePoint(point) && network.segment(high),
         "removing a station should preserve its track and other points");
-    require(rail.deleteTrack(high), "track demolition failed");
+    const auto highTarget = RailInspectTarget::track(high);
+    require(highTarget.isValid() && highTarget.equals(RailInspectTarget::track(high)) &&
+            !highTarget.equals(RailInspectTarget::track(low)), "track inspection lost the segment identity");
+    require(rail.deleteObject(highTarget), "track demolition failed");
     require(!rail.routePointManager().routePoint(point) && !rail.anchorManager().anchor(marker), "track left an orphaned point");
     limit = 20;
     require(rail.pickTrack(sightline, limit) == low, "lower track should be exposed after removal");
@@ -229,6 +1114,9 @@ int main()
 {
     try
     {
+        testAutoSlots();
+        testScenery();
+        testSceneryUnload();
         testCameraGestures();
         testAvatarVisit();
         testBulldozerRailTargets();

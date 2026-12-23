@@ -22,6 +22,6 @@ void NewWorldSettingUI::fields(GUIWindow& f)
                     if (m_onCreate)
                         m_onCreate(m_worldInfo);
                 })
-        .setEnable(m_worldInfo.m_gameName[0] != 0);
+        .setEnable(WorldStorage::validName(m_worldInfo.m_gameName));
 }
 }

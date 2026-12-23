@@ -60,6 +60,33 @@ void checkDropDown()
 }
 void checkDock()
 {
+    const GUIAnchor bottom{{.5f, 0}, {.5f, 0}, {0, 12}};
+    for (float width : {320.f, 640.f, 1024.f, 1920.f})
+    {
+        for (int tabs : {3, 4})
+        {
+            auto panel = layoutTabbedToolbar(tabs, 5, {65, 54}, width - 20);
+            check(panel.buttons.size() == tabs + 5 && panel.size.x <= width - 20, "tabbed toolbar does not fit");
+            for (size_t i = 0; i < panel.buttons.size(); ++i)
+            {
+                const auto& rect = panel.buttons[i];
+                check(rect.origin.x >= 0 && rect.origin.y >= 0 && rect.origin.x + rect.size.x <= panel.size.x &&
+                      rect.origin.y + rect.size.y <= panel.size.y, "tabbed toolbar item clipped");
+                if (i >= tabs)
+                    check(rect.origin.y + rect.size.y < panel.buttons[tabs-1].origin.y, "tabs below items");
+                for (size_t j = 0; j < i; ++j)
+                    check(!overlaps(rect, panel.buttons[j]), "overlapping tabs or item buttons");
+            }
+        }
+        auto layout = layoutToolbar(7, {62, 56}, width - 20);
+        vec2 pos = bottom.origin(layout.size, {width, 600});
+        check(pos.y == 12 && pos.x * 2 + layout.size.x == width, "toolbar lost its bottom anchor");
+        check(layout.buttons.size() == 7 && layout.size.x <= width, "toolbar clipped on resize");
+        for (size_t i = 0; i < layout.buttons.size(); ++i)
+            for (size_t j = 0; j < i; ++j)
+                check(!overlaps(layout.buttons[i], layout.buttons[j]), "toolbar buttons overlap");
+    }
+    check(bottom.origin({310, 71}, {128, 60}).y == 0, "oversized HUD origin");
     vec2 viewport{640, 480};
     vec2 size{200, 90};
     std::vector<GUILayoutRect> placed;

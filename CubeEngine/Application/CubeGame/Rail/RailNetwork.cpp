@@ -111,6 +111,7 @@ RailSegmentId RailNetwork::unserializeSegment(RailSegmentId segmentId, RailNodeI
 	{
 		return InvalidRailSegmentId;
 	}
+	++m_revision;
 	m_segments.emplace(segmentId, segmentData);
 	attachSegmentToNode(startNode, segmentId);
 	attachSegmentToNode(endNode, segmentId);
@@ -274,6 +275,7 @@ void RailNetwork::deleteIsolatedOrdinaryNodes()
 
 void RailNetwork::clear()
 {
+	++m_revision;
 	m_segments.clear();
 	m_nodes.clear();
 	m_nextNodeId = 1;
@@ -296,6 +298,7 @@ RailSegmentId RailNetwork::createSegmentWithTangents(RailNodeId startNode, RailN
 	segment.startTangent = startTangent;
 	segment.endTangent = endTangent;
 	rebuildSegmentSpline(segment);
+	++m_revision;
 	m_segments.emplace(segmentId, segment);
 
 	attachSegmentToNode(startNode, segmentId);
@@ -317,6 +320,7 @@ bool RailNetwork::deleteSegmentInternal(RailSegmentId segmentId, bool cleanupIso
 	const RailNodeId endNode = iter->second.endNode;
 	detachSegmentFromNode(startNode, segmentId);
 	detachSegmentFromNode(endNode, segmentId);
+	++m_revision;
 	m_segments.erase(iter);
 
 	refreshNodePreferredTangent(startNode);

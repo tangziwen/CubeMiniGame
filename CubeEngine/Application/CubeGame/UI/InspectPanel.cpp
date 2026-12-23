@@ -3,6 +3,8 @@
 #include <cmath>
 #include "2D/NotificationSystem.h"
 #include "CubeGame/GameWorld.h"
+#include "CubeGame/Editor/EditorController.h"
+#include "CubeGame/GamePart.h"
 #include "CubeGame/Rail/RailSystem.h"
 
 #include <cstdio>
@@ -34,17 +36,73 @@ void pushInvalidNameNotification()
 }
 }
 
-InspectPanel::InspectPanel()
+InspectPanel::InspectPanel(EditorController& editor) : m_editor(editor)
 {
-    m_panel->setCloseAction([this] { close(); });
+    m_panel->setCloseAction([this]
+    {
+        m_editor.scenery().selected = 0;
+        close();
+    });
     m_panel->setContent(
         [this](GUIWindow& f)
         {
             m_placementLabel = m_runningLabel = m_speedLabel = m_poseLabel = nullptr;
+            if (m_editor.scenery().selected && m_sceneryContent)
+            {
+                m_sceneryContent(f);
+                return;
+            }
+            if (m_plant.index >= 0)
+            {
+                f.addNote(m_plant.kind == PlantKind::Tree ? u8"树木" : u8"草丛");
+                f.addButton("plant", u8"种植同类", [this, kind = m_plant.kind]
+                {
+                    m_editor.beginTool();
+                    m_editor.state().plantKind = kind;
+                    m_editor.state().setMode(EditorMode::PlaceVegetation);
+                    m_editor.vegetation().mode = VegetationEditingController::Mode::Single;
+                    m_editor.vegetation().mixed = false;
+                });
+                return;
+            }
+            if (!m_partName.empty())
+            {
+                f.addNote(m_partName);
+                f.addButton("demolish", u8"启用拆除工具", [this] { m_editor.toggleBulldozer(); });
+                return;
+            }
             auto* rail = GameWorld::shared()->railSystem();
             if (!rail || !targetExists(rail))
             {
                 f.addNote(u8"未选择对象");
+                return;
+            }
+            if (m_target.kind == RailInspectTargetKind::Track)
+            {
+                const auto* segment = rail->network().segment(m_target.segmentId);
+                f.addNote(u8"轨道段 #" + std::to_string(segment->id));
+                char length[64];
+                std::snprintf(length, sizeof(length), u8"长度   %.2f m", segment->cachedLength);
+                f.addNote(length);
+                auto addPoint = [this](RailPointAction action)
+                {
+                    m_editor.beginTool();
+                    RailEditorState next;
+                    next.domain = RailEditDomain::Point;
+                    next.pointAction = action;
+                    m_editor.rail().setRailState(m_editor.state(), next);
+                };
+                const auto impact = rail->trackImpact(segment->id);
+                if (!impact.empty())
+                    f.addNote(u8"关联" + impact);
+                std::vector<GUIChoice> groups;
+                for (const auto& station : rail->stationManager().stations())
+                    if (station.groupId)
+                        groups.push_back({std::to_string(station.groupId),station.name,
+                            [rail,group=station.groupId,id=segment->id] { rail->includeTrack(group,id); }});
+                if (!groups.empty())
+                    f.addDropDown("include",u8"整段纳入车站",std::move(groups),"",u8"选择车站");
+                f.addButton("point", u8"放置路点", [addPoint] { addPoint(RailPointAction::AddRoutePoint); });
                 return;
             }
             if (m_target.kind == RailInspectTargetKind::Train)
@@ -58,6 +116,8 @@ InspectPanel::InspectPanel()
                 m_speedLabel = &f.addLabel("speed", {});
                 f.addNote(u8"车厢数量   " + std::to_string(train->carriageCount));
                 m_poseLabel = &f.addLabel("pose", {});
+                f.addButton("run", u8"停车 / 继续运行", [this, id = m_target.trainId]
+                    { m_editor.rail().toggleTrainRunning(id); });
                 refreshTrain();
                 return;
             }
@@ -70,7 +130,13 @@ InspectPanel::InspectPanel()
                 id = "Station #" + std::to_string(station->id);
                 name = station->name;
                 f.addNote(id);
-                f.addNote(u8"平台数量   " + std::to_string(station->platforms.size()));
+                f.addNote(u8"股道数量   " + std::to_string(station->platforms.size()));
+                if (station->groupId)
+                    f.addButton("inspectStation",u8"查看车站与股道",[this,group=station->groupId]
+                    {
+                        close();
+                        m_editor.scenery().selected = group;
+                    });
                 const auto* platform = rail->stationManager().firstPlatform(station->id);
                 anchored = platform && platform->anchorId != InvalidRailAnchorId;
             }
@@ -106,9 +172,11 @@ InspectPanel::InspectPanel()
 void InspectPanel::update(bool visible)
 {
     auto* rail = GameWorld::shared()->railSystem();
-    if (m_target.isValid() && !targetExists(rail))
-        clearTarget(rail);
-    m_panel->update(visible && m_isOpen);
+    if (m_isOpen && (m_editor.scenery().selected || m_editor.state().mode() != EditorMode::None ||
+                     (m_target.isValid() && !targetExists(rail))))
+        close();
+    visible = visible && m_editor.state().canInspect();
+    m_panel->update(visible && (m_isOpen || m_editor.scenery().selected));
     if (visible && m_isOpen && m_target.kind == RailInspectTargetKind::Train)
     {
         m_untilRefresh -= Engine::shared()->deltaTime();
@@ -136,6 +204,26 @@ void InspectPanel::refreshTrain()
     m_poseLabel->setString(train->pose.valid ? u8"位置有效" : u8"位置无效");
 }
 
+void InspectPanel::inspect(const BuilderPicking::WorldHit& hit)
+{
+    if (hit.railObject.isValid() && !isInspecting(hit.railObject))
+    {
+        inspect(hit.railObject, GameWorld::shared()->railSystem());
+        return;
+    }
+    close();
+    if (hit.plant.index >= 0)
+    {
+        m_plant = hit.plant;
+        open();
+    }
+    else if (hit.part)
+    {
+        m_partName = u8"零件  " + hit.part->getName();
+        open();
+    }
+}
+
 void InspectPanel::open()
 {
     m_isOpen = true;
@@ -144,6 +232,8 @@ void InspectPanel::open()
 void InspectPanel::close()
 {
     m_isOpen = false;
+    m_plant = {};
+    m_partName.clear();
     clearTargetOutline(GameWorld::shared()->railSystem());
     invalidate();
     m_target = RailInspectTarget();
@@ -175,6 +265,8 @@ void InspectPanel::inspect(const RailInspectTarget& target, RailSystem* railSyst
 {
     clearTargetOutline(railSystem);
     invalidate();
+    m_plant = {};
+    m_partName.clear();
     m_target = target;
     m_untilRefresh = 0;
     applyTargetOutline(railSystem, m_target, true);
@@ -225,6 +317,8 @@ bool InspectPanel::targetExists(RailSystem* railSystem) const
 
     switch (m_target.kind)
     {
+    case RailInspectTargetKind::Track:
+        return railSystem->network().segment(m_target.segmentId) != nullptr;
     case RailInspectTargetKind::Train:
         return railSystem->trainManager().train(m_target.trainId) != nullptr;
     case RailInspectTargetKind::Station:

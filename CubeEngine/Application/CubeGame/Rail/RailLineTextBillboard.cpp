@@ -1,6 +1,7 @@
 #include "RailLineTextBillboard.h"
 
 #include "2D/LabelNew.h"
+#include "Font/FontMgr.h"
 #include "2D/WorldBillboardSprite.h"
 #include "EngineSrc/Base/Node.h"
 
@@ -55,7 +56,7 @@ void RailLineTextBillboard::ensureView(Node* visualRoot)
 	m_background->setIsSwallow(false);
 	visualRoot->addChild(m_background);
 
-	m_label = LabelNew::create("");
+	m_label = LabelNew::create(FontMgr::shared()->getSmallFont());
 	m_background->addChild(m_label);
 }
 
@@ -86,7 +87,7 @@ void RailLineTextBillboard::layout()
 		return;
 	}
 	const vec2 labelSize = m_label->getContentSize();
-	m_label->setPos2D((m_size.x - labelSize.x) * 0.5f, m_size.y * 0.5f + 6.0f);
+	m_label->setPos2D(-labelSize.x * 0.5f, -5.f);
 }
 
 } // namespace tzw

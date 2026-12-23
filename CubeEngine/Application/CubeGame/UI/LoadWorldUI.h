@@ -7,9 +7,9 @@ class LoadWorldUI
   public:
     void prepare();
     void fields(GUIWindow& fields);
-    std::function<void(std::string)> m_onCreate;
+    std::function<void(std::string, bool)> m_onCreate;
 
   private:
-    std::vector<std::string> m_worlds;
+    std::vector<std::pair<std::string, bool>> m_worlds;
 };
 }

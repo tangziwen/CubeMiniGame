@@ -1,4 +1,5 @@
 #include "RailSystem.h"
+#include "CubeGame/ScenerySystem.h"
 #include <limits>
 
 #include "CubeGame/BuildingSystem.h"
@@ -152,6 +153,14 @@ void addStringMember(rapidjson::Value& objectValue, const char* memberName, cons
 }
 }
 
+RailInspectTarget RailInspectTarget::track(RailSegmentId id)
+{
+	RailInspectTarget target;
+	target.kind = RailInspectTargetKind::Track;
+	target.segmentId = id;
+	return target;
+}
+
 RailInspectTarget RailInspectTarget::train(RailTrainId trainId)
 {
 	RailInspectTarget target;
@@ -186,6 +195,8 @@ bool RailInspectTarget::isValid() const
 		return stationId != InvalidRailStationId;
 	case RailInspectTargetKind::RoutePoint:
 		return routePointId != InvalidRailRoutePointId;
+	case RailInspectTargetKind::Track:
+		return segmentId != InvalidRailSegmentId;
 	case RailInspectTargetKind::None:
 	default:
 		return false;
@@ -206,6 +217,8 @@ bool RailInspectTarget::equals(const RailInspectTarget& other) const
 		return stationId == other.stationId;
 	case RailInspectTargetKind::RoutePoint:
 		return routePointId == other.routePointId;
+	case RailInspectTargetKind::Track:
+		return segmentId == other.segmentId;
 	case RailInspectTargetKind::None:
 	default:
 		return true;
@@ -215,6 +228,7 @@ bool RailInspectTarget::equals(const RailInspectTarget& other) const
 RailSystem::RailSystem()
 {
 	m_buildTool.bind(&m_network, &m_anchorManager, &m_config);
+    m_buildTool.bindStations(&m_stationManager);
 }
 
 RailSystem::~RailSystem()
@@ -225,6 +239,7 @@ RailSystem::~RailSystem()
 void RailSystem::init()
 {
 	m_buildTool.bind(&m_network, &m_anchorManager, &m_config);
+    m_buildTool.bindStations(&m_stationManager);
 	m_persistentVisuals.markDirty();
 }
 
@@ -235,11 +250,12 @@ void RailSystem::update(Node* sceneRoot, float deltaSeconds, bool showEditorVisu
 		return;
 	}
 
+	syncStations();
 	m_editorVisuals.prepare(sceneRoot);
 	m_trainManager.update(deltaSeconds, m_lineManager, m_stationManager);
 	m_trainManager.updateWorldPoses(m_network, m_lineManager);
 	m_persistentVisuals.sync(sceneRoot, m_network, m_config, m_anchorManager, m_stationManager,
-		m_routePointManager, m_lineManager, m_trainManager);
+		m_routePointManager, m_lineManager, m_trainManager, showEditorVisuals && m_lineOverviewVisible);
 	if (!showEditorVisuals)
 	{
 		m_editorVisuals.hideAll();
@@ -333,6 +349,7 @@ void RailSystem::serialize(rapidjson::Value& railData, rapidjson::Document::Allo
 	{
 		rapidjson::Value stationData(rapidjson::kObjectType);
 		stationData.AddMember("Id", station.id, allocator);
+        stationData.AddMember("Group", station.groupId, allocator);
 		addStringMember(stationData, "Name", station.name, allocator);
 		rapidjson::Value platformIds(rapidjson::kArrayType);
 		for (RailPlatformId platformId : station.platforms)
@@ -352,7 +369,19 @@ void RailSystem::serialize(rapidjson::Value& railData, rapidjson::Document::Allo
 		platformData.AddMember("StationId", platform.stationId, allocator);
 		addStringMember(platformData, "Name", platform.name, allocator);
 		platformData.AddMember("AnchorId", platform.anchorId, allocator);
-		platforms.PushBack(platformData, allocator);
+		platformData.AddMember("EdgeMember",platform.edgeMember,allocator);
+        platformData.AddMember("EdgeIndex",platform.edgeIndex,allocator);
+        platformData.AddMember("Manual",platform.manual,allocator);
+        platformData.AddMember("StopRatio",platform.stopRatio,allocator);
+        rapidjson::Value spans(rapidjson::kArrayType);
+        for (const auto& span : platform.spans)
+        {
+            rapidjson::Value data(rapidjson::kArrayType);
+            data.PushBack(span.segmentId,allocator).PushBack(span.begin,allocator).PushBack(span.end,allocator);
+            spans.PushBack(data,allocator);
+        }
+        platformData.AddMember("Spans",spans,allocator);
+        platforms.PushBack(platformData, allocator);
 	}
 	railData.AddMember("Platforms", platforms, allocator);
 
@@ -379,6 +408,7 @@ void RailSystem::serialize(rapidjson::Value& railData, rapidjson::Document::Allo
 			rapidjson::Value controlPointData(rapidjson::kObjectType);
 			controlPointData.AddMember("Kind", static_cast<int>(controlPoint.kind), allocator);
 			controlPointData.AddMember("StationId", controlPoint.stationId, allocator);
+            controlPointData.AddMember("Platform",controlPoint.requestedPlatform,allocator);
 			controlPointData.AddMember("RoutePointId", controlPoint.routePointId, allocator);
 			controlPoints.PushBack(controlPointData, allocator);
 		}
@@ -503,7 +533,8 @@ bool RailSystem::unserialize(const rapidjson::Value& railData)
 	{
 		RailStation station;
 		if (!readRequiredInt(stationData, "Id", station.id)
-			|| !stationData.HasMember("Platforms") || !stationData["Platforms"].IsArray())
+			|| !readOptionalInt(stationData,"Group",station.groupId) || station.groupId < 0 || m_stationManager.forGroup(station.groupId)
+            || !stationData.HasMember("Platforms") || !stationData["Platforms"].IsArray())
 		{
 			return false;
 		}
@@ -532,6 +563,27 @@ bool RailSystem::unserialize(const rapidjson::Value& railData)
 			return false;
 		}
 		platform.name = readOptionalString(platformData, "Name");
+        if (!readOptionalInt(platformData,"EdgeMember",platform.edgeMember) ||
+            !readOptionalInt(platformData,"EdgeIndex",platform.edgeIndex) ||
+            !readOptionalFloat(platformData,"StopRatio",platform.stopRatio) ||
+            !readOptionalBool(platformData,"Manual",platform.manual) ||
+            platform.stopRatio < 0 || platform.stopRatio > 1)
+            return false;
+        if (platformData.HasMember("Spans"))
+        {
+            if (!platformData["Spans"].IsArray())
+                return false;
+            for (const auto& span : platformData["Spans"].GetArray())
+            {
+                if (!span.IsArray() || span.Size() != 3 || !span[0].IsInt() || !span[1].IsNumber() || !span[2].IsNumber())
+                    return false;
+                const auto* seg = m_network.segment(span[0].GetInt());
+                float a = span[1].GetFloat(), b = span[2].GetFloat();
+                if (!seg || std::min(a,b) < 0 || std::max(a,b) > seg->cachedLength + .02f)
+                    return false;
+                platform.spans.push_back({seg->id,a,b});
+            }
+        }
 		if (!m_stationManager.unserializePlatform(platform))
 		{
 			return false;
@@ -568,12 +620,15 @@ bool RailSystem::unserialize(const rapidjson::Value& railData)
 			int kind = static_cast<int>(RailLineControlPointKind::Station);
 			if (!readRequiredInt(controlPointData, "Kind", kind)
 				|| !readOptionalInt(controlPointData, "StationId", controlPoint.stationId)
+            || !readOptionalInt(controlPointData,"Platform",controlPoint.requestedPlatform)
 				|| !readOptionalInt(controlPointData, "RoutePointId", controlPoint.routePointId))
 			{
 				return false;
 			}
 			controlPoint.kind = static_cast<RailLineControlPointKind>(kind);
-			line.controlPoints.push_back(controlPoint);
+			if (controlPoint.kind == RailLineControlPointKind::Station)
+                m_stationManager.reserveStationId(controlPoint.stationId);
+            line.controlPoints.push_back(controlPoint);
 		}
 		if (!m_lineManager.unserializeLine(line))
 		{
@@ -637,16 +692,20 @@ bool RailSystem::handleTrackPrimaryClick(PlacementMode placementMode)
 	const bool changed = m_buildTool.handlePrimaryClick(placementMode);
 	if (changed)
 	{
+		syncStations();
 		markVisualDirty();
 		rebuildAllRailLines();
 	}
 	return changed;
 }
 
-bool RailSystem::handleTrackAddPrimaryClick(PlacementMode placementMode)
+bool RailSystem::handleTrackAddPrimaryClick(PlacementMode placementMode, int group)
 {
 	m_buildTool.setMode(RailBuildMode::Add);
-	return handleTrackPrimaryClick(placementMode);
+	const bool built = handleTrackPrimaryClick(placementMode);
+    if (built && group)
+        includeTrack(group,m_buildTool.lastBuilt());
+    return built;
 }
 
 bool RailSystem::handleTrackDeletePrimaryClick(PlacementMode placementMode)
@@ -681,6 +740,7 @@ bool RailSystem::deleteTrack(RailSegmentId segmentId)
 	}
 
 	deletePointsAnchoredToSegment(segmentId);
+	syncStations();
 	markVisualDirty();
 	rebuildAllRailLines();
 	return true;
@@ -824,7 +884,10 @@ bool RailSystem::handleRoutePointDeletePrimaryClick(PlacementMode placementMode)
 
 bool RailSystem::renameStation(RailStationId stationId, const std::string& name)
 {
-	return m_stationManager.renameStation(stationId, name);
+	const auto* station = m_stationManager.station(stationId);
+    if (station && station->groupId && (!m_scenery || !m_scenery->rename(station->groupId,name)))
+        return false;
+    return m_stationManager.renameStation(stationId, name);
 }
 
 bool RailSystem::renameRoutePoint(RailRoutePointId routePointId, const std::string& name)
@@ -899,8 +962,17 @@ bool RailSystem::deleteObject(const RailInspectTarget& target)
 	{
 	case RailInspectTargetKind::Train:
 		return m_trainManager.deleteTrain(target.trainId);
+	case RailInspectTargetKind::Track:
+		return deleteTrack(target.segmentId);
 	case RailInspectTargetKind::Station:
-		if (!m_stationManager.deleteStation(target.stationId, m_anchorManager))
+		if (auto* station = m_stationManager.station(target.stationId); station && station->groupId)
+        {
+            if (!m_scenery || !m_scenery->remove(station->groupId))
+                return false;
+            syncStations();
+            return true;
+        }
+        if (!m_stationManager.deleteStation(target.stationId, m_anchorManager))
 			return false;
 		break;
 	case RailInspectTargetKind::RoutePoint:
@@ -1135,6 +1207,22 @@ void RailSystem::clearLinePreview()
 	m_editorVisuals.hideSelectedLineControlPointLabels();
 }
 
+bool RailSystem::choosePlatform(int lineId, int index, int platformId)
+{
+    auto* line = m_lineManager.line(lineId);
+    if (!line || index < 0 || index >= int(line->controlPoints.size()))
+        return false;
+    auto& point = line->controlPoints[index];
+    const auto* track = m_stationManager.platform(platformId);
+    if (point.kind != RailLineControlPointKind::Station ||
+        (platformId != InvalidRailPlatformId && (!track || track->stationId != point.stationId)))
+        return false;
+    point.requestedPlatform = platformId;
+    rebuildAllRailLines();
+    markVisualDirty();
+    return true;
+}
+
 void RailSystem::rebuildAllRailLines()
 {
 	m_lineManager.rebuildAll(m_network, m_anchorManager, m_stationManager, m_routePointManager);
@@ -1153,7 +1241,7 @@ bool RailSystem::deletePointsAnchoredToSegment(RailSegmentId segmentId)
 	std::vector<RailStationId> stationsToDelete;
 	for (const RailStation& station : m_stationManager.stations())
 	{
-		if (isAnchorOnSegment(m_stationManager.anchorForStation(station.id), segmentId))
+		if (!station.groupId && isAnchorOnSegment(m_stationManager.anchorForStation(station.id), segmentId))
 		{
 			stationsToDelete.push_back(station.id);
 		}

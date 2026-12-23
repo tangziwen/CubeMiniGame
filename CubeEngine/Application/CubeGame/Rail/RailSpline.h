@@ -26,6 +26,7 @@ public:
 	const vec3& startTangent() const;
 	const vec3& endTangent() const;
 	float length() const;
+    vec3 intervalTangent(float start, float end, bool atEnd) const;
 	bool pickTrack(const Ray& ray, float halfWidth, float& maxDistance) const;
 
 	vec3 positionByDistance(float distance) const;

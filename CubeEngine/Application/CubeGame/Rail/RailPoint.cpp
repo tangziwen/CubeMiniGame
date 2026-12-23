@@ -150,6 +150,68 @@ bool RailAnchorManager::pickLocationOnTrack(const RailNetwork& network, const ve
 	return true;
 }
 
+float RailPlatform::length() const
+{
+    float result = 0;
+    for (const auto& span : spans)
+        result += std::abs(span.end - span.begin);
+    return result;
+}
+
+const RailStation* RailStationManager::forGroup(int group) const
+{
+    for (const auto& station : m_stations)
+        if (group && station.groupId == group)
+            return &station;
+    return nullptr;
+}
+
+RailStation* RailStationManager::forGroup(int group)
+{
+    return const_cast<RailStation*>(static_cast<const RailStationManager*>(this)->forGroup(group));
+}
+
+void RailStationManager::reserveStationId(int id)
+{
+    if (id >= m_nextStationId && id < 1000000000)
+        m_nextStationId = id + 1;
+}
+
+RailStation& RailStationManager::addGroup(int group, const std::string& name)
+{
+    auto& station = m_stations.emplace_back();
+    station.id = m_nextStationId++;
+    station.groupId = group;
+    station.name = name;
+    return station;
+}
+
+RailPlatform& RailStationManager::addTrack(RailStation& station)
+{
+    auto& track = m_platforms.emplace_back();
+    track.stationId = station.id;
+    track.id = m_nextPlatformId++;
+    station.platforms.push_back(track.id);
+    track.name = std::to_string(station.platforms.size()) + u8" 道";
+    return track;
+}
+
+void RailStationManager::splitManualTrack(int segment, const RailNetwork& net, const RailSplitResult& result)
+{
+    for (auto& track : m_platforms)
+    {
+        if (!track.manual)
+            continue;
+        for (auto it = track.spans.begin(); it != track.spans.end(); ++it)
+            if (it->segmentId == segment)
+            {
+                *it = {result.firstSegmentId,0,net.segment(result.firstSegmentId)->cachedLength};
+                track.spans.insert(it+1,StationSpan{result.secondSegmentId,0,net.segment(result.secondSegmentId)->cachedLength});
+                break;
+            }
+    }
+}
+
 RailStationId RailStationManager::createStation(RailAnchorId anchorId, const std::string& name)
 {
 	RailStation station;
@@ -320,7 +382,10 @@ const RailPlatform* RailStationManager::firstPlatform(RailStationId stationId) c
 	{
 		return nullptr;
 	}
-	return platform(targetStation->platforms.front());
+	for (auto id : targetStation->platforms)
+        if (const auto* track = platform(id); track && track->anchorId != InvalidRailAnchorId)
+            return track;
+    return nullptr;
 }
 
 RailAnchorId RailStationManager::anchorForStation(RailStationId stationId) const

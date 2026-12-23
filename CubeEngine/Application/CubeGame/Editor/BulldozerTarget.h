@@ -1,25 +1,18 @@
 #pragma once
 
-#include "CubeGame/Rail/RailInspectTarget.h"
-#include "CubeGame/LayoutVegetation.h"
-#include "Math/vec2.h"
-
+#include "BuilderPicking.h"
 #include <string>
 
 namespace tzw {
 
-class GamePart;
+class ScenerySystem;
 
-struct BulldozerTarget
+struct BulldozerTarget : BuilderPicking::WorldHit
 {
-	static BulldozerTarget pick(vec2 screenPos);
+	static BulldozerTarget pick(vec2 screenPos, int context);
+	static BulldozerTarget resolve(BuilderPicking::WorldHit hit, const ScenerySystem* system, int context);
 	std::string label() const;
 	bool demolish() const;
-
-	PlantTarget plant;
-	GamePart* part = nullptr;
-	RailInspectTarget railObject;
-	RailSegmentId track = InvalidRailSegmentId;
 };
 
 } // namespace tzw

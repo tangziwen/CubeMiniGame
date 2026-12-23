@@ -77,7 +77,8 @@ bool resolveControlPointPosition(const RailLineControlPoint& controlPoint, const
 	RailAnchorId anchorId = InvalidRailAnchorId;
 	if (controlPoint.kind == RailLineControlPointKind::Station)
 	{
-		anchorId = stationManager.anchorForStation(controlPoint.stationId);
+		const auto* track = stationManager.platform(controlPoint.resolvedPlatform);
+        anchorId = track ? track->anchorId : stationManager.anchorForStation(controlPoint.stationId);
 	}
 	else
 	{
@@ -415,7 +416,8 @@ bool RailLineRemoveControlPointBillboard::resolvePosition(const RailLineControlP
 	RailAnchorId anchorId = InvalidRailAnchorId;
 	if (controlPoint.kind == RailLineControlPointKind::Station)
 	{
-		anchorId = stationManager.anchorForStation(controlPoint.stationId);
+		const auto* track = stationManager.platform(controlPoint.resolvedPlatform);
+        anchorId = track ? track->anchorId : stationManager.anchorForStation(controlPoint.stationId);
 	}
 	else
 	{

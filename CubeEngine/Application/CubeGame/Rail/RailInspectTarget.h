@@ -14,6 +14,7 @@ enum class RailInspectTargetKind
 	Train,
 	Station,
 	RoutePoint,
+	Track,
 };
 
 constexpr uint32_t RailInspectPickCategory = 1u << 8;
@@ -25,6 +26,9 @@ struct RailInspectTarget
 	RailStationId stationId = InvalidRailStationId;
 	RailRoutePointId routePointId = InvalidRailRoutePointId;
 
+	RailSegmentId segmentId = InvalidRailSegmentId;
+
+	static RailInspectTarget track(RailSegmentId id);
 	static RailInspectTarget train(RailTrainId trainId);
 	static RailInspectTarget station(RailStationId stationId);
 	static RailInspectTarget routePoint(RailRoutePointId routePointId);

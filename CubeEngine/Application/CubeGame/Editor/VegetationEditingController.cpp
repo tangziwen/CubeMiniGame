@@ -45,7 +45,15 @@ void VegetationEditingController::beginStroke(PlantKind kind, const vec3& ground
     m_cellSize = 1.f / std::sqrt(density(kind));
     ++m_seed;
     m_painting = true;
-    paintSegment(ground, ground, terrain, plants);
+    m_releasePending = false;
+    m_sample = 0;
+    m_toNext = std::max(.1f, pathStep);
+    if (mode == Mode::Erase)
+        plants.eraseStroke(ground, ground, radius);
+    else if (mode == Mode::Path)
+        plantSample(ground, mixBits(m_seed), terrain, plants);
+    else
+        paintSegment(ground, ground, terrain, plants);
 }
 
 void VegetationEditingController::extendStroke(const vec3& ground, const TerrainEditSystem& terrain, LayoutVegetation& plants)
@@ -57,6 +65,24 @@ void VegetationEditingController::extendStroke(const vec3& ground, const Terrain
     const float travel = std::hypot(delta.x, delta.z);
     if (travel < 0.001f)
         return;
+    if (mode == Mode::Erase)
+    {
+        plants.eraseStroke(start, ground, radius);
+        m_lastGround = ground;
+        return;
+    }
+    if (mode == Mode::Path)
+    {
+        // Carry the unused distance across events so bends and frame rate do not restart spacing.
+        while (m_toNext <= travel + .00001f)
+        {
+            plantSample(start + delta * (m_toNext / travel), mixBits(m_seed + ++m_sample), terrain, plants);
+            m_toNext += std::max(.1f, pathStep);
+        }
+        m_toNext -= travel;
+        m_lastGround = ground;
+        return;
+    }
     // Bound the cell search to a narrow strip even for a long diagonal drag.
     const int steps = std::max(1, static_cast<int>(std::ceil(travel / radius)));
     for (int i = 1; i <= steps; ++i)
@@ -65,6 +91,16 @@ void VegetationEditingController::extendStroke(const vec3& ground, const Terrain
         paintSegment(m_lastGround, next, terrain, plants);
         m_lastGround = next;
     }
+}
+
+void VegetationEditingController::plantSample(vec3 point, uint32_t seed,
+    const TerrainEditSystem& terrain, LayoutVegetation& plants)
+{
+    if (!plants.canPlant(point, spacing) || !terrain.surfaceHeightNear(point, radius, point.y))
+        return;
+    const PlantKind kind = mixed ? (cellOffset(seed ^ 0xfab2e31u) < treeFraction ? PlantKind::Tree : PlantKind::Grass)
+                                 : m_kind;
+    plants.plant(kind, point);
 }
 
 void VegetationEditingController::paintSegment(const vec3& start, const vec3& end,
@@ -93,11 +129,8 @@ void VegetationEditingController::paintSegment(const vec3& start, const vec3& en
             if (dx * dx + dz * dz > radius * radius)
                 continue;
             point.y = center.y;
-            if (terrain.surfaceHeightNear(point, radius, point.y))
-            {
-                plants.plant(m_kind, point);
-                m_paintedCells.insert(key);
-            }
+            plantSample(point, seed, terrain, plants);
+            m_paintedCells.insert(key);
         }
     }
 }
@@ -105,12 +138,13 @@ void VegetationEditingController::paintSegment(const vec3& start, const vec3& en
 void VegetationEditingController::endStroke()
 {
     m_painting = false;
+    m_releasePending = false;
     m_paintedCells.clear();
 }
 
 bool VegetationEditingController::handlePrimaryClick(const EditorState& state, vec2 cursor)
 {
-    if (state.module != EditorModuleId::Vegetation)
+    if (state.mode() != EditorMode::PlaceVegetation)
         return false;
     if (!BuilderPicking::acceptsWorldPointer(cursor))
         return true;
@@ -118,14 +152,15 @@ bool VegetationEditingController::handlePrimaryClick(const EditorState& state, v
     auto* plants = world->vegetation();
     auto* terrain = world->getTerrainEditSystem();
     vec3 ground;
-    if (!plants || !plants->isAvailable(state.plantKind) || !terrain || !BuilderPicking::pickTerrain(*terrain, cursor, ground))
+    if (!plants || (mode != Mode::Erase && !plants->isAvailable(state.plantKind)) ||
+        !terrain || !BuilderPicking::pickTerrain(*terrain, cursor, ground))
     {
         NotificationSystem::shared()->push(u8"请指向可放置植被的地表", NotificationLevel::Warning);
         return true;
     }
-    if (brushMode)
+    if (mode != Mode::Single)
         beginStroke(state.plantKind, ground, *terrain, *plants);
-    else
+    else if (plants->canPlant(ground, spacing))
         plants->plant(state.plantKind, ground);
     return true;
 }
@@ -137,7 +172,7 @@ void VegetationEditingController::dragTo(const EditorState& state, vec2 cursor)
     auto* world = GameWorld::shared();
     auto* terrain = world->getTerrainEditSystem();
     vec3 ground;
-    if (state.module == EditorModuleId::Vegetation && state.plantKind == m_kind && brushMode
+    if (state.mode() == EditorMode::PlaceVegetation && state.plantKind == m_kind && mode != Mode::Single
         && GameState::shared()->getPlayerMode() == PlayerMode::Builder && !GameUISystem::shared()->isNeedShowWindow()
         && world->getCurrentState() == GAME_STATE_RUNNING && terrain && world->vegetation()
         && BuilderPicking::pickTerrain(*terrain, cursor, ground))
@@ -153,22 +188,34 @@ void VegetationEditingController::updatePreview(const EditorState& state)
     auto* terrain = world->getTerrainEditSystem();
     if (!plants)
     {
+        m_previewVisible = false;
         endStroke();
         return;
     }
     auto* root = world->getMainRoot();
     vec3 ground;
-    const bool hover = state.module == EditorModuleId::Vegetation && world->getCurrentState() == GAME_STATE_RUNNING
+    const bool hover = state.mode() == EditorMode::PlaceVegetation && world->getCurrentState() == GAME_STATE_RUNNING
         && terrain && root && BuilderPicking::pickTerrain(*terrain, Engine::shared()->getMousePos(), ground);
-    plants->updatePreview(state.plantKind, hover && !brushMode ? &ground : nullptr);
-    if (hover && brushMode)
-        TerrainBrushPreview::ensure(root, PreviewName)->updateSurfaceRing(ground, radius, *terrain);
+    const bool single = mode == Mode::Single;
+    const bool path = mode == Mode::Path;
+    const auto sample = mixed && path ?
+        (cellOffset(mixBits(m_seed + 1) ^ 0xfab2e31u) < treeFraction ? PlantKind::Tree : PlantKind::Grass) :
+        state.plantKind;
+    const bool preview = hover && (single || (path && !m_painting)) && plants->canPlant(ground, spacing);
+    m_previewVisible = hover && (!single || spacing > 0 || preview);
+    plants->updatePreview(sample, preview ? &ground : nullptr);
+    if (hover && (!single || spacing > 0))
+    {
+        const float extent = path ? pathStep : single ? spacing : radius;
+        TerrainBrushPreview::ensure(root, PreviewName)->updateSurfaceRing(ground, extent, *terrain, mode == Mode::Erase);
+    }
     else if (auto* ring = TerrainBrushPreview::find(root, PreviewName))
         ring->setIsVisible(false);
-    if (!hover || !brushMode || !Engine::shared()->getMouseButton(TZW_MOUSE_BUTTON_LEFT))
+    // Only queued move/release events advance a stroke. Sampling the live cursor here
+    // would jump ahead of those events, then retrace part of the path.
+    if (!hover || single || m_releasePending)
         endStroke();
-    else if (m_painting)
-        extendStroke(ground, *terrain, *plants);
+    m_releasePending = m_painting && !Engine::shared()->getMouseButton(TZW_MOUSE_BUTTON_LEFT);
 }
 
 } // namespace tzw

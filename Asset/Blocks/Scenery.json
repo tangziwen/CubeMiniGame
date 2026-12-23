@@ -1,0 +1,85 @@
+[
+    {"Id":"cube","Name":"方块","Icon":2,"Pieces": [
+        {"Shape":"Box","Size":[0.5,0.5,0.5]}]},
+    {"Id":"half","Name":"半砖","Icon":20,"Pieces": [
+        {"Shape":"Box","Size":[0.5,0.25,0.5]}]},
+    {"Id":"slab","Name":"薄板","Icon":21,"Pieces": [
+        {"Shape":"Box","Size":[0.5,0.125,0.5]}]},
+    {"Id":"wedge","Name":"斜坡","Icon":22,"Pieces": [
+        {"Shape":"Wedge","Size":[0.5,0.5,0.5]}]},
+    {"Id":"column","Name":"圆柱","Icon":23,"Pieces": [
+        {"Shape":"Cylinder","Size":[0.5,1,0.5]}]},
+    {"Id":"beam","Category":"Structure","Name":"横梁","Icon":24,"Pieces": [
+        {"Shape":"Box","Size":[2,0.25,0.25]}]},
+    {"Id":"wall","Category":"Structure","Name":"墙板","Icon":35,"Pieces": [
+        {"Shape":"Box","Size":[2,1,0.125]}],
+        "Sockets":[{"Type":"WallBase","Mate":"FloorEdge","Position":[0,0,0],"Yaw":180}]},
+    {"Id":"floor","Category":"Structure","Name":"楼板","GroupStarter":true,"Icon":21,"Pieces": [
+        {"Shape":"Box","Size":[2.25,0.125,2.25],"Color":[0.48,0.36,0.27]}],
+        "Sockets":[
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[0,0.125,-1],"Yaw":180},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[0,0.125,1],"Yaw":0},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[-1,0.125,0],"Yaw":-90},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[1,0.125,0],"Yaw":90}
+        ]},
+    {"Id":"stationShell","Name":"站房壳","Icon":3,"Prop":true,"Members":[
+        {"Definition":"floor","Position":[0,0,0],"Yaw":0},
+        {"Definition":"wall","Position":[0,0.125,-1],"Yaw":0},
+        {"Definition":"wall","Position":[0,1.125,-1],"Yaw":0},
+        {"Definition":"wall","Position":[-1,0.125,0],"Yaw":90},
+        {"Definition":"wall","Position":[-1,1.125,0],"Yaw":90},
+        {"Definition":"wall","Position":[1,0.125,0],"Yaw":90},
+        {"Definition":"wall","Position":[1,1.125,0],"Yaw":90},
+        {"Definition":"beam","Position":[0,1.875,1],"Yaw":0},
+        {"Definition":"floor","Position":[0,2.125,0],"Yaw":0}
+    ]},
+    {"Id":"picket","Name":"木围栏","Icon":25,"Prop":true,"Pieces": [
+        {"Shape":"Box","Size":[0.1,1.04,0.14],"Center":[-0.85,0.52,0],"Color":[0.27,0.12,0.05]},
+        {"Shape":"Box","Size":[0.1,1.04,0.14],"Center":[0.85,0.52,0],"Color":[0.27,0.12,0.05]},
+        {"Shape":"Box","Size":[1.6,0.115,0.075],"Center":[0,0.3,0],"Color":[0.58,0.28,0.1]},
+        {"Shape":"Box","Size":[1.6,0.115,0.075],"Center":[0,0.78,0],"Color":[0.58,0.28,0.1]},
+        {"Shape":"Box","Size":[0.13,0.88,0.065],"Center":[-0.6,0.51,0.07],"Color":[0.93,0.83,0.57]},
+        {"Shape":"Box","Size":[0.13,0.88,0.065],"Center":[-0.3,0.51,0.07],"Color":[0.93,0.83,0.57]},
+        {"Shape":"Box","Size":[0.13,0.88,0.065],"Center":[0,0.51,0.07],"Color":[0.93,0.83,0.57]},
+        {"Shape":"Box","Size":[0.13,0.88,0.065],"Center":[0.3,0.51,0.07],"Color":[0.93,0.83,0.57]},
+        {"Shape":"Box","Size":[0.13,0.88,0.065],"Center":[0.6,0.51,0.07],"Color":[0.93,0.83,0.57]}
+    ], "Sockets":[{"Type":"Fence","Position":[-0.9,0.52,0],"Yaw":-90},{"Type":"Fence","Position":[0.9,0.52,0],"Yaw":90}]},
+    {"Id":"short","Name":"短围栏","Icon":25,"Prop":true,"Pieces": [
+        {"Shape":"Box","Size":[0.1,1.04,0.14],"Center":[-0.35,0.52,0],"Color":[0.27,0.12,0.05]},
+        {"Shape":"Box","Size":[0.1,1.04,0.14],"Center":[0.35,0.52,0],"Color":[0.27,0.12,0.05]},
+        {"Shape":"Box","Size":[0.6,0.115,0.075],"Center":[0,0.3,0],"Color":[0.58,0.28,0.1]},
+        {"Shape":"Box","Size":[0.6,0.115,0.075],"Center":[0,0.78,0],"Color":[0.58,0.28,0.1]}
+    ], "Sockets":[{"Type":"Fence","Position":[-0.4,0.52,0],"Yaw":-90},{"Type":"Fence","Position":[0.4,0.52,0],"Yaw":90}]},
+    {"Id":"bench","Name":"长椅","Icon":26,"Prop":true,"Pieces": [
+        {"Shape":"Box","Size":[0.09,0.45,0.48],"Center":[-0.55,0.225,0],"Color":[0.11,0.16,0.17]},
+        {"Shape":"Box","Size":[0.09,0.45,0.48],"Center":[0.55,0.225,0],"Color":[0.11,0.16,0.17]},
+        {"Shape":"Box","Size":[0.07,0.53,0.07],"Center":[-0.55,0.68,-0.2],"Color":[0.11,0.16,0.17]},
+        {"Shape":"Box","Size":[0.07,0.53,0.07],"Center":[0.55,0.68,-0.2],"Color":[0.11,0.16,0.17]},
+        {"Shape":"Box","Size":[1.52,0.06,0.147],"Center":[0,0.46,-0.16],"Color":[0.58,0.28,0.1]},
+        {"Shape":"Box","Size":[1.52,0.06,0.147],"Center":[0,0.46,0],"Color":[0.58,0.28,0.1]},
+        {"Shape":"Box","Size":[1.52,0.06,0.147],"Center":[0,0.46,0.16],"Color":[0.58,0.28,0.1]},
+        {"Shape":"Box","Size":[1.52,0.135,0.045],"Center":[0,0.68,-0.145],"Color":[0.58,0.28,0.1]},
+        {"Shape":"Box","Size":[1.52,0.135,0.045],"Center":[0,0.85,-0.145],"Color":[0.58,0.28,0.1]}]},
+    {"Id":"lamp","Name":"庭院灯","Icon":27,"Prop":true,"Pieces": [
+        {"Shape":"Box","Size":[0.35,0.25,0.35],"Color":[0.11,0.16,0.17]},
+        {"Shape":"Cylinder","Size":[0.1,1.86,0.1],"Center":[0,1.18,0],"Color":[0.11,0.16,0.17]},
+        {"Shape":"Box","Size":[0.35,0.055,0.35],"Center":[0,2.12,0],"Color":[0.11,0.16,0.17]},
+        {"Shape":"Box","Size":[0.275,0.39,0.275],"Center":[0,2.34,0],"Color":[1,0.78,0.34]},
+        {"Shape":"Box","Size":[0.4,0.08,0.4],"Center":[0,2.56,0],"Color":[0.11,0.16,0.17]},
+        {"Shape":"Box","Size":[0.21,0.09,0.21],"Center":[0,2.64,0],"Color":[0.11,0.16,0.17]}]},
+    {"Id":"deck","StationEdges":[1.6],"HalfLength":1.2,"Category":"Structure","Name":"站台段","GroupStarter":true,"Icon":36,"Prop":true,"Pieces": [
+        {"Shape":"Box","Size":[2.4,0.26,1.62],"Color":[0.68,0.62,0.48]},
+        {"Shape":"Box","Size":[2.4,0.08,1.72],"Center":[0,0.3,0],"Color":[0.9,0.87,0.73]},
+        {"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,0.72],"Color":[1,0.64,0.08]}
+    ], "Sockets":[{"Type":"Deck","Position":[-1.2,0.2,0],"Yaw":-90},{"Type":"Deck","Position":[1.2,0.2,0],"Yaw":90}]},
+    {"Id":"seat","Name":"座椅","Icon":33,"Prop":true,"Pieces": [
+        {"Shape":"Model","Size":[0.65,1,0.8],"Path":"Blocks/ControlSeat/ControlSeat.tzw"}]},
+    {"Id":"sidePlatform","Category":"Station","Name":"侧式月台","Icon":36,"Prop":true,"Pieces":[{"Shape":"Box","Size":[2.4,0.26,1.62],"Color":[0.68,0.62,0.48]},{"Shape":"Box","Size":[2.4,0.08,1.72],"Center":[0,0.3,0],"Color":[0.9,0.87,0.73]},{"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,0.72],"Color":[1,0.64,0.08]}],"GroupStarter":true,"StationEdges":[1.6],"HalfLength":1.2,"Sockets":[{"Type":"Deck","Position":[-1.2,0.2,0],"Yaw":-90},{"Type":"Deck","Position":[1.2,0.2,0],"Yaw":90}]},
+    {"Id":"island","Category":"Station","Name":"岛式月台","Icon":36,"Prop":true,"Pieces":[{"Shape":"Box","Size":[2.4,0.26,1.62],"Color":[0.68,0.62,0.48]},{"Shape":"Box","Size":[2.4,0.08,1.72],"Center":[0,0.3,0],"Color":[0.9,0.87,0.73]},{"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,0.72],"Color":[1,0.64,0.08]},{"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,-0.72],"Color":[1,0.64,0.08]}],"GroupStarter":true,"StationEdges":[-1.6,1.6],"HalfLength":1.2,"Sockets":[{"Type":"Deck","Position":[-1.2,0.2,0],"Yaw":-90},{"Type":"Deck","Position":[1.2,0.2,0],"Yaw":90}]},
+    {"Id":"sideTrack","Category":"Station","Name":"单轨侧式","Icon":36,"Prop":true,"Pieces":[{"Shape":"Box","Size":[2.4,0.26,1.62],"Color":[0.68,0.62,0.48]},{"Shape":"Box","Size":[2.4,0.08,1.72],"Center":[0,0.3,0],"Color":[0.9,0.87,0.73]},{"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,0.72],"Color":[1,0.64,0.08]}],"GroupStarter":true,"StationEdges":[1.6],"HalfLength":1.2,"Sockets":[{"Type":"Deck","Position":[-1.2,0.2,0],"Yaw":-90},{"Type":"Deck","Position":[1.2,0.2,0],"Yaw":90}],"TrackKit":true},
+    {"Id":"islandTrack","Category":"Station","Name":"双轨岛式","Icon":36,"Prop":true,"Pieces":[{"Shape":"Box","Size":[2.4,0.26,1.62],"Color":[0.68,0.62,0.48]},{"Shape":"Box","Size":[2.4,0.08,1.72],"Center":[0,0.3,0],"Color":[0.9,0.87,0.73]},{"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,0.72],"Color":[1,0.64,0.08]},{"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,-0.72],"Color":[1,0.64,0.08]}],"GroupStarter":true,"StationEdges":[-1.6,1.6],"HalfLength":1.2,"Sockets":[{"Type":"Deck","Position":[-1.2,0.2,0],"Yaw":-90},{"Type":"Deck","Position":[1.2,0.2,0],"Yaw":90}],"TrackKit":true},
+    {"Id":"betweenDecks","Category":"Station","Name":"双侧单轨","Icon":36,"Prop":true,"Pieces":[{"Shape":"Box","Size":[2.4,0.26,1.62],"Center":[0,0.13,-1.6],"Color":[0.68,0.62,0.48]},{"Shape":"Box","Size":[2.4,0.08,1.72],"Center":[0,0.3,-1.6],"Color":[0.9,0.87,0.73]},{"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,-0.8800000000000001],"Color":[1,0.64,0.08]},{"Shape":"Box","Size":[2.4,0.26,1.62],"Center":[0,0.13,1.6],"Color":[0.68,0.62,0.48]},{"Shape":"Box","Size":[2.4,0.08,1.72],"Center":[0,0.3,1.6],"Color":[0.9,0.87,0.73]},{"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,0.8800000000000001],"Color":[1,0.64,0.08]}],"GroupStarter":true,"StationEdges":[0],"HalfLength":1.2,"Sockets":[{"Type":"Deck","Position":[-1.2,0.2,0],"Yaw":-90},{"Type":"Deck","Position":[1.2,0.2,0],"Yaw":90}],"TrackKit":true},
+    {"Id":"endDeck","Category":"Station","Name":"月台端部","Icon":36,"Prop":true,"Pieces":[{"Shape":"Box","Size":[2.4,0.26,1.62],"Color":[0.68,0.62,0.48]},{"Shape":"Box","Size":[2.4,0.08,1.72],"Center":[0,0.3,0],"Color":[0.9,0.87,0.73]},{"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,0.72],"Color":[1,0.64,0.08]},{"Shape":"Box","Size":[0.06,0.62,1.6],"Center":[1.12,0.64,0],"Color":[0.23,0.26,0.3]}]},
+    {"Id":"canopy","Category":"Station","Name":"站台雨棚","Icon":3,"Prop":true,"Pieces":[{"Shape":"Box","Size":[0.09,1.95,0.09],"Center":[-0.95,0.975,0],"Color":[0.23,0.26,0.3]},{"Shape":"Box","Size":[0.09,1.95,0.09],"Center":[0.95,0.975,0],"Color":[0.23,0.26,0.3]},{"Shape":"Box","Size":[2.4,0.11,1.65],"Center":[0,2,0],"Color":[0.19,0.43,0.48]}]},
+    {"Id":"stationSign","Category":"Station","Name":"站名牌","Icon":33,"Prop":true,"Pieces":[{"Shape":"Box","Size":[0.06,1.35,0.06],"Center":[-0.48,0.68,0],"Color":[0.23,0.26,0.3]},{"Shape":"Box","Size":[0.06,1.35,0.06],"Center":[0.48,0.68,0],"Color":[0.23,0.26,0.3]},{"Shape":"Box","Size":[1.15,0.39,0.08],"Center":[0,1.29,0],"Color":[0.08,0.27,0.5]},{"Shape":"Box","Size":[0.85,0.045,0.09],"Center":[0,1.29,0],"Color":[0.96,0.93,0.83]}]}
+]

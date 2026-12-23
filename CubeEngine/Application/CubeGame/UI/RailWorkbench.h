@@ -2,10 +2,14 @@
 #include "2D/GUITitledFrame.h"
 #include "CubeGame/Editor/EditorController.h"
 #include "CubeGame/Rail/RailTrain.h"
+#include "CubeGame/WorldStorage.h"
+#include <utility>
+#include <vector>
 
 namespace tzw
 {
 class InspectPanel;
+class LabelNew;
 class RailWorkbench
 {
   public:
@@ -14,16 +18,14 @@ class RailWorkbench
     void parameters(GUIWindow& fields);
     void update(bool visible);
     void reset();
+    bool stopFollowing();
+    void updateView();
     void invalidate()
     {
         m_lines->invalidate();
         m_trains->invalidate();
     }
-    void refreshRunningTrains()
-    {
-        if (m_trainsOpen)
-            m_trains->invalidate();
-    }
+    void refreshRunningTrains();
     void setChangeAction(std::function<void()> action)
     {
         m_lines->setChangeAction(action);
@@ -39,6 +41,12 @@ class RailWorkbench
     GUIWindow* m_lines = GUIWindow::create(u8"线路", {320, 420}, GUIDock::Top, 1110);
     GUIWindow* m_trains = GUIWindow::create(u8"车辆", {300, 380}, GUIDock::TopRight, 1120);
     bool m_linesOpen = false, m_trainsOpen = false, m_creating = false;
+    void follow(int id, bool cab);
+    CameraBookmarks m_savedCamera;
+    int m_follow = InvalidRailTrainId;
+    bool m_cab = false;
+    unsigned m_revision = 0;
     int m_carriages = 0;
+    std::vector<std::pair<RailTrainId, LabelNew*>> m_trainStatus;
 };
 }

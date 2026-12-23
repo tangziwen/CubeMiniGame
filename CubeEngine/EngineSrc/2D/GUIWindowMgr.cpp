@@ -213,7 +213,14 @@ void GUIWindowMgr::arrangeWindows()
     {
         if (!w->m_docked || !w->getIsVisible() || w->getParent() != m_layer)
             continue;
-        if (w->m_moved)
+        if (w->m_tooltip)
+        {
+            const vec2 size = w->getOuterContentSize();
+            const vec2 pos = w->m_anchor.origin(size, Engine::shared()->winSize());
+            w->setPos2D(pos);
+            occupied.push_back({pos, size});
+        }
+        else if (w->m_moved)
             occupied.push_back({w->getPos2D(), w->getOuterContentSize()});
         else
             docked.push_back(w);
@@ -314,7 +321,7 @@ bool GUIWindowMgr::onScroll(vec2 offset)
     auto* w = hit(WorldGuiProjector::screenToGui(Engine::shared()->getMousePos()));
     if (!w || !w->m_layoutEnabled)
         return false;
-    if (offset.y != 0)
+    if (offset.y != 0 && !w->m_tooltip)
         w->scroll(offset.y > 0 ? -2 : 2);
     return true;
 }

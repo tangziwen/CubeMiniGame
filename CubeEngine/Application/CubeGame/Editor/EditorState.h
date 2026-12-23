@@ -5,14 +5,28 @@
 
 namespace tzw {
 
-enum class EditorModuleId
+enum class EditorMode
 {
 	None,
-	Terrain,
-	Rail,
-	Placement,
-	Vegetation,
+	PlaceObject,
+	EditTerrain,
+	EditRailway,
+	PlaceVegetation,
 	Bulldozer,
+	AssignToGroup,
+	MoveObject,
+	DuplicateObject,
+	SampleObject,
+
+	GroupInspect,
+	GroupPlaceObject,
+	GroupRemovePart,
+	GroupMovePart,
+	GroupDuplicatePart,
+	GroupSetPivot,
+	GroupSamplePart,
+    StationLayTrack,
+    StationIncludeTrack,
 };
 
 enum class TerrainToolAction
@@ -27,6 +41,9 @@ enum class TerrainToolAction
 	CarveBox,
 	RaiseBox,
 	PaintSurface,
+	Slope,
+	Water,
+	RemoveWater,
 };
 
 enum class RailEditDomain
@@ -104,27 +121,59 @@ inline bool operator!=(const RailEditorState& left, const RailEditorState& right
 
 struct EditorState
 {
-	EditorModuleId module = EditorModuleId::None;
 	TerrainToolAction terrainAction = TerrainToolAction::None;
 	RailEditorState rail;
 	PlantKind plantKind = PlantKind::Tree;
 
-	void clear()
+	EditorMode mode() const { return m_mode; }
+	bool inGroup() const { return isGroupMode(m_mode); }
+	int groupId() const { return m_groupId; }
+	bool canInspect() const { return m_mode == EditorMode::None || m_mode == EditorMode::GroupInspect; }
+	bool isRemoving() const { return m_mode == EditorMode::Bulldozer || m_mode == EditorMode::GroupRemovePart; }
+	bool isPlacing() const { return m_mode == EditorMode::PlaceObject || m_mode == EditorMode::GroupPlaceObject; }
+	bool isMoving() const { return m_mode == EditorMode::MoveObject || m_mode == EditorMode::GroupMovePart; }
+	bool isCopying() const { return m_mode == EditorMode::DuplicateObject || m_mode == EditorMode::GroupDuplicatePart; }
+	bool isSampling() const { return m_mode == EditorMode::SampleObject || m_mode == EditorMode::GroupSamplePart; }
+	bool isTransforming() const { return isMoving() || isCopying() || m_mode == EditorMode::GroupSetPivot; }
+	bool isTerrainActive() const { return m_mode == EditorMode::EditTerrain && terrainAction != TerrainToolAction::None; }
+	bool isRailActive() const { return (m_mode == EditorMode::EditRailway || m_mode == EditorMode::StationLayTrack) && rail.isActive(); }
+
+	// Changing tools never crosses the world/group boundary.
+	bool setMode(EditorMode next)
 	{
-		module = EditorModuleId::None;
+		if (inGroup() != isGroupMode(next))
+			return false;
+		m_mode = next;
 		terrainAction = TerrainToolAction::None;
-		rail = RailEditorState();
+		rail = {};
+		return true;
 	}
 
-	bool isTerrainActive() const
+	void clear() { setMode(inGroup() ? EditorMode::GroupInspect : EditorMode::None); }
+
+private:
+	friend class SceneryEditingController;
+	static bool isGroupMode(EditorMode mode)
 	{
-		return module == EditorModuleId::Terrain && terrainAction != TerrainToolAction::None;
+		switch (mode)
+		{
+		case EditorMode::GroupInspect:
+		case EditorMode::GroupPlaceObject:
+		case EditorMode::GroupRemovePart:
+		case EditorMode::GroupMovePart:
+		case EditorMode::GroupDuplicatePart:
+		case EditorMode::GroupSetPivot:
+		case EditorMode::GroupSamplePart:
+        case EditorMode::StationLayTrack:
+        case EditorMode::StationIncludeTrack:
+			return true;
+		default:
+			return false;
+		}
 	}
 
-	bool isRailActive() const
-	{
-		return module == EditorModuleId::Rail && rail.isActive();
-	}
+	EditorMode m_mode = EditorMode::None;
+	int m_groupId = 0;
 };
 
 } // namespace tzw

@@ -64,7 +64,7 @@ void GUIWindow::setContentSize(const vec2 &contentSize)
 
 vec2 GUIWindow::getOuterContentSize()
 {
-    return getContentSize() + vec2(0,TitleHeight);
+    return getContentSize() + vec2(0, m_tooltip ? 0.f : TitleHeight);
 }
 
 GUIWindow::~GUIWindow()
@@ -79,6 +79,11 @@ void GUIWindow::setIsVisible(bool visible)
         return;
     if (!visible)
         GUIWindowMgr::shared()->releaseInput(this);
+    if (m_tooltip)
+    {
+        m_openTime = m_hoverTime = 0;
+        m_tooltip->setIsVisible(false);
+    }
     Drawable2D::setIsVisible(visible);
     m_layoutDirty = true;
     if (m_docked)

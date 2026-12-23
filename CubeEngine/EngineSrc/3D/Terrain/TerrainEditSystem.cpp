@@ -443,6 +443,10 @@ TerrainEditResult TerrainEditSystem::applySurfaceBrush(const TerrainSurfaceBrush
 			case TerrainSurfaceTool::Flatten:
 				target = (brush.targetHeight - offset.y) / step;
 				break;
+			case TerrainSurfaceTool::Slope:
+				target = (brush.targetHeight - offset.y) / step + (x - center.x) * brush.gradient.x
+					+ (z - center.z) * brush.gradient.y;
+				break;
 			case TerrainSurfaceTool::Smooth:
 			{
 				float sum = 0;
@@ -466,7 +470,9 @@ TerrainEditResult TerrainEditSystem::applySurfaceBrush(const TerrainSurfaceBrush
 			case TerrainSurfaceTool::Lower: target -= 1.0f; break;
 			default: break;
 			}
-			const float weight = std::clamp(brush.strength, 0.f, 1.f) * (1.f - distance / radius);
+			const float edge = std::clamp(brush.hardness, 0.f, 1.f);
+			const float falloff = edge >= 1.f ? 1.f : std::min(1.f, (1.f - distance / radius) / (1.f - edge));
+			const float weight = std::clamp(brush.strength, 0.f, 1.f) * falloff;
 			const float next = std::clamp(lerpDensity(oldHeight, target, weight), 0.f, m_map->heightVoxels() - 1.f);
 			if (std::abs(next - oldHeight) < 0.5f / 127.f)
 			{

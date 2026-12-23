@@ -8,7 +8,6 @@ namespace tzw {
 
 namespace
 {
-constexpr float TrainCarSpacing = 1.25f;
 constexpr float StationDwellSeconds = 5.0f;
 constexpr float StopTriggerEpsilon = 0.02f;
 constexpr float StopCooldownDistance = 0.25f;
@@ -59,7 +58,7 @@ bool RailTrainManager::assignLine(RailTrainId trainId, RailLineId lineId, const 
 {
 	RailTrain* targetTrain = train(trainId);
 	const RailLine* targetLine = lineManager.line(lineId);
-	if (!targetTrain || !targetLine || !targetLine->isUsable)
+	if (!targetTrain || !targetLine)
 	{
 		return false;
 	}
@@ -68,7 +67,7 @@ bool RailTrainManager::assignLine(RailTrainId trainId, RailLineId lineId, const 
 	targetTrain->placementMode = RailTrainPlacementMode::OnLine;
 	targetTrain->headDistance = 0.0f;
 	targetTrain->direction = 1;
-	targetTrain->active = true;
+	targetTrain->active = targetLine->isUsable;
 	targetTrain->isManuallyStopped = false;
 	targetTrain->isDwelling = false;
 	targetTrain->dwellRemainingSeconds = 0.0f;
@@ -107,7 +106,8 @@ void RailTrainManager::update(float deltaSeconds, const RailLineManager& lineMan
 		}
 
 		const RailLine* targetLine = lineManager.line(targetTrain.lineId);
-		if (!targetLine || !targetLine->isUsable || targetLine->totalLength <= 0.0001f)
+		if (!targetLine || !targetLine->isUsable || targetLine->totalLength <= 0.0001f ||
+            targetLine->totalLength <= targetTrain.carriageCount * RailChassis::Pitch)
 		{
 			targetTrain.active = false;
 			targetTrain.isDwelling = false;
@@ -115,8 +115,9 @@ void RailTrainManager::update(float deltaSeconds, const RailLineManager& lineMan
 		}
 
 		if (targetTrain.isManuallyStopped)
-		{
-			continue;
+        {
+            targetTrain.active = false;
+            continue;
 		}
 
 		if (targetTrain.isDwelling)
@@ -129,10 +130,7 @@ void RailTrainManager::update(float deltaSeconds, const RailLineManager& lineMan
 			continue;
 		}
 
-		if (!targetTrain.active)
-		{
-			continue;
-		}
+        targetTrain.active = true;
 
 		if (targetTrain.lastStoppedStationId != InvalidRailStationId
 			&& std::fabs(targetTrain.headDistance - targetTrain.lastStopDistance) > StopCooldownDistance)
@@ -158,12 +156,10 @@ void RailTrainManager::update(float deltaSeconds, const RailLineManager& lineMan
 		else if (newDistance > targetLine->totalLength)
 		{
 			newDistance = targetLine->totalLength;
-			targetTrain.direction = -1;
 		}
 		else if (newDistance < 0.0f)
 		{
 			newDistance = 0.0f;
-			targetTrain.direction = 1;
 		}
 
 		StationStopCandidate stop = findNextStationStop(targetTrain, *targetLine, stationManager,
@@ -177,6 +173,14 @@ void RailTrainManager::update(float deltaSeconds, const RailLineManager& lineMan
 		{
 			targetTrain.headDistance = newDistance;
 		}
+        // Detect an arrival in the incoming direction before turning back.
+        if (!targetLine->isLoop)
+        {
+            if (targetTrain.headDistance >= targetLine->totalLength)
+                targetTrain.direction = -1;
+            else if (targetTrain.headDistance <= 0)
+                targetTrain.direction = 1;
+        }
 	}
 }
 
@@ -190,7 +194,7 @@ void RailTrainManager::updateWorldPoses(const RailNetwork& network, const RailLi
 		}
 
 		const RailLine* targetLine = lineManager.line(targetTrain.lineId);
-		if (!targetLine || !targetLine->isUsable)
+		if (!targetLine || !targetLine->isUsable || targetLine->totalLength <= targetTrain.carriageCount * RailChassis::Pitch)
 		{
 			continue;
 		}
@@ -201,45 +205,42 @@ void RailTrainManager::updateWorldPoses(const RailNetwork& network, const RailLi
 			targetTrain.carPoses.resize(carCount);
 		}
 
-		for (int i = 0; i < carCount; ++i)
-		{
-			float distance = targetTrain.headDistance - TrainCarSpacing * static_cast<float>(i) * static_cast<float>(targetTrain.direction);
-			if (targetLine->isLoop)
-			{
-				while (distance < 0.0f)
-				{
-					distance += targetLine->totalLength;
-				}
-				while (distance > targetLine->totalLength)
-				{
-					distance -= targetLine->totalLength;
-				}
-			}
-			else
-			{
-				distance = std::max(0.0f, std::min(distance, targetLine->totalLength));
-			}
-
-			RailLineSample sample = lineManager.sampleLine(network, *targetLine, distance);
-			if (!sample.valid)
-			{
-				continue;
-			}
-
-			if (targetTrain.direction < 0)
-			{
-				sample.tangent = -sample.tangent;
-			}
-
-			targetTrain.carPoses[i].valid = true;
-			targetTrain.carPoses[i].position = sample.position;
-			targetTrain.carPoses[i].tangent = sample.tangent;
-		}
-
-		if (!targetTrain.carPoses.empty() && targetTrain.carPoses.front().valid)
-		{
-			targetTrain.pose = targetTrain.carPoses.front();
-		}
+        const float total = targetLine->totalLength;
+        const float span = RailChassis::Pitch * targetTrain.carriageCount;
+        // Keep the physical order through a reversal. The leading end changes, the consist does not flip.
+        const float front = targetLine->isLoop ? targetTrain.headDistance :
+            span + targetTrain.headDistance * (total - span) / total;
+        auto sample = [&](float distance)
+        {
+            if (targetLine->isLoop)
+            {
+                distance = std::fmod(distance,total);
+                if (distance < 0)
+                    distance += total;
+            }
+            RailLineSample result = lineManager.sampleLine(network,*targetLine,distance);
+            if (!targetLine->isLoop)
+                result.position += result.tangent * (distance - std::clamp(distance,0.f,total));
+            return result;
+        };
+        for (int i = 0; i < carCount; ++i)
+        {
+            const float distance = front - RailChassis::Pitch * i;
+            auto& car = targetTrain.carPoses[i];
+            const auto center = sample(distance);
+            car.valid = center.valid;
+            if (!car.valid)
+                continue;
+            car.frontBogie = sample(distance + RailChassis::Wheelbase*.5f).position;
+            car.rearBogie = sample(distance - RailChassis::Wheelbase*.5f).position;
+            car.frontCoupler = sample(distance + RailChassis::Pitch*.5f).position;
+            car.rearCoupler = sample(distance - RailChassis::Pitch*.5f).position;
+            car.position = (car.frontBogie+car.rearBogie)*.5f;
+            car.tangent = safeNormalized(car.frontBogie-car.rearBogie,center.tangent);
+        }
+        targetTrain.pose = targetTrain.direction > 0 ? targetTrain.carPoses.front() : targetTrain.carPoses.back();
+        if (targetTrain.direction < 0)
+            targetTrain.pose.tangent = -targetTrain.pose.tangent;
 	}
 }
 
@@ -254,7 +255,11 @@ void RailTrainManager::refreshAfterLineRebuild(const RailLineManager& lineManage
 			targetTrain.isDwelling = false;
 			continue;
 		}
-		clampTrainToLine(targetTrain, *targetLine);
+        targetTrain.active = !targetTrain.isManuallyStopped;
+        if (targetTrain.isDwelling && std::none_of(targetLine->controlPoints.begin(),targetLine->controlPoints.end(),
+            [&](const RailLineControlPoint& point){ return point.resolvedPlatform == targetTrain.dwellingPlatformId; }))
+            targetTrain.isDwelling = false;
+        clampTrainToLine(targetTrain, *targetLine);
 	}
 }
 
@@ -351,7 +356,7 @@ RailTrainManager::StationStopCandidate RailTrainManager::findNextStationStop(con
 			continue;
 		}
 
-		const RailPlatform* platform = stationManager.firstPlatform(controlPoint.stationId);
+		const RailPlatform* platform = stationManager.platform(controlPoint.resolvedPlatform);
 		if (!platform)
 		{
 			continue;

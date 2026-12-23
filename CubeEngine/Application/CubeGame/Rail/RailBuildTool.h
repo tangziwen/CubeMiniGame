@@ -6,6 +6,7 @@
 namespace tzw {
 
 enum class PlacementMode;
+class ScenerySystem;
 
 enum class RailBuildMode
 {
@@ -35,10 +36,13 @@ class RailBuildTool
 {
 public:
 	void bind(RailNetwork* network, RailAnchorManager* anchorManager, const RailConfig* config);
-	void setMode(RailBuildMode mode);
+	void setScenery(const ScenerySystem* scenery) { m_scenery = scenery; }
+    void setMode(RailBuildMode mode);
 	RailBuildMode mode() const;
 	bool hasPendingAnchor() const;
 	void clearPending();
+    int lastBuilt() const { return m_built; }
+    void bindStations(RailStationManager* stations) { m_stations = stations; }
 	bool handlePrimaryClick(PlacementMode placementMode);
 	void handleSecondaryClick();
 	bool pickSegment(PlacementMode placementMode, RailSegmentId& outSegmentId) const;
@@ -52,7 +56,10 @@ private:
 	bool canResolveAnchorToNode(const RailBuildAnchor& anchor) const;
 	bool resolveAnchorToNode(const RailBuildAnchor& anchor, RailNodeId& outNodeId);
 
-	RailNetwork* m_network = nullptr;
+	const ScenerySystem* m_scenery = nullptr;
+    RailStationManager* m_stations = nullptr;
+    int m_built = InvalidRailSegmentId;
+    RailNetwork* m_network = nullptr;
 	RailAnchorManager* m_anchorManager = nullptr;
 	const RailConfig* m_config = nullptr;
 	RailBuildMode m_mode = RailBuildMode::None;

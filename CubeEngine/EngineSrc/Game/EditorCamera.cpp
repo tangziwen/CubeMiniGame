@@ -91,7 +91,7 @@ bool EditorCamera::onMouseMove(vec2 pos)
 		return true;
 	m_dragStarted = true;
 	m_oldMousePos = pos;
-	if (m_dragButton == TZW_MOUSE_BUTTON_MIDDLE)
+	if (m_dragButton == TZW_MOUSE_BUTTON_RIGHT)
 	{
 		orbit(delta.x * kMouseDegreesPerPixel, -delta.y * kMouseDegreesPerPixel);
 	}

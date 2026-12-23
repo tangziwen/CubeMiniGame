@@ -79,6 +79,7 @@ class RailNetwork
 {
 public:
 	RailNetwork();
+    unsigned revision() const { return m_revision; }
 
 	RailNodeId createNode(const vec3& position, const vec3& preferredTangent = vec3(1.0f, 0.0f, 0.0f),
 		bool isConnectable = true);
@@ -101,9 +102,10 @@ public:
 	void deleteIsolatedOrdinaryNodes();
 	void clear();
 
-private:
 	RailSegmentId createSegmentWithTangents(RailNodeId startNode, RailNodeId endNode,
 		const vec3& startTangent, const vec3& endTangent);
+
+private:
 	bool deleteSegmentInternal(RailSegmentId segmentId, bool cleanupIsolatedNodes);
 	bool deleteNodeIfIsolated(RailNodeId nodeId);
 	void attachSegmentToNode(RailNodeId nodeId, RailSegmentId segmentId);
@@ -115,7 +117,8 @@ private:
 
 	std::unordered_map<RailNodeId, std::unique_ptr<RailNode>> m_nodes;
 	std::unordered_map<RailSegmentId, RailSegment> m_segments;
-	RailNodeId m_nextNodeId = 1;
+	unsigned m_revision = 0;
+    RailNodeId m_nextNodeId = 1;
 	RailSegmentId m_nextSegmentId = 1;
 };
 

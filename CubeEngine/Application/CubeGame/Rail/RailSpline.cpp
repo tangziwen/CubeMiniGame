@@ -90,6 +90,12 @@ vec3 RailSpline::tangentByDistance(float distance) const
 	return safeNormalized(tangentByT(tByDistance(distance)), chord);
 }
 
+vec3 RailSpline::intervalTangent(float start, float end, bool atEnd) const
+{
+    const float low = tByDistance(start), high = tByDistance(end);
+    return tangentByT(atEnd ? high : low) * (high - low);
+}
+
 RailSplineNearestPoint RailSpline::nearestPoint(const vec3& point, int sampleCount) const
 {
 	RailSplineNearestPoint result;

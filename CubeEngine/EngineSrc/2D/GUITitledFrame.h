@@ -17,6 +17,12 @@ class GUIWindow : public GUIFrame, public EventListener
     static GUIWindow* create(std::string title, vec4 color, vec2 size);
     static GUIWindow* create(std::string title, vec2 size);
     static GUIWindow* create(std::string title, vec2 preferredSize, GUIDock dock, int priority);
+    static GUIWindow* createToolbar(GUIAnchor anchor, vec2 buttonSize, int priority);
+    void setToolbarOffset(vec2 offset);
+    // Declare the tab buttons before the item buttons in a toolbar.
+    void addToolTab(std::string id, std::string caption, std::function<void()> action, bool selected);
+    Button& addTool(std::string id, std::string caption, std::function<void()> action, bool selected,
+                    Texture* atlas, vec2 uv0, vec2 uv1, std::string tip);
     GUIWindow();
     ~GUIWindow() override;
     GUIWindow(const GUIWindow&) = delete;
@@ -100,6 +106,8 @@ class GUIWindow : public GUIFrame, public EventListener
     void enableLayout();
     void refreshContent();
     void layoutContent();
+    void layoutTools();
+    void updateTools(float dt);
     void scroll(int delta);
     bool contains(vec2 pos);
     Button* buttonAt(vec2 pos);
@@ -129,6 +137,13 @@ class GUIWindow : public GUIFrame, public EventListener
     GUIFlowLayout m_layout;
     std::function<void(GUIWindow&)> m_content;
     std::function<void()> m_changed;
+    GUIAnchor m_anchor;
+    vec2 m_buttonSize;
+    int m_toolTabs = 0;
+    GUIFrame* m_tooltip = nullptr;
+    LabelNew* m_tipText = nullptr;
+    std::string m_hoverId;
+    float m_hoverTime = 0, m_openTime = 0;
     GUIDock m_dock = GUIDock::Center;
     vec2 m_preferredSize, m_viewport;
     float m_minimumWidth = 0;

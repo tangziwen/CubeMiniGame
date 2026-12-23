@@ -2,39 +2,37 @@
 
 #include "CubeGame/BuildingSystem.h"
 #include "CubeGame/GameWorld.h"
+#include "CubeGame/ScenerySystem.h"
 #include "CubeGame/Rail/RailSystem.h"
-#include "3D/Terrain/TerrainEditSystem.h"
-#include "Scene/ScenePickingSystem.h"
 
 namespace tzw {
 
-BulldozerTarget BulldozerTarget::pick(vec2 screenPos)
+BulldozerTarget BulldozerTarget::pick(vec2 screenPos, int context)
 {
-	BulldozerTarget target;
-	Ray ray;
-	float distance;
-	if (!ScenePickingSystem::makeScreenRay(screenPos, ray, &distance))
-		return target;
-	auto world = GameWorld::shared();
-	vec3 surface;
-	if (auto terrain = world->getTerrainEditSystem())
-	{
-		if (terrain->raycast(ray.origin(), ray.direction(), distance, surface))
-			distance = surface.distance(ray.origin()) + 0.05f;
-	}
-	if (auto rail = world->railSystem())
-	{
-		target.track = rail->pickTrack(ray, distance);
-		rail->pickInspectTarget(ray, target.railObject, distance);
-	}
-	if (auto* vegetation = world->vegetation())
-		target.plant = vegetation->pick(ray, distance);
-	target.part = BuildingSystem::shared()->pickPart(ray, distance);
-	return target;
+	return resolve(BuilderPicking::pickWorld(screenPos), GameWorld::shared()->scenery(), context);
+}
+
+BulldozerTarget BulldozerTarget::resolve(BuilderPicking::WorldHit hit, const ScenerySystem* system, int context)
+{
+	hit.scenery = system ? system->resolveTarget(hit.scenery, context) : 0;
+	if (context && !hit.scenery)
+		return {};
+	return {hit};
 }
 
 std::string BulldozerTarget::label() const
 {
+	if (scenery)
+	{
+		auto* system = GameWorld::shared()->scenery();
+		const auto* node = system->find(scenery);
+		if (!node)
+			return {};
+		if (node->station)
+            return u8"拆除车站 " + node->name + u8" · 保留铁路";
+        return node->isGroup() ? u8"拆除整组 " + node->name + u8" · " +
+			std::to_string(system->childCount(scenery)) + u8" 件" : u8"拆除 " + node->name;
+	}
 	if (part)
 		return u8"拆除零件 " + part->getName();
 	if (plant.index >= 0)
@@ -47,15 +45,17 @@ std::string BulldozerTarget::label() const
 		return u8"拆除站点 #" + std::to_string(railObject.stationId);
 	case RailInspectTargetKind::RoutePoint:
 		return u8"拆除路点 #" + std::to_string(railObject.routePointId);
+	case RailInspectTargetKind::Track:
+		return u8"拆除轨道 #" + std::to_string(railObject.segmentId) + GameWorld::shared()->railSystem()->trackImpact(railObject.segmentId);
 	default:
-		if (track != InvalidRailSegmentId)
-			return u8"拆除轨道及其附属站点和路点 #" + std::to_string(track);
 		return {};
 	}
 }
 
 bool BulldozerTarget::demolish() const
 {
+	if (scenery)
+		return GameWorld::shared()->scenery()->remove(scenery);
 	if (part)
 	{
 		BuildingSystem::shared()->removePart(part);
@@ -67,11 +67,7 @@ bool BulldozerTarget::demolish() const
 		return vegetation && vegetation->remove(plant);
 	}
 	auto rail = GameWorld::shared()->railSystem();
-	if (!rail)
-		return false;
-	if (railObject.isValid())
-		return rail->deleteObject(railObject);
-	return track != InvalidRailSegmentId && rail->deleteTrack(track);
+	return rail && railObject.isValid() && rail->deleteObject(railObject);
 }
 
 } // namespace tzw

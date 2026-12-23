@@ -20,6 +20,9 @@ public:
     ~Button() override;
     void setCaption(const std::string& text);
     void setIcon(Texture* texture, vec2 uv0={0,0}, vec2 uv1={1,1});
+    void setToolStyle(bool selected, const std::string& tip);
+    void updateToolStyle(bool hover, bool pressed);
+    const std::string& tip() const { return m_tip; }
     void fitCaptionToFrame() { m_fitCaption=true; fitCaption(); }
     static Button * create(std::string str, Font* font = nullptr);
     static Button * create(vec4 color,vec2 Size);
@@ -47,6 +50,8 @@ private:
     void fitCaption();
     Sprite* m_icon=nullptr;
     bool m_fitCaption=false;
+    bool m_tool = false, m_selected = false;
+    std::string m_tip;
     float m_captionInset=4, m_captionEndInset=3;
     void init();
     void adjustBorders();

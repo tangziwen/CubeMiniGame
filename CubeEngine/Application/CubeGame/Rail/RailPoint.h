@@ -60,12 +60,24 @@ private:
 	RailAnchorId m_nextAnchorId = 1;
 };
 
+struct StationSpan
+{
+    RailSegmentId segmentId = InvalidRailSegmentId;
+    float begin = 0, end = 0;
+};
+
 struct RailPlatform
 {
 	RailPlatformId id = InvalidRailPlatformId;
 	RailStationId stationId = InvalidRailStationId;
 	std::string name;
 	RailAnchorId anchorId = InvalidRailAnchorId;
+    // Stable logical track, even when temporarily disconnected.
+    int edgeMember = 0, edgeIndex = 0;
+    float stopRatio = .5f;
+    std::vector<StationSpan> spans;
+    float length() const;
+    bool manual = false;
 };
 
 struct RailStation
@@ -73,12 +85,19 @@ struct RailStation
 	RailStationId id = InvalidRailStationId;
 	std::string name;
 	std::vector<RailPlatformId> platforms;
+    int groupId = 0;
 };
 
 class RailStationManager
 {
 public:
-	RailStationId createStation(RailAnchorId anchorId, const std::string& name = "");
+	RailStation* forGroup(int group);
+    void reserveStationId(int id);
+    const RailStation* forGroup(int group) const;
+    RailStation& addGroup(int group, const std::string& name);
+    RailPlatform& addTrack(RailStation& station);
+    void splitManualTrack(int segment, const RailNetwork& net, const RailSplitResult& result);
+    RailStationId createStation(RailAnchorId anchorId, const std::string& name = "");
 	bool unserializeStation(const RailStation& station);
 	bool unserializePlatform(const RailPlatform& platform);
 	bool deleteStation(RailStationId stationId, RailAnchorManager& anchorManager);

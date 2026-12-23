@@ -1,5 +1,6 @@
 #include "GUITitledFrame.h"
 #include "GUIWindowMgr.h"
+#include "WorldGuiProjector.h"
 #include "Engine/Engine.h"
 #include "Event/EventMgr.h"
 #include "Font/FontMgr.h"
@@ -35,6 +36,108 @@ GUIWindow* GUIWindow::create(std::string title, vec2 size, GUIDock dock, int pri
         layer->addChild(w);
     return w;
 }
+GUIWindow* GUIWindow::createToolbar(GUIAnchor anchor, vec2 buttonSize, int priority)
+{
+    auto* w = create("", buttonSize, GUIDock::Center, priority);
+    w->m_anchor = anchor;
+    w->m_buttonSize = buttonSize;
+    w->setIsDragable(false);
+    w->setColor(vec4(0, 0, 0, 0));
+    w->m_labelFrame->setIsVisible(false);
+    for (GUIFrame* border : w->m_borders)
+        border->setIsVisible(false);
+    w->m_tooltip = GUIFrame::create(vec4(.09f,.11f,.14f,.97f));
+    w->m_tooltip->setCornerRadius(8);
+    w->m_tooltip->setLocalPriority(50);
+    w->m_tooltip->setIsVisible(false);
+    w->m_tipText = LabelNew::create(FontMgr::shared()->getSmallFont());
+    w->m_tipText->setPos2D(9, 9);
+    w->m_tooltip->addChild(w->m_tipText);
+    w->addChild(w->m_tooltip);
+    return w;
+}
+
+void GUIWindow::setToolbarOffset(vec2 offset)
+{
+    if (offset.x != m_anchor.offset.x || offset.y != m_anchor.offset.y)
+    {
+        m_anchor.offset = offset;
+        m_layoutDirty = true;
+    }
+}
+
+void GUIWindow::addToolTab(std::string id, std::string caption, std::function<void()> action, bool selected)
+{
+    auto& tab = addButton(id, caption, action);
+    tab.setToolStyle(selected, {});
+    ++m_toolTabs;
+}
+
+Button& GUIWindow::addTool(std::string id, std::string caption, std::function<void()> action, bool selected,
+                           Texture* atlas, vec2 uv0, vec2 uv1, std::string tip)
+{
+    auto& button = addButton(id, caption, action);
+    button.setToolStyle(selected, tip);
+    button.setIcon(atlas, uv0, uv1);
+    return button;
+}
+
+void GUIWindow::layoutTools()
+{
+    const int count = static_cast<int>(m_order.size());
+    const float width = m_viewport.x - 20;
+    const auto layout = m_toolTabs ? layoutTabbedToolbar(m_toolTabs, count - m_toolTabs, m_buttonSize, width)
+                                   : layoutToolbar(count, m_buttonSize, width);
+    setContentSize(layout.size);
+    for (size_t i = 0; i < m_order.size(); ++i)
+    {
+        auto* button = static_cast<Button*>(m_order[i]->widget);
+        button->setContentSize(layout.buttons[i].size);
+        button->setPos2D(layout.buttons[i].origin);
+    }
+    GUIWindowMgr::shared()->arrangeWindows();
+    m_layoutDirty = false;
+}
+
+void GUIWindow::updateTools(float dt)
+{
+    if (m_openTime < .12f)
+    {
+        m_openTime = std::min(.12f, m_openTime + dt);
+        const float t = 1.f - m_openTime / .12f;
+        const vec2 pos = m_anchor.origin(getContentSize(), m_viewport);
+        setPos2D(pos.x, pos.y + (m_anchor.position.y > .5f ? 8 : -8) * t * t);
+    }
+    const vec2 mouse = WorldGuiProjector::screenToGui(Engine::shared()->getMousePos());
+    Button* hover = buttonAt(mouse);
+    for (Child* child : m_order)
+    {
+        auto* button = static_cast<Button*>(child->widget);
+        button->updateToolStyle(button == hover, GUIWindowMgr::shared()->hasPointerCapture());
+    }
+    std::string id = hover ? hover->getName() : "";
+    if (id != m_hoverId)
+    {
+        m_hoverTime = 0;
+        m_hoverId = id;
+    }
+    m_hoverTime += dt;
+    bool show = hover && !hover->tip().empty() && m_hoverTime > .35f;
+    if (show)
+    {
+        if (m_tipText->getString() != hover->tip())
+        {
+            m_tipText->setString(hover->tip());
+            m_tooltip->setContentSize(m_tipText->getContentSize() + vec2(18, 14));
+        }
+        const vec2 size = m_tooltip->getContentSize();
+        const float x = std::clamp(hover->getWorldPos2D().x + (hover->getFrameSize().x - size.x) * .5f,
+                                   0.f, std::max(0.f, m_viewport.x - size.x));
+        m_tooltip->setPos2D(x - getWorldPos2D().x, m_anchor.position.y > .5f ? -size.y - 6 : getContentSize().y + 5);
+    }
+    m_tooltip->setIsVisible(show);
+}
+
 void GUIWindow::enableLayout()
 {
     if (m_layoutEnabled)
@@ -256,8 +359,15 @@ void GUIWindow::refreshContent()
     for (auto& entry : m_controls)
         entry.second.included = false;
     m_note = 0;
+    const bool wasTabbed = m_toolTabs > 0;
+    m_toolTabs = 0;
     stack();
     m_content(*this);
+    if (wasTabbed != (m_toolTabs > 0))
+    {
+        setCornerRadius(m_toolTabs ? 16.f : 0.f);
+        setColor(m_toolTabs ? vec4(.065f, .084f, .105f, .9f) : vec4(0, 0, 0, 0));
+    }
     for (auto it = m_controls.begin(); it != m_controls.end();)
     {
         if (it->second.included)
@@ -373,7 +483,7 @@ void GUIWindow::update(bool visible)
     setIsVisible(true);
     logicUpdate(0);
 }
-void GUIWindow::logicUpdate(float)
+void GUIWindow::logicUpdate(float dt)
 {
     if (!m_layoutEnabled || !getIsVisible())
         return;
@@ -385,6 +495,13 @@ void GUIWindow::logicUpdate(float)
     }
     if (m_dirty)
         refreshContent();
+    if (m_tooltip)
+    {
+        if (m_layoutDirty)
+            layoutTools();
+        updateTools(dt);
+        return;
+    }
     if (m_layoutDirty)
         layoutContent();
 }

@@ -11,6 +11,7 @@ public:
     GUIFrame();
     ~GUIFrame() override;
     virtual void setRenderRect();
+    void setCornerRadius(float radius);
     static GUIFrame * create(vec4 color,vec2 size);
     static GUIFrame * create(vec4 color);
     static GUIFrame * create(vec2 size);
@@ -21,6 +22,7 @@ public:
 	void setColor(vec3 color) override;
 protected:
     Mesh * m_mesh;
+    float m_cornerRadius = 0;
 };
 
 } // namespace tzw

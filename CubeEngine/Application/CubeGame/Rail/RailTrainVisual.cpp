@@ -14,7 +14,7 @@ namespace tzw {
 namespace
 {
 constexpr int TrainPickPriority = 30;
-const vec3 TrainCarPickHalfExtents(0.38f, 0.58f, 0.38f);
+const vec3 TrainCarPickHalfExtents(0.38f, 0.45f, RailChassis::BodyLength*.5f);
 
 bool containsTrain(const RailTrainManager& trainManager, RailTrainId trainId)
 {
@@ -98,7 +98,7 @@ void RailTrainVisualSet::sync(Node* sceneRoot, const RailNetwork& network, const
 			const vec3 carCenter = train.carPoses[i].position + vec3(0.0f, 0.35f, 0.0f);
 			car->setPos(carCenter);
 			Quaternion rotation;
-			rotation.fromDirection(vec3(train.carPoses[i].tangent.x, 0.0f, train.carPoses[i].tangent.z));
+			rotation.fromDirection(train.carPoses[i].tangent);
 			car->setRotateQ(rotation);
 			syncCarPickTarget(visual, i, carCenter, rotation);
 		}
@@ -194,7 +194,23 @@ void RailTrainVisualSet::ensureCarCount(TrainVisual& visual, int carCount)
 	while (static_cast<int>(visual.cars.size()) < carCount)
 	{
 		const bool isHead = visual.cars.empty();
-		auto car = new CubePrimitive(0.55f, 0.55f, isHead ? 0.95f : 0.85f, true);
+		auto car = new CubePrimitive(0.55f, 0.48f, RailChassis::BodyLength, true);
+        auto detail = [car](vec3 size, vec3 position, vec4 color)
+        {
+            auto* part = new CubePrimitive(size.x,size.y,size.z,true);
+            part->setPos(position);
+            part->setColor(color);
+            part->setIsAccpectOcTtree(false);
+            part->setIsHitable(false);
+            car->addChild(part,false);
+        };
+        for (float sign : {-1.f,1.f})
+        {
+            detail({.72f,.12f,.19f},{0,-.22f,sign*RailChassis::Wheelbase*.5f},vec4::fromRGB(46,53,59));
+            detail({.09f,.06f,.1f},{0,-.12f,sign*(RailChassis::Pitch*.5f-.05f)},vec4::fromRGB(47,51,53));
+            detail({.018f,.15f,.78f},{sign*.275f,.075f,0},vec4::fromRGB(29,59,75));
+        }
+        detail({.56f,.06f,1.09f},{0,.245f,0},vec4::fromRGB(207,213,207));
 		car->setIsAccpectOcTtree(false);
 		car->setIsHitable(false);
 		car->setColor(isHead ? vec4::fromRGB(220, 70, 60) : vec4::fromRGB(70, 120, 220));

@@ -5,7 +5,9 @@
 #include "Scene/ScenePickingSystem.h"
 #include "Utility/log/Log.h"
 
+#include "3D/Terrain/TerrainEditSystem.h"
 #include <cmath>
+#include <algorithm>
 
 namespace tzw {
 namespace
@@ -69,6 +71,8 @@ void LayoutVegetation::plant(PlantKind kind, const vec3& ground)
 {
     auto& group = m_groups[static_cast<size_t>(kind)];
     group.roots.push_back(ground);
+    index(ground);
+    ++m_revision;
     if (group.planted)
         group.planted->addInstance(plantInstance(ground, group.bounds));
 }
@@ -116,7 +120,97 @@ bool LayoutVegetation::remove(PlantTarget target)
     group.roots.erase(group.roots.begin() + target.index);
     if (group.planted)
         group.planted->removeInstance(target.index);
+    rebuildIndex();
+    ++m_revision;
     return true;
+}
+
+void LayoutVegetation::index(vec3 point)
+{
+    m_cells[{int(std::floor(point.x)), int(std::floor(point.z))}].emplace_back(point.x, point.z);
+}
+
+void LayoutVegetation::rebuildIndex()
+{
+    m_cells.clear();
+    for (const auto& group : m_groups)
+        for (const auto& root : group.roots)
+            index(root);
+}
+
+bool LayoutVegetation::canPlant(vec3 point, float spacing) const
+{
+    if (spacing <= 0)
+        return true;
+    for (int x = int(std::floor(point.x - spacing)); x <= int(std::floor(point.x + spacing)); ++x)
+        for (int z = int(std::floor(point.z - spacing)); z <= int(std::floor(point.z + spacing)); ++z)
+        {
+            auto it = m_cells.find({x, z});
+            if (it == m_cells.end())
+                continue;
+            for (const auto& root : it->second)
+            {
+                const float dx = root.x - point.x, dz = root.y - point.z;
+                if (dx * dx + dz * dz < spacing * spacing - 1.e-6f)
+                    return false;
+            }
+        }
+    return true;
+}
+
+void LayoutVegetation::rebuild(PlantGroup& group)
+{
+    ++m_revision;
+    if (!group.planted)
+        return;
+    group.planted->clearInstances();
+    for (const auto& root : group.roots)
+        group.planted->addInstance(plantInstance(root, group.bounds));
+}
+
+void LayoutVegetation::eraseStroke(vec3 start, vec3 end, float radius)
+{
+    const vec2 delta(end.x - start.x, end.z - start.z);
+    const float lengthSq = vec2::DotProduct(delta, delta);
+    const unsigned before = m_revision;
+    for (auto& group : m_groups)
+    {
+        auto retained = std::remove_if(group.roots.begin(), group.roots.end(), [&](vec3 point)
+        {
+            const vec2 offset(point.x - start.x, point.z - start.z);
+            const float t = lengthSq > 0 ? std::clamp(vec2::DotProduct(delta, offset) / lengthSq, 0.f, 1.f) : 0.f;
+            const vec2 d = offset - delta * t;
+            return vec2::DotProduct(d, d) <= radius * radius;
+        });
+        if (retained != group.roots.end())
+        {
+            group.roots.erase(retained, group.roots.end());
+            rebuild(group);
+        }
+    }
+    if (before != m_revision)
+        rebuildIndex();
+}
+
+void LayoutVegetation::followSurface(const TerrainEditSystem& terrain, vec3 center, float radius, float reach)
+{
+    for (auto& group : m_groups)
+    {
+        bool changed = false;
+        for (auto& root : group.roots)
+        {
+            const float dx = root.x - center.x, dz = root.z - center.z;
+            float height;
+            if (dx * dx + dz * dz <= radius * radius && std::abs(root.y - center.y) <= reach &&
+                terrain.surfaceHeightNear(root, reach, height) && std::abs(height - root.y) > .001f)
+            {
+                root.y = height;
+                changed = true;
+            }
+        }
+        if (changed)
+            rebuild(group);
+    }
 }
 
 void LayoutVegetation::serialize(rapidjson::Value& out, rapidjson::Document::AllocatorType& allocator) const
@@ -163,13 +257,9 @@ bool LayoutVegetation::unserialize(const rapidjson::Value& data)
     {
         auto& group = m_groups[i];
         group.roots = std::move(roots[i]);
-        if (group.planted)
-        {
-            group.planted->clearInstances();
-            for (const vec3& root : group.roots)
-                group.planted->addInstance(plantInstance(root, group.bounds));
-        }
+        rebuild(group);
     }
+    rebuildIndex();
     return true;
 }
 

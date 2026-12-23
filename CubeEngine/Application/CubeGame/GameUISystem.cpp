@@ -33,6 +33,7 @@
 #include "UI/InventoryUI.h"
 #include "2D/NotificationSystem.h"
 #include "UI/EditorPanel.h"
+#include "UI/BuilderToolbar.h"
 
 namespace tzw
 {
@@ -44,7 +45,7 @@ void GameUISystem::init()
     setStandaloneEventPriority(110);
     EventMgr::shared()->addStandaloneEventListener(this);
     m_entry = GUIWindow::create("CubeEngine", {240, 260}, GUIDock::Center, 1100);
-    m_toolbar = GUIWindow::create(u8"模型台", {315, 85}, GUIDock::Top, 1035);
+    m_toolbar = GUIWindow::createToolbar({{1,1}, {1,1}, {-14,-14}}, {58,54}, 1035);
     m_dialog = dialogFor(WindowType::MainMenu);
     m_loading = GUIWindow::create(u8"加载中", {320, 100}, GUIDock::Center, 1300);
     m_keyPrompt = GUIWindow::create(u8"绑定按键", {260, 85}, GUIDock::Center, 1290);
@@ -69,22 +70,24 @@ void GameUISystem::init()
             },
             0.1f));
     };
-    m_loadWorldUI->m_onCreate = [this](std::string name)
+    m_loadWorldUI->m_onCreate = [this](std::string name, bool automatic)
     {
         if (LoadingUI::shared()->isVisible())
             return;
         LoadingUI::shared()->show();
         TimerMgr::shared()->addTimer(new Timer(
-            [this, name]
+            [this, name, automatic]
             {
                 closeAllOpenedWindow();
-                GameWorld::shared()->loadGame(name);
+                GameWorld::shared()->loadGame(name, automatic);
                 WorkerThreadSystem::shared()->pushMainThreadOrder(WorkerJob([] { LoadingUI::shared()->hide(); }));
             },
             0.1f));
     };
-    GameState::shared()->onPlayerModeChanged = [this](PlayerMode)
+    GameState::shared()->onPlayerModeChanged = [this](PlayerMode mode)
     {
+        if (mode != PlayerMode::Builder)
+            m_editorPanel->leaveGroup(false);
         refreshCursorAndCrosshair();
     };
     m_fileBrowser->m_saveCallBack = [](std::string name)
@@ -96,8 +99,9 @@ void GameUISystem::init()
         BuildingSystem::shared()->loadVehicle(name);
     };
     buildEntryMenu();
-    m_toolbar->flow(86);
-    m_toolbar->addButton("visit", u8"走进场景",
+    BuilderToolbar::tool(*m_toolbar, 7, u8"镜头", u8"切换镜头与边缘滚动 · H 隐藏界面",
+                         [this] { m_editorPanel->toggleCamera(); });
+    BuilderToolbar::tool(*m_toolbar, 32, u8"漫步", u8"以画面中心为落脚点进入场景",
                          [this]
                          {
                              auto* player = GameWorld::shared()->getPlayer();
@@ -105,8 +109,8 @@ void GameUISystem::init()
                                  NotificationSystem::shared()->push(u8"请将画面中心对准可以落脚的地面",
                                                                     NotificationLevel::Warning);
                          });
-    m_toolbar->addButton("inventory", u8"背包", [this] { setWindowShow(WindowType::INVENTORY, true); });
-    m_toolbar->addButton("menu", u8"游戏菜单", [this] { openMainMenu(); });
+    BuilderToolbar::tool(*m_toolbar, 33, u8"背包", u8"打开物品与资源", [this] { setWindowShow(WindowType::INVENTORY, true); });
+    BuilderToolbar::tool(*m_toolbar, 34, u8"菜单", u8"保存、设置与退出", [this] { openMainMenu(); });
     m_graphCanvas.selectionChanged = [this]
     {
         m_dialog->invalidate();
@@ -144,7 +148,7 @@ void GameUISystem::onFrameUpdate(float delta)
     bool menu = isNeedShowWindow();
     bool unobstructed = !menu && !loading && !binding;
     m_entry->update(world->getCurrentState() == GAME_STATE_MAIN_MENU && unobstructed);
-    m_toolbar->update(builder && unobstructed);
+    m_toolbar->update(builder && unobstructed && !m_editorPanel->hidden());
     m_editorPanel->updateUI(builder && unobstructed);
     m_avatar->update(running && !builder && unobstructed);
     if (menu && (m_windows.back() == WindowType::WORLD_SETTING || m_windows.back() == WindowType::Console))

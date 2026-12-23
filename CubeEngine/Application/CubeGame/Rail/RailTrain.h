@@ -19,11 +19,19 @@ enum class RailTrainPlacementMode
 	Detached,
 };
 
+struct RailChassis
+{
+    static constexpr float Pitch = 1.25f;
+    static constexpr float Wheelbase = .64f;
+    static constexpr float BodyLength = 1.08f;
+};
+
 struct RailTrainPose
 {
 	bool valid = false;
 	vec3 position;
 	vec3 tangent = vec3(1.0f, 0.0f, 0.0f);
+    vec3 frontBogie, rearBogie, frontCoupler, rearCoupler;
 };
 
 struct RailTrainEvent

@@ -1,7 +1,7 @@
 #ifndef TZW_INSPECT_PANEL_H
 #define TZW_INSPECT_PANEL_H
 
-#include "CubeGame/Rail/RailInspectTarget.h"
+#include "CubeGame/Editor/BuilderPicking.h"
 
 #include "2D/GUITitledFrame.h"
 #include <string>
@@ -10,11 +10,14 @@ namespace tzw
 {
 
 class RailSystem;
+class EditorController;
 
 class InspectPanel
 {
 public:
-    InspectPanel();
+    explicit InspectPanel(EditorController& editor);
+    void setSceneryContent(std::function<void(GUIWindow&)> content) { m_sceneryContent = std::move(content); }
+    void inspect(const BuilderPicking::WorldHit& hit);
     void update(bool visible);
     void invalidate()
     {
@@ -33,6 +36,10 @@ public:
     void clearTarget(RailSystem* railSystem);
 
 private:
+    EditorController& m_editor;
+    std::function<void(GUIWindow&)> m_sceneryContent;
+    PlantTarget m_plant;
+    std::string m_partName;
     LabelNew* m_placementLabel = nullptr;
     LabelNew* m_runningLabel = nullptr;
     LabelNew* m_speedLabel = nullptr;
@@ -46,7 +53,7 @@ private:
     RailInspectTarget m_target;
     RailInspectTarget m_outlinedTarget;
     bool m_isOpen = false;
-    GUIWindow* m_panel = GUIWindow::create(u8"检查对象", {290, 320}, GUIDock::Right, 1140);
+    GUIWindow* m_panel = GUIWindow::create(u8"检查对象", {290, 410}, GUIDock::Right, 1140);
 };
 
 } // namespace tzw

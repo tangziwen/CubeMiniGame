@@ -21,6 +21,18 @@ struct GUILayoutRect
 {
     vec2 origin, size;
 };
+struct GUIAnchor
+{
+    vec2 position, pivot, offset;
+    vec2 origin(vec2 size, vec2 viewport) const;
+};
+struct GUIToolbarLayout
+{
+    vec2 size;
+    std::vector<GUILayoutRect> buttons;
+};
+GUIToolbarLayout layoutToolbar(int count, vec2 buttonSize, float availableWidth);
+GUIToolbarLayout layoutTabbedToolbar(int tabs, int items, vec2 itemSize, float availableWidth);
 struct GUIFlowCell
 {
     int row;

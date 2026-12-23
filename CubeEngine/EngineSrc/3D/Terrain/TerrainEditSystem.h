@@ -26,6 +26,7 @@ enum class TerrainSurfaceTool
 	Raise,
 	Lower,
 	Flatten,
+	Slope,
 	Smooth,
 	Paint,
 };
@@ -37,6 +38,8 @@ struct TerrainSurfaceBrush
 	float radius = 2.0f;
 	float strength = 0.5f;
 	float targetHeight = 0.0f;
+	vec2 gradient; // Height change per world unit along X and Z, measured from the stamp center.
+	float hardness = 0.f; // Radius fraction at full strength.
 	int materialIndex = 0;
 };
 

@@ -862,7 +862,7 @@ bool GameMap::serializeTerrainSnapshot(std::string manifestPath, std::string pag
 			&& writeBinaryValue(pageFile, materialSize)
 			&& writeBinaryData(pageFile, materialBytes.data(), materialBytes.size());
 	}
-	fclose(pageFile);
+	ok = fclose(pageFile) == 0 && ok;
 	if (!ok)
 	{
 		tlog("[error] failed to write terrain page data %s", pageDataPath.c_str());
@@ -879,9 +879,8 @@ bool GameMap::serializeTerrainSnapshot(std::string manifestPath, std::string pag
 	rapidjson::FileWriteStream manifestStream(manifestFile, manifestBuffer, sizeof(manifestBuffer));
 	rapidjson::PrettyWriter<rapidjson::FileWriteStream> writer(manifestStream);
 	writer.SetIndent('\t', 1);
-	doc.Accept(writer);
-	fclose(manifestFile);
-	return true;
+	const bool written = doc.Accept(writer) && ferror(manifestFile) == 0;
+	return fclose(manifestFile) == 0 && written;
 }
 
 bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string pageDataPath)

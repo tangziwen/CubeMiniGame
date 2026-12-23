@@ -1,4 +1,6 @@
 #include "GUIFrame.h"
+#include <algorithm>
+#include <cmath>
 #include "RetainedUISystem.h"
 #include "../Scene/SceneMgr.h"
 #include "GUIStyleMgr.h"
@@ -19,9 +21,37 @@ GUIFrame::~GUIFrame()
     RetainedUISystem::shared()->retireGeometry(m_mesh);
 }
 
+void GUIFrame::setCornerRadius(float radius)
+{
+    if (m_cornerRadius == radius)
+        return;
+    m_cornerRadius = radius;
+    setRenderRect();
+}
+
 void GUIFrame::setRenderRect()
 {
     m_mesh->clear();
+    const float r = std::min({m_cornerRadius, m_contentSize.x * .5f, m_contentSize.y * .5f});
+    if (r > 0)
+    {
+        const float w = m_contentSize.x, h = m_contentSize.y;
+        const vec2 corners[] = {{w-r, h-r}, {r, h-r}, {r, r}, {w-r, r}};
+        constexpr int steps = 6, count = 4 * (steps + 1);
+        m_mesh->addVertex(VertexData(vec3(w * .5f, h * .5f, -1), m_color));
+        for (int i = 0; i < count; ++i)
+        {
+            const int corner = i / (steps + 1);
+            const float angle = (corner + float(i % (steps + 1)) / steps) * 1.57079633f;
+            const vec2 p = corners[corner] + vec2(std::cos(angle), std::sin(angle)) * r;
+            m_mesh->addVertex(VertexData(vec3(p.x, p.y, -1), m_color));
+            m_mesh->addIndex(0);
+            m_mesh->addIndex(i + 1);
+            m_mesh->addIndex((i + 1) % count + 1);
+        }
+        m_mesh->finish();
+        return;
+    }
 	unsigned short indices[] = {
          0,1,2,  0,2,3,
     };

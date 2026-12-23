@@ -5,6 +5,55 @@
 
 namespace tzw
 {
+vec2 GUIAnchor::origin(vec2 size, vec2 viewport) const
+{
+    return {std::clamp(viewport.x * position.x - size.x * pivot.x + offset.x, 0.f, std::max(0.f, viewport.x - size.x)),
+            std::clamp(viewport.y * position.y - size.y * pivot.y + offset.y, 0.f, std::max(0.f, viewport.y - size.y))};
+}
+
+GUIToolbarLayout layoutToolbar(int count, vec2 buttonSize, float availableWidth)
+{
+    GUIToolbarLayout layout;
+    if (count <= 0)
+        return layout;
+    constexpr float gap = 6;
+    buttonSize.x = std::min(buttonSize.x, std::max(1.f, availableWidth));
+    const int columns = std::min(count, guiColumns(availableWidth, buttonSize.x, gap));
+    const int rows = (count + columns - 1) / columns;
+    layout.size = {columns * (buttonSize.x + gap) - gap, rows * (buttonSize.y + gap) - gap};
+    for (int i = 0; i < count; ++i)
+    {
+        const int row = i / columns;
+        const int n = std::min(columns, count - row * columns);
+        const float x = ((columns - n) * .5f + i % columns) * (buttonSize.x + gap);
+        layout.buttons.push_back({{x, (rows - row - 1) * (buttonSize.y + gap)}, buttonSize});
+    }
+    return layout;
+}
+
+GUIToolbarLayout layoutTabbedToolbar(int tabs, int items, vec2 itemSize, float availableWidth)
+{
+    const float padding = std::clamp((availableWidth - 1.f) * .5f, 0.f, 9.f);
+    const float inner = std::max(1.f, availableWidth - 2 * padding);
+    auto header = layoutToolbar(tabs, {102, 32}, inner);
+    auto grid = layoutToolbar(items, itemSize, inner);
+    const float width = std::max(header.size.x, grid.size.x);
+    const float gap = items && tabs ? 8.f : 0.f;
+    GUIToolbarLayout panel;
+    panel.size = {width + 2 * padding, header.size.y + gap + grid.size.y + 2 * padding};
+    for (auto tab : header.buttons)
+    {
+        tab.origin += vec2(padding + (width - header.size.x) * .5f, padding + grid.size.y + gap);
+        panel.buttons.push_back(tab);
+    }
+    for (auto item : grid.buttons)
+    {
+        item.origin += vec2(padding + (width - grid.size.x) * .5f, padding);
+        panel.buttons.push_back(item);
+    }
+    return panel;
+}
+
 GUIPopupLayout placeDropDown(GUILayoutRect anchor, vec2 viewport, int itemCount)
 {
     constexpr float rowHeight = 26;

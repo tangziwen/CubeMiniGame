@@ -77,12 +77,13 @@ bool RailLinePathfinder::rebuildLine(const RailNetwork& network, const RailAncho
 	for (RailLineControlPoint& controlPoint : line.controlPoints)
 	{
 		controlPoint.isResolved = false;
+        controlPoint.resolvedPlatform = InvalidRailPlatformId;
 		controlPoint.distanceOnLine = 0.0f;
 	}
 
 	if (line.controlPoints.size() < 2)
 	{
-		line.invalidReason = "Need at least 2 different stations";
+		line.invalidReason = u8"请至少选择两个不同的车站";
 		return false;
 	}
 
@@ -97,30 +98,94 @@ bool RailLinePathfinder::rebuildLine(const RailNetwork& network, const RailAncho
 	}
 	if (stationIds.size() < 2)
 	{
-		line.invalidReason = "Need at least 2 different stations";
+		line.invalidReason = u8"请至少选择两个不同的车站";
 		return false;
 	}
 
-	std::vector<RailAnchorId> anchorIds;
-	anchorIds.reserve(line.controlPoints.size());
-	for (RailLineControlPoint& controlPoint : line.controlPoints)
-	{
-		RailAnchorId anchorId = InvalidRailAnchorId;
-		std::string invalidReason;
-		if (!resolveControlPoint(anchorManager, stationManager, routePointManager, controlPoint,
-			anchorId, invalidReason))
-		{
-			line.invalidReason = invalidReason;
-			return false;
-		}
-		if (!anchorManager.isAnchorValid(network, anchorId))
-		{
-			line.invalidReason = "Control point anchor is invalid";
-			return false;
-		}
-		controlPoint.isResolved = true;
-		anchorIds.push_back(anchorId);
-	}
+    // Resolve the full sequence first. A locally nearest track may strand the next leg.
+    struct Choice
+    {
+        int anchor, platform, previous = -1;
+        float cost = 0;
+    };
+    std::vector<std::vector<Choice>> layers;
+    auto label = [&](const RailLineControlPoint& point)
+    {
+        if (point.kind == RailLineControlPointKind::Station)
+        {
+            const auto* station = stationManager.station(point.stationId);
+            return station ? station->name : std::string(u8"已拆除的车站");
+        }
+        const auto* route = routePointManager.routePoint(point.routePointId);
+        return route ? route->name : std::string(u8"已拆除的路点");
+    };
+    for (const auto& point : line.controlPoints)
+    {
+        bool connectedToTrack = false;
+        std::vector<Choice> row;
+        auto add = [&](int anchor, int platform)
+        {
+            if (!anchorManager.isAnchorValid(network,anchor))
+                return;
+            connectedToTrack = true;
+            Choice choice{anchor,platform};
+            if (!layers.empty())
+            {
+                for (int j = 0; j < int(layers.back().size()); ++j)
+                {
+                    const auto& prev = layers.back()[j];
+                    std::vector<RailLinePathStep> steps;
+                    float distance = 0;
+                    if (prev.anchor != anchor &&
+                        !buildPathBetween(network,anchorManager,prev.anchor,anchor,steps,distance))
+                        continue;
+                    if (choice.previous < 0 || prev.cost + distance < choice.cost)
+                    {
+                        choice.previous = j;
+                        choice.cost = prev.cost + distance;
+                    }
+                }
+                if (choice.previous < 0)
+                    return;
+            }
+            row.push_back(choice);
+        };
+        if (point.kind == RailLineControlPointKind::Station)
+        {
+            if (const auto* station = stationManager.station(point.stationId))
+                for (int id : station->platforms)
+                    if (point.requestedPlatform == InvalidRailPlatformId || point.requestedPlatform == id)
+                        if (auto* track = stationManager.platform(id))
+                            add(track->anchorId,id);
+        }
+        else
+            add(routePointManager.anchorForRoutePoint(point.routePointId),InvalidRailPlatformId);
+        if (row.empty())
+        {
+            if (connectedToTrack && !layers.empty())
+                line.invalidReason = label(line.controlPoints[layers.size()-1]) + u8" 到 " + label(point) + u8" 轨道不连通";
+            else if (point.kind != RailLineControlPointKind::Station)
+                line.invalidReason = label(point) + u8" · 路点不可用";
+            else
+                line.invalidReason = label(point) + (point.requestedPlatform == InvalidRailPlatformId ?
+                    u8" · 尚未接入轨道" : u8" · 指定股道未接通");
+            return false;
+        }
+        layers.push_back(row);
+    }
+    int index = 0;
+    for (int i = 1; i < int(layers.back().size()); ++i)
+        if (layers.back()[i].cost < layers.back()[index].cost)
+            index = i;
+    std::vector<RailAnchorId> anchorIds(layers.size());
+    for (int i = int(layers.size()) - 1; i >= 0; --i)
+    {
+        const auto& pick = layers[i][index];
+        anchorIds[i] = pick.anchor;
+        line.controlPoints[i].isResolved = true;
+        line.controlPoints[i].resolvedPlatform = pick.platform;
+        index = pick.previous;
+    }
 
 	line.isLoop = anchorIds.front() == anchorIds.back();
 	line.controlPoints.front().distanceOnLine = 0.0f;
@@ -139,7 +204,7 @@ bool RailLinePathfinder::rebuildLine(const RailNetwork& network, const RailAncho
 
 	if (line.pathSteps.empty() || line.totalLength <= 0.0001f)
 	{
-		line.invalidReason = "Empty rail path";
+		line.invalidReason = u8"线路没有有效行程";
 		return false;
 	}
 
@@ -347,37 +412,12 @@ std::unordered_map<RailNodeId, std::vector<RailLinePathfinder::AdjacentSegment>>
 	return adjacency;
 }
 
-bool RailLinePathfinder::resolveControlPoint(const RailAnchorManager& /*anchorManager*/,
-	const RailStationManager& stationManager, const RailRoutePointManager& routePointManager,
-	const RailLineControlPoint& controlPoint, RailAnchorId& outAnchorId, std::string& outInvalidReason) const
-{
-	outAnchorId = InvalidRailAnchorId;
-	if (controlPoint.kind == RailLineControlPointKind::Station)
-	{
-		outAnchorId = stationManager.anchorForStation(controlPoint.stationId);
-		if (outAnchorId == InvalidRailAnchorId)
-		{
-			outInvalidReason = "Missing station platform";
-			return false;
-		}
-		return true;
-	}
-
-	outAnchorId = routePointManager.anchorForRoutePoint(controlPoint.routePointId);
-	if (outAnchorId == InvalidRailAnchorId)
-	{
-		outInvalidReason = "Missing route point";
-		return false;
-	}
-	return true;
-}
-
 RailLineId RailLineManager::createLine()
 {
 	RailLine line;
 	line.id = m_nextLineId++;
 	line.name = "Line " + std::to_string(line.id);
-	line.invalidReason = "Need at least 2 different stations";
+	line.invalidReason = u8"请至少选择两个不同的车站";
 	m_lines.push_back(line);
 	m_selectedLineId = line.id;
 	return line.id;
@@ -393,11 +433,12 @@ bool RailLineManager::unserializeLine(const RailLine& line)
 	unserialized.pathSteps.clear();
 	unserialized.isLoop = false;
 	unserialized.isUsable = false;
-	unserialized.invalidReason = "Need at least 2 different stations";
+	unserialized.invalidReason = u8"请至少选择两个不同的车站";
 	unserialized.totalLength = 0.0f;
 	for (RailLineControlPoint& controlPoint : unserialized.controlPoints)
 	{
 		controlPoint.isResolved = false;
+        controlPoint.resolvedPlatform = InvalidRailPlatformId;
 		controlPoint.distanceOnLine = 0.0f;
 	}
 	m_lines.push_back(unserialized);

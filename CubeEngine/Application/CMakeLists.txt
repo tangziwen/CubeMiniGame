@@ -16,6 +16,13 @@ set(APP_SOURCES
     CubeGame/CannonPart.cpp
     CubeGame/ControlPart.cpp
     CubeGame/LayoutVegetation.cpp
+    CubeGame/WorldStorage.cpp
+    CubeGame/LayoutWater.cpp
+    CubeGame/ScenerySystem.cpp
+    CubeGame/SceneryVisuals.cpp
+    CubeGame/Editor/SceneryEditingController.cpp
+    CubeGame/Editor/SceneryGizmo.cpp
+    CubeGame/UI/BuilderToolbar.cpp
     CubeGame/CropSystem.cpp
     CubeGame/CubePlayer.cpp
     CubeGame/CylinderPart.cpp
@@ -91,6 +98,7 @@ set(APP_SOURCES
     CubeGame/Rail/RailPointNameBillboard.cpp
     CubeGame/Rail/RailSpline.cpp
     CubeGame/Rail/RailSystem.cpp
+    CubeGame/Rail/StationLayout.cpp
     CubeGame/Rail/RailTrain.cpp
     CubeGame/Rail/RailTrainVisual.cpp
     CubeGame/Rail/RailTrackMesh.cpp
@@ -184,6 +192,13 @@ set(APP_HEADERS
     CubeGame/ControlPart.h
     CubeGame/GameState.h
     CubeGame/LayoutVegetation.h
+    CubeGame/WorldStorage.h
+    CubeGame/LayoutWater.h
+    CubeGame/ScenerySystem.h
+    CubeGame/SceneryVisuals.h
+    CubeGame/Editor/SceneryEditingController.h
+    CubeGame/Editor/SceneryGizmo.h
+    CubeGame/UI/BuilderToolbar.h
     CubeGame/CropSystem.h
     CubeGame/CubePlayer.h
     CubeGame/CylinderPart.h

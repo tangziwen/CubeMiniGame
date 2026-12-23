@@ -83,7 +83,7 @@ class RailPointVisualSet
 {
 public:
 	void sync(Node* sceneRoot, const RailNetwork& network, const RailAnchorManager& anchorManager,
-		const RailStationManager& stationManager, const RailRoutePointManager& routePointManager);
+		const RailStationManager& stationManager, const RailRoutePointManager& routePointManager, bool showStations);
 	void clear();
 	void setStationOutline(RailStationId stationId, bool enabled, vec4 color);
 	void setRoutePointOutline(RailRoutePointId routePointId, bool enabled, vec4 color);
@@ -110,7 +110,7 @@ public:
 	void sync(Node* sceneRoot, const RailNetwork& network, const RailConfig& config,
 		const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
 		const RailRoutePointManager& routePointManager, const RailLineManager& lineManager,
-		const RailTrainManager& trainManager);
+		const RailTrainManager& trainManager, bool showStations);
 	void markDirty();
 	void clear();
 	void setTrainOutline(RailTrainId trainId, bool enabled, vec4 color);

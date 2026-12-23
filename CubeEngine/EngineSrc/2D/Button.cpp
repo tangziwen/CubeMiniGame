@@ -79,10 +79,46 @@ void Button::setCaption(const std::string& text)
     fitCaption();
 }
 
+void Button::setToolStyle(bool selected, const std::string& tip)
+{
+    m_tool = true;
+    m_selected = selected;
+    m_tip = tip;
+    for (GUIFrame* border : m_borders)
+        border->setIsVisible(false);
+    m_frameBG->setCornerRadius(12);
+    m_label->setColor(selected ? vec4(.14f,.16f,.2f,1) : vec4(1,1,1,1));
+    updateToolStyle(false, false);
+    fitCaption();
+}
+
+void Button::updateToolStyle(bool hover, bool pressed)
+{
+    vec4 color = m_selected ? vec4(1,.78f,.24f,1) : vec4(.115f,.14f,.18f,.86f);
+    if (hover && m_enable)
+        color = pressed ? vec4(.88f,.57f,.16f,1)
+                        : (m_selected ? vec4(1,.84f,.38f,1) : vec4(.24f,.31f,.35f,.97f));
+    const vec4 old = m_frameBG->getColor();
+    if (old.x != color.x || old.y != color.y || old.z != color.z || old.w != color.w)
+        m_frameBG->setColor(color);
+}
+
 void Button::fitCaption()
 {
     if (!m_fitCaption || !m_label)
         return;
+    if (m_tool)
+    {
+        const vec2 size = getFrameSize();
+        const float width = std::max(1.f, m_label->getContentSize().x);
+        const float scale = std::clamp((size.x - 6) / width, .01f, 1.f);
+        m_label->setAnchorPoint({0, 0});
+        m_label->setScale(scale, scale, 1);
+        m_label->setPos2D((size.x - width * scale) * .5f, m_icon ? 7.f : size.y / 2 - 5);
+        if (m_icon)
+            m_icon->setPos2D(size.x * .5f, size.y * .5f + 9);
+        return;
+    }
     float left = m_icon && m_icon->getIsVisible() ? 28.f : m_captionInset;
     auto size = getFrameSize();
     float scale = std::clamp((size.x - left - m_captionEndInset) / std::max(1.f, m_label->getContentSize().x), .01f, 1.f);
@@ -114,7 +150,8 @@ void Button::setIcon(Texture* texture, vec2 uv0, vec2 uv1)
     m_icon->setMaterial(material);
     m_icon->setTexture(texture);
     m_icon->setIsVisible(true);
-    m_icon->setRenderRect({20, 20}, uv0, uv1);
+    const float edge = m_tool ? 25.f : 20.f;
+    m_icon->setRenderRect({edge, edge}, uv0, uv1, m_tool && m_selected ? vec4(.14f,.16f,.2f,1) : vec4(1,1,1,1));
     fitCaption();
 }
 

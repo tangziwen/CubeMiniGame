@@ -1,4 +1,5 @@
 #include "RailBuildTool.h"
+#include "CubeGame/ScenerySystem.h"
 
 #include "CubeGame/BuildingSystem.h"
 
@@ -267,7 +268,9 @@ RailBuildAnchor RailBuildTool::pickAnchor(PlacementMode placementMode) const
 
 	result.type = RailBuildAnchorType::Terrain;
 	result.position = terrainHit;
-	return result;
+    if (m_scenery)
+        m_scenery->snapRailEnd(result.position,hasPendingAnchor() ? &m_pendingAnchor.position : nullptr);
+    return result;
 }
 
 bool RailBuildTool::commitAdd(const RailBuildAnchor& startAnchor, const RailBuildAnchor& endAnchor, RailNodeId* outEndNode)
@@ -317,6 +320,7 @@ bool RailBuildTool::commitAdd(const RailBuildAnchor& startAnchor, const RailBuil
 	}
 
 	const RailSegmentId segmentId = m_network->createSegment(startNode, endNode);
+    m_built = segmentId;
 	if (segmentId == InvalidRailSegmentId)
 	{
 		m_network->deleteIsolatedOrdinaryNodes();
@@ -382,6 +386,8 @@ bool RailBuildTool::resolveAnchorToNode(const RailBuildAnchor& anchor, RailNodeI
 				m_anchorManager->migrateAnchorsAfterSegmentSplit(anchor.segmentId, anchor.distanceOnSegment,
 					splitResult.firstSegmentId, splitResult.secondSegmentId);
 			}
+            if (m_stations)
+                m_stations->splitManualTrack(anchor.segmentId, *m_network, splitResult);
 			outNodeId = splitResult.nodeId;
 			return outNodeId != InvalidRailNodeId;
 		}

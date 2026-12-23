@@ -44,6 +44,8 @@ struct RailLineControlPoint
 	RailRoutePointId routePointId = InvalidRailRoutePointId;
 	bool isResolved = false;
 	float distanceOnLine = 0.0f;
+    RailPlatformId requestedPlatform = InvalidRailPlatformId;
+    RailPlatformId resolvedPlatform = InvalidRailPlatformId;
 };
 
 class RailLine
@@ -81,9 +83,6 @@ private:
 	bool buildNodePath(const RailNetwork& network, RailNodeId startNode, RailNodeId endNode,
 		std::vector<RailLinePathStep>& outSteps) const;
 	std::unordered_map<RailNodeId, std::vector<AdjacentSegment>> buildAdjacency(const RailNetwork& network) const;
-	bool resolveControlPoint(const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
-		const RailRoutePointManager& routePointManager, const RailLineControlPoint& controlPoint,
-		RailAnchorId& outAnchorId, std::string& outInvalidReason) const;
 };
 
 class RailLineManager

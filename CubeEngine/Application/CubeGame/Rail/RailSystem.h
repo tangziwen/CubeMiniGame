@@ -14,6 +14,9 @@
 namespace tzw {
 
 class Node;
+class ScenerySystem;
+struct SceneryPose;
+struct SceneryDefinition;
 
 enum class RailEditResult
 {
@@ -28,12 +31,24 @@ public:
 	~RailSystem();
 
 	void init();
+    void bindScenery(ScenerySystem* scenery);
+    void syncStations(bool force = false);
+    bool planStationModule(const SceneryDefinition& def, const SceneryPose& pose, bool commit);
+    bool alignPlatform(const SceneryDefinition& def, SceneryPose& pose) const;
+    bool includeTrack(int group, RailSegmentId segmentId);
+    bool copyStationTracks(int group, int copy, vec3 offset);
+    bool moveStationTracks(int group, const SceneryPose& from, const SceneryPose& to);
+    bool isolatedStation(int group) const;
+    bool removeStationTracks(int group);
+    bool choosePlatform(int line, int index, int platform);
+    std::string trackImpact(int segmentId) const;
+    unsigned stationRevision() const { return m_stationRevision; }
 	void update(Node* sceneRoot, float deltaSeconds, bool showEditorVisuals);
 	void clear();
 	void serialize(rapidjson::Value& railData, rapidjson::Document::AllocatorType& allocator) const;
 	bool unserialize(const rapidjson::Value& railData);
 
-	bool handleTrackAddPrimaryClick(PlacementMode placementMode);
+	bool handleTrackAddPrimaryClick(PlacementMode placementMode, int group = 0);
 	bool handleTrackDeletePrimaryClick(PlacementMode placementMode);
 	void cancelTrackEdit();
 	RailSegmentId pickTrack(const Ray& ray, float& maxDistance) const;
@@ -90,7 +105,9 @@ private:
 	bool createAnchorAtHit(PlacementMode placementMode, RailAnchorId& outAnchorId);
 	bool addControlPointToSelectedLine(const RailLineControlPoint& controlPoint);
 
-	RailConfig m_config;
+	ScenerySystem* m_scenery = nullptr;
+    unsigned m_lastScene = ~0u, m_lastNetwork = ~0u, m_stationRevision = 0;
+    RailConfig m_config;
 	RailNetwork m_network;
 	RailBuildTool m_buildTool;
 	RailAnchorManager m_anchorManager;

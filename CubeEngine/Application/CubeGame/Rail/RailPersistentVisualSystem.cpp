@@ -342,7 +342,7 @@ void RailTrackVisualSet::ensureVisualRoot(Node* sceneRoot)
 }
 
 void RailPointVisualSet::sync(Node* sceneRoot, const RailNetwork& network, const RailAnchorManager& anchorManager,
-	const RailStationManager& stationManager, const RailRoutePointManager& routePointManager)
+	const RailStationManager& stationManager, const RailRoutePointManager& routePointManager, bool showStations)
 {
 	if (!sceneRoot)
 	{
@@ -355,7 +355,10 @@ void RailPointVisualSet::sync(Node* sceneRoot, const RailNetwork& network, const
 	for (const RailStation& station : stationManager.stations())
 	{
 		RailStationVisual& visual = ensureStationVisual(station.id);
-		visual.sync(m_visualRoot, m_uiRoot, network, anchorManager, stationManager, station);
+		if (station.groupId && !showStations)
+            visual.hide();
+        else
+            visual.sync(m_visualRoot, m_uiRoot, network, anchorManager, stationManager, station);
 	}
 
 	for (const RailRoutePoint& routePoint : routePointManager.routePoints())
@@ -553,7 +556,7 @@ bool RailPointVisualSet::containsRoutePoint(const RailRoutePointManager& routePo
 void RailPersistentVisualSystem::sync(Node* sceneRoot, const RailNetwork& network, const RailConfig& config,
 	const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
 	const RailRoutePointManager& routePointManager, const RailLineManager& lineManager,
-	const RailTrainManager& trainManager)
+	const RailTrainManager& trainManager, bool showStations)
 {
 	if (!sceneRoot)
 	{
@@ -561,7 +564,7 @@ void RailPersistentVisualSystem::sync(Node* sceneRoot, const RailNetwork& networ
 	}
 	m_trackVisuals.sync(sceneRoot, network, config, m_trackDirty);
 	m_trackDirty = false;
-	m_pointVisuals.sync(sceneRoot, network, anchorManager, stationManager, routePointManager);
+	m_pointVisuals.sync(sceneRoot, network, anchorManager, stationManager, routePointManager, showStations);
 	m_trainVisuals.sync(sceneRoot, network, lineManager, trainManager);
 }
 

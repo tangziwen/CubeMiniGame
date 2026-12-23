@@ -7,9 +7,6 @@
 
 namespace tzw {
 
-class InspectPanel;
-class RailSystem;
-
 class RailEditingController
 {
 public:
@@ -17,8 +14,7 @@ public:
 	bool isLineControlEditState(const EditorState& state) const;
 	bool isRailStateSelected(const EditorState& state, const RailEditorState& railState) const;
 
-	bool handlePrimaryClick(const EditorState& state, InspectPanel& inspectPanel);
-	bool handleSecondaryClick(const EditorState& state);
+	bool handlePrimaryClick(const EditorState& state);
 	void syncWorldVisuals(const EditorState& state);
 	void hideWorldVisuals();
 
@@ -36,8 +32,6 @@ public:
 	void assignTrainLine(RailTrainId trainId, RailLineId lineId);
 
 private:
-	bool handleInspectPrimaryClick(RailSystem* railSystem, InspectPanel& inspectPanel);
-
 	RailEditorState m_syncedRailState;
 };
 
