@@ -2,6 +2,7 @@
 
 #include "3D/Model/Model.h"
 #include "Rendering/DrawableRenderProxy.h"
+#include <cmath>
 
 namespace tzw {
 VegetationBatInfo::VegetationBatInfo()
@@ -131,12 +132,107 @@ void VegetationInfo::init(const VegetationBatInfo * lod0, const VegetationBatInf
 	{
 		m_lodBatch[2] = nullptr;
 	}
-	
+
+	clusterSize = lod0->m_type == VegetationType::QUAD_TRI ? 8.f : 16.f;
+	localBounds.reset();
+	billboardSize = vec2(0, 0);
+	for (const VegetationBatch* batch : m_lodBatch)
+	{
+		if (!batch) continue;
+		if (batch->m_type == VegetationType::QUAD)
+		{
+			billboardSize.x = std::max(billboardSize.x, batch->m_info.m_size.x);
+			billboardSize.y = std::max(billboardSize.y, batch->m_info.m_size.y);
+		}
+		else if (batch->m_type == VegetationType::ModelType)
+			localBounds.merge(batch->m_model->localAABB());
+		else
+			localBounds.merge(batch->m_quadMesh->getAabb());
+	}
 }
 
-Foliage::Foliage(int treeClass)
+Foliage::Foliage(const VegetationInfo& info)
+	: m_treeClass(info.vegClassId), m_info(info)
 {
-	m_treeClass = treeClass;
+}
+
+AABB Foliage::instanceBounds(const Matrix44& transform) const
+{
+	AABB bounds = m_info.localBounds;
+	if (bounds.min().x <= bounds.max().x) bounds.transForm(transform);
+	if (m_info.billboardSize.x > 0)
+	{
+		// ParticleFixedY rotates the quad about world Y, independent of the model rotation.
+		vec3 scale;
+		transform.getScale(&scale);
+		const vec3 origin = transform.getTranslation();
+		const float radius = m_info.billboardSize.x * 0.5f * scale.x;
+		bounds.update(origin - vec3(radius, 0, radius));
+		bounds.update(origin + vec3(radius, m_info.billboardSize.y * scale.y, radius));
+	}
+	return bounds;
+}
+
+void Foliage::addInstance(const InstanceData& instance)
+{
+	const vec3 origin = instance.transform.getTranslation();
+	const Cell cell{static_cast<int>(std::floor(origin.x / m_info.clusterSize)),
+		static_cast<int>(std::floor(origin.z / m_info.clusterSize))};
+	auto& cluster = m_clusters[cell];
+	// Published cells belong to in-flight frames until their last reader releases them.
+	if (!cluster) cluster = std::make_shared<FoliageCluster>();
+	else if (!cluster.unique()) cluster = std::make_shared<FoliageCluster>(*cluster);
+	m_order.push_back({cell, cluster->instances.size()});
+	cluster->instanceBounds.push_back(instanceBounds(instance.transform));
+	cluster->instances.push_back(instance);
+	cluster->bounds.merge(cluster->instanceBounds.back());
+	cluster->origins.update(origin);
+}
+
+void Foliage::removeInstance(size_t index)
+{
+	const Location location = m_order.at(index);
+	m_order.erase(m_order.begin() + index);
+	auto it = m_clusters.find(location.cell);
+	auto& cluster = it->second;
+	if (cluster->instances.size() == 1)
+	{
+		m_clusters.erase(it);
+		return;
+	}
+	if (!cluster.unique()) cluster = std::make_shared<FoliageCluster>(*cluster);
+	cluster->instances.erase(cluster->instances.begin() + location.slot);
+	cluster->instanceBounds.erase(cluster->instanceBounds.begin() + location.slot);
+	for (size_t i = index; i < m_order.size(); ++i)
+		if (m_order[i].cell == location.cell) --m_order[i].slot;
+	cluster->bounds.reset();
+	cluster->origins.reset();
+	for (size_t i = 0; i < cluster->instances.size(); ++i)
+	{
+		cluster->bounds.merge(cluster->instanceBounds[i]);
+		cluster->origins.update(cluster->instances[i].transform.getTranslation());
+	}
+}
+
+void Foliage::clearInstances()
+{
+	m_order.clear();
+	m_clusters.clear();
+}
+
+const InstanceData& Foliage::instanceAt(size_t index) const
+{
+	const Location& location = m_order.at(index);
+	return m_clusters.at(location.cell)->instances[location.slot];
+}
+
+void Foliage::syncClusters(FoliageRenderProxy& proxy) const
+{
+	proxy.persistent = m_isPersistent;
+	proxy.clusters.clear();
+	proxy.clusters.reserve(m_clusters.size());
+	for (const auto& entry : m_clusters)
+		proxy.clusters.push_back(entry.second);
 }
 
 FoliageSystem::FoliageSystem()
@@ -182,10 +278,9 @@ void FoliageSystem::syncRenderProxy(DrawableFrame& frame)
         const auto* info = m_infoList.at(pair.first);
         for (const Foliage* group : pair.second)
         {
-            if (group->m_instance.empty()) continue;
+            if (!group->instanceCount()) continue;
             auto& proxy = frame.foliage.emplace_back();
-            proxy.instances = group->m_instance;
-            proxy.persistent = group->m_isPersistent;
+            group->syncClusters(proxy);
             for (int i = 0; i < 3; ++i)
             {
                 const VegetationBatch* batch = info->m_lodBatch[i];

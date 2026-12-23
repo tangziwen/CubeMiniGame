@@ -74,8 +74,18 @@ void HiZ::beginFrame(const RenderViewData& view, bool culling)
 
 bool HiZ::shouldCull(const std::shared_ptr<DrawableRenderProxy>& proxy)
 {
+    return shouldCull(proxy, proxy->state.bounds);
+}
+
+bool HiZ::shouldCull(const std::shared_ptr<const FoliageCluster>& cluster)
+{
+    return shouldCull(cluster, cluster->bounds);
+}
+
+bool HiZ::shouldCull(const std::shared_ptr<const void>& proxy, const AABB& bounds)
+{
     if (!m_valid) return false;
-    if (!isOccluded(proxy->state.bounds))
+    if (!isOccluded(bounds))
     {
         m_history.erase(proxy.get());
         return false;

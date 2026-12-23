@@ -17,11 +17,19 @@ void InstancingMgr::prepare()
 void InstancingMgr::pushInstanceRenderData(const DrawableRenderProxy::Section& section,
     DrawPassTypeMask mask, const InstanceData& instance)
 {
+    pushInstanceRenderData(section, mask, &instance, 1);
+}
+
+void InstancingMgr::pushInstanceRenderData(const DrawableRenderProxy::Section& section,
+    DrawPassTypeMask mask, const InstanceData* instances, size_t count)
+{
     const auto key = std::make_tuple(mask, section.materialProxy.get(), section.mesh);
-    const auto result = m_batchIndices.emplace(key, m_batches.size());
+    const auto result = m_batchIndices.try_emplace(key, m_batches.size());
     if (result.second)
         m_batches.push_back({section, mask, {}});
-    m_batches[result.first->second].instances.push_back(instance);
+    auto& batch = m_batches[result.first->second].instances;
+    if (count == 1) batch.push_back(*instances);
+    else batch.insert(batch.end(), instances, instances + count);
 }
 
 InstancedMesh* InstancingMgr::submitInstanced(Mesh* mesh, const std::vector<InstanceData>& instances)

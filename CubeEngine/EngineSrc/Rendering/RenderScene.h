@@ -45,8 +45,6 @@ private:
     std::vector<std::shared_ptr<DrawableRenderProxy>> m_drawables;
     std::vector<PointLightRenderProxy> m_pointLights;
     std::vector<FoliageRenderProxy> m_foliage;
-    mutable vec3 m_foliageCamera;
-    mutable std::vector<int8_t> m_foliageLevels;
     std::vector<GUIRenderProxy> m_gui;
 };
 }

@@ -27,8 +27,9 @@ public:
     /**
      * is aabb out of frustum.
      */
-    bool isOutOfFrustum(const AABB& aabb) const
+    bool isOutOfFrustum(const AABB& aabb, bool* fullyInside = nullptr) const
     {
+        if (fullyInside) *fullyInside = true;
         if (_initialized)
         {
             vec3 point;
@@ -42,7 +43,18 @@ public:
                 point.setZ(normal.z < 0 ? aabb.max().z : aabb.min().z);
 
                 if (_plane[i].getSide(point) == PointSide::FRONT_PLANE)
+                {
+                    if (fullyInside) *fullyInside = false;
                     return true;
+                }
+                if (fullyInside && *fullyInside)
+                {
+                    point.setX(normal.x < 0 ? aabb.min().x : aabb.max().x);
+                    point.setY(normal.y < 0 ? aabb.min().y : aabb.max().y);
+                    point.setZ(normal.z < 0 ? aabb.min().z : aabb.max().z);
+                    if (_plane[i].getSide(point) == PointSide::FRONT_PLANE)
+                        *fullyInside = false;
+                }
             }
         }
         return false;

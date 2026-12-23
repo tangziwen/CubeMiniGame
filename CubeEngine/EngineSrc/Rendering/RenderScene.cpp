@@ -5,6 +5,7 @@
 #include "RenderQueues.h"
 #include "RenderThread.h"
 #include "Technique/MaterialInstance.h"
+#include <algorithm>
 #include <cassert>
 #include <utility>
 
@@ -12,17 +13,44 @@ namespace tzw
 {
 namespace
 {
+bool isOccludable(const DrawableRenderProxy::Section& section, DrawPassTypeMask mask, bool castShadow,
+    const DrawableView& view)
+{
+    const auto* material = section.materialProxy->getMaterial();
+    const auto pass = g_ResolveDrawPass(mask, material->getDrawPassType(), castShadow, view.passes);
+    return pass == DrawPassType::GBuffer && material->isIsDepthTestEnable() && !material->isIsEnableBlend();
+}
+
 bool canOcclusionCull(const DrawableRenderProxy& proxy, const DrawableView& view)
 {
     const auto& state = proxy.state;
     if (state.outlineEnabled || state.wireframe || state.lines || !proxy.instances.empty()) return false;
     for (const auto& section : proxy.sections)
-    {
-        const auto* material = section.materialProxy->getMaterial();
-        if (g_ResolveDrawPass(state.drawPassMask, material->getDrawPassType(), state.castShadow, view.passes) != DrawPassType::GBuffer ||
-            !material->isIsDepthTestEnable() || material->isIsEnableBlend()) return false;
-    }
+        if (!isOccludable(section, state.drawPassMask, state.castShadow, view)) return false;
     return !proxy.sections.empty();
+}
+
+bool canOcclusionCull(const FoliageRenderProxy& group, const DrawableView& view)
+{
+    for (const auto& lod : group.lods)
+        for (const auto& section : lod.sections)
+            if (!isOccludable(section, DrawPassType::Unset, lod.castShadow, view)) return false;
+    return true;
+}
+
+int foliageLevel(const FoliageRenderProxy& group, float distanceSquared)
+{
+    if (!group.persistent && distanceSquared > 200.f * 200.f) return -1;
+    int level = distanceSquared < 35.f * 35.f ? 0 : (distanceSquared < 100.f * 100.f ? 1 : 2);
+    while (level > 0 && group.lods[level].sections.empty()) --level;
+    return level;
+}
+
+float farthestDistanceSquared(const AABB& bounds, const vec3& position)
+{
+    const vec3 a = bounds.min() - position;
+    const vec3 b = bounds.max() - position;
+    return std::max(a.x * a.x, b.x * b.x) + std::max(a.y * a.y, b.y * b.y) + std::max(a.z * a.z, b.z * b.z);
 }
 }
 
@@ -87,7 +115,6 @@ void RenderScene::applyUpdates(DrawableFrame& frame)
         section->meshRevision = section->mesh->bufferRevision();
     }
     frame.meshUploads.clear();
-    m_foliageLevels.clear();
     m_directDrawList.clear();
     m_drawables.clear();
     for (auto& entry : frame.entries)
@@ -204,39 +231,49 @@ void RenderScene::submitDrawCmd(const DrawableRenderProxy& proxy, const Drawable
 void RenderScene::collectFoliage(const DrawableView& view, RenderQueue& queue) const
 {
     const bool shadow = view.type == RenderViewType::Shadow;
-    if (m_foliage.empty()) return;
-    if (m_foliageLevels.empty() || m_foliageCamera.x != view.cameraPosition.x ||
-        m_foliageCamera.y != view.cameraPosition.y || m_foliageCamera.z != view.cameraPosition.z)
-    {
-        m_foliageCamera = view.cameraPosition;
-        m_foliageLevels.clear();
-        for (const auto& group : m_foliage)
-        {
-            for (const auto& instance : group.instances)
-            {
-                const float distance = view.cameraPosition.distance(instance.transform.getTranslation());
-                int level = distance < 35.f ? 0 : (distance < 100.f ? 1 : 2);
-                while (level > 0 && group.lods[level].sections.empty()) --level;
-                m_foliageLevels.push_back(!group.persistent && distance > 200.f ? -1 : level);
-            }
-        }
-    }
-
-    size_t index = 0;
     for (const auto& group : m_foliage)
     {
-        for (const auto& instance : group.instances)
+        const bool occlusion = !shadow && view.hiZ && canOcclusionCull(group, view);
+        if (shadow && !group.lods[0].castShadow && !group.lods[1].castShadow && !group.lods[2].castShadow)
+            continue;
+
+        auto submit = [&](int level, const InstanceData* instances, size_t count)
         {
-            const int level = m_foliageLevels[index++];
-            if (level < 0) continue;
             const auto& lod = group.lods[level];
-            if (shadow && !lod.castShadow) continue;
+            if (shadow && !lod.castShadow) return;
             for (const auto& section : lod.sections)
             {
                 const auto pass = g_ResolveDrawPass(DrawPassType::Unset,
                     section.materialProxy->getMaterial()->getDrawPassType(), lod.castShadow, view.passes);
                 if (pass != DrawPassType::Unset)
-                    queue.m_instancesBatcher.pushInstanceRenderData(section, pass, instance);
+                    queue.m_instancesBatcher.pushInstanceRenderData(section, pass, instances, count);
+            }
+        };
+
+        for (const auto& cluster : group.clusters)
+        {
+            bool inside;
+            if (view.frustum.isOutOfFrustum(cluster->bounds, &inside)) continue;
+            const int nearest = foliageLevel(group, cluster->origins.distanceSquaredToPoint(view.cameraPosition));
+            if (nearest < 0) continue;
+            if (occlusion && view.hiZ->shouldCull(cluster)) continue;
+
+            // The LOD thresholds use instance origins, not the extents of the meshes.
+            const int farthest = foliageLevel(group, farthestDistanceSquared(cluster->origins, view.cameraPosition));
+            const bool uniform = nearest == farthest;
+            if (uniform && shadow && !group.lods[nearest].castShadow) continue;
+            if (uniform && inside)
+            {
+                submit(nearest, cluster->instances.data(), cluster->instances.size());
+                continue;
+            }
+            for (size_t i = 0; i < cluster->instances.size(); ++i)
+            {
+                if (!inside && view.frustum.isOutOfFrustum(cluster->instanceBounds[i])) continue;
+                const auto& instance = cluster->instances[i];
+                const int level = uniform ? nearest : foliageLevel(group,
+                    (instance.transform.getTranslation() - view.cameraPosition).squaredLength());
+                if (level >= 0) submit(level, &instance, 1);
             }
         }
     }

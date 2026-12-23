@@ -2,7 +2,9 @@
 #include "BackEnd/DeviceShaderCollection.h"
 #include "3D/Model/Model.h"
 #include "3D/ShadowMap/ShadowMap.h"
+#include "3D/Vegetation/FoliageSystem.h"
 #include "Scene/SceneMgr.h"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <memory>
@@ -15,6 +17,7 @@
 #include "BackEnd/vk/DeviceRenderStageVK.h"
 #include "Rendering/RenderThread.h"
 #include "Rendering/RenderScene.h"
+#include "Rendering/ShadowView.h"
 #include "Rendering/HiZ.h"
 #include "Rendering/RenderSettings.h"
 #include "Mesh/InstancedMesh.h"
@@ -35,6 +38,7 @@
 
 #include <iostream>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -878,6 +882,164 @@ void testRenderSceneCollection(Scene& scene, MaterialBinding* shadowMaterial)
     scene.setOctreeScene(nullptr);
 }
 
+InstanceData foliageInstance(float x, float z = 0.f)
+{
+    InstanceData instance{};
+    instance.transform.setTranslate(vec3(x, 0, z));
+    return instance;
+}
+
+void testFoliageClusters()
+{
+    VegetationInfo info("TestTree");
+    info.localBounds.update(vec3(-0.25f, 0, -0.25f));
+    info.localBounds.update(vec3(0.25f, 1, 0.25f));
+    info.billboardSize = vec2(4, 5);
+    Foliage trees(info);
+    trees.addInstance(foliageInstance(1));
+    trees.addInstance(foliageInstance(-0.25f));
+    trees.addInstance(foliageInstance(15));
+    trees.addInstance(foliageInstance(16));
+    InstanceData scaled = foliageInstance(2, -0.25f);
+    scaled.transform.setScale(vec3(2, 3, 1));
+    trees.addInstance(scaled);
+    FoliageRenderProxy first;
+    trees.syncClusters(first);
+    expect(first.clusters.size() == 4 && first.clusters[2]->instances.size() == 2,
+        "floor maps both negative axes and exact cell edges to separate clusters");
+    expect(first.clusters[1]->bounds.isInside(vec3(2, 15, 3.75f)) &&
+        first.clusters[1]->bounds.isInside(vec3(-2, 0, -0.25f)), "scaled billboards cover every camera heading");
+    trees.removeInstance(0);
+    FoliageRenderProxy second;
+    trees.syncClusters(second);
+    expect(first.clusters[0] == second.clusters[0] && first.clusters[2] != second.clusters[2] &&
+        first.clusters[2]->origins.min().x == 1 && second.clusters[2]->origins.min().x == 15 &&
+        second.clusters[2]->bounds.min().x == 13, "removal shrinks only the edited cluster and preserves the in-flight frame");
+    expect(trees.instanceAt(1).transform.getTranslation().x == 15 && trees.instanceAt(2).transform.getTranslation().x == 16,
+        "picking indices retain insertion order across cells");
+    trees.addInstance(foliageInstance(3));
+    trees.removeInstance(1);
+    trees.removeInstance(0);
+    FoliageRenderProxy third;
+    trees.syncClusters(third);
+    expect(third.clusters.size() == 3 && second.clusters[2]->instances.size() == 1 &&
+        third.clusters[1]->origins.min().x == 3 && trees.instanceAt(2).transform.getTranslation().x == 3,
+        "append after publication detaches the cell and empty cells disappear");
+    trees.clearInstances();
+    FoliageRenderProxy empty;
+    trees.syncClusters(empty);
+    expect(empty.clusters.empty() && trees.instanceCount() == 0, "clearing vegetation removes all cells");
+}
+
+void testFoliageCollection()
+{
+    FakeBackend backend;
+    Mesh meshes[3];
+    Material material, shadowMaterial;
+    VegetationInfo info("TestTree");
+    info.localBounds.update(vec3(-0.25f));
+    info.localBounds.update(vec3(0.25f));
+    Foliage trees(info);
+    for (float x : {-17.f, -0.5f, 0.5f, 1.25f, 2.f, 34.f, 35.f, 99.f, 100.f, 200.f, 201.f})
+        trees.addInstance(foliageInstance(x));
+
+    RenderThread worker;
+    RenderScene scene;
+    RenderQueue queue;
+    DrawableView view;
+    view.passes = DrawPassType::GBuffer;
+    auto publish = [&](bool persistent, bool farLod)
+    {
+        DrawableFrame frame;
+        auto& group = frame.foliage.emplace_back();
+        trees.m_isPersistent = persistent;
+        trees.syncClusters(group);
+        for (int i = 0; i < (farLod ? 3 : 2); ++i)
+        {
+            auto& lod = group.lods[i];
+            lod.castShadow = i < 2;
+            lod.sections.push_back({&meshes[i], &material});
+        }
+        frame.syncResources();
+        worker.submit([&] { scene.applyUpdates(frame); }, [] {}, false);
+    };
+    auto collect = [&](const DrawableView& camera)
+    {
+        worker.submit([&] { scene.collect(camera, queue); }, [] {}, false);
+        std::vector<int> counts;
+        for (const auto& command : queue.getList())
+            counts.push_back(command.getInstancedMesh()->getInstanceSize());
+        return counts;
+    };
+    publish(false, true);
+    expect(collect(view) == std::vector<int>({6, 2, 2}),
+        "LOD boundaries at 35 and 100 split a cell, 200 remains visible and 201 is culled");
+    publish(true, true);
+    expect(collect(view) == std::vector<int>({6, 2, 3}), "persistent plants retain the distant LOD");
+    publish(false, false);
+    expect(collect(view) == std::vector<int>({6, 4}), "missing LOD falls back without disabling range culling");
+    publish(false, true);
+    view.frustum.initFrustumFromProjectMatrix(Matrix44());
+    expect(collect(view) == std::vector<int>({3}),
+        "fully visible and partially visible cells merge, keep touching foliage and reject offscreen siblings");
+    DrawableView cascade;
+    cascade.type = RenderViewType::Shadow;
+    cascade.shadowInstancedMaterial = &shadowMaterial;
+    cascade.passes = DrawPassType::Shadow;
+    Matrix44 light;
+    light.setTranslate(vec3(-35, 0, 0));
+    cascade.frustum.initFrustumFromProjectMatrix(light);
+    expect(collect(cascade) == std::vector<int>({1, 1}) && queue.getList()[0].getMat() == &shadowMaterial,
+        "offscreen trees use the cascade frustum and camera LOD distances");
+    light.setTranslate(vec3(-200, 0, 0));
+    cascade.frustum.initFrustumFromProjectMatrix(light);
+    expect(collect(cascade).empty(), "billboard LOD does not cast shadows");
+    expect(collect(view) == std::vector<int>({3}), "independent views do not inherit cascade visibility");
+
+    trees.clearInstances();
+    for (int x = -231; x <= 231; x += 3)
+        for (int z = -45; z <= 45; z += 5)
+            trees.addInstance(foliageInstance(float(x), float(z)));
+    publish(false, true);
+    for (float x : {-65.f, 0.f, 33.f, 130.f})
+    {
+        Matrix44 clip;
+        clip.setScale(vec3(1.f / 215, 1.f, 1.f / 31));
+        clip.setTranslate(vec3(-x / 215, 0, 0));
+        view.frustum.initFrustumFromProjectMatrix(clip);
+        view.cameraPosition = vec3(x, 3, 0);
+        collect(view);
+        std::vector<std::tuple<int, float, float>> expected, actual;
+        for (size_t i = 0; i < trees.instanceCount(); ++i)
+        {
+            const auto& instance = trees.instanceAt(i);
+            AABB bounds = info.localBounds;
+            bounds.transForm(instance.transform);
+            const vec3 pos = instance.transform.getTranslation();
+            const float distance = pos.distance(view.cameraPosition);
+            if (distance <= 200.f && !view.frustum.isOutOfFrustum(bounds))
+                expected.emplace_back(distance < 35.f ? 0 : distance < 100.f ? 1 : 2, pos.x, pos.z);
+        }
+        expect(queue.getList().size() == 3, "all visible cells share three mesh/material batches");
+        for (const auto& command : queue.getList())
+        {
+            const int level = static_cast<int>(command.getMesh() - meshes);
+            auto* mesh = command.getInstancedMesh();
+            std::vector<InstanceData> uploaded(mesh->getInstanceSize());
+            expect(mesh->getInstanceBuf()->bufferId()->copyTo(uploaded.data(), uploaded.size() * sizeof(InstanceData)),
+                "read back the fake backend's uploaded foliage batch");
+            for (const auto& instance : uploaded)
+            {
+                const vec3 pos = instance.transform.getTranslation();
+                actual.emplace_back(level, pos.x, pos.z);
+            }
+        }
+        std::sort(expected.begin(), expected.end());
+        std::sort(actual.begin(), actual.end());
+        expect(actual == expected, "cluster culling and LODs match brute-force instance visibility after moving the camera");
+    }
+}
+
 void testProxyBatches(Model& model, MaterialBinding* shadowMaterial)
 {
     DrawableFrame frame;
@@ -926,7 +1088,11 @@ void testProxyBatches(Model& model, MaterialBinding* shadowMaterial)
 
     auto& group = frame.foliage.emplace_back();
     group.lods[0].sections.push_back(section);
-    group.instances.emplace_back().transform.setTranslate(vec3(0, 0, 0));
+    VegetationInfo info("TestGrass");
+    info.localBounds.update(vec3(0));
+    Foliage foliage(info);
+    foliage.addInstance(foliageInstance(0));
+    foliage.syncClusters(group);
     frame.pointLights.push_back({vec3(0), 1.f, vec3(1), cascade.shadowRange});
     std::vector<PointLightRenderProxy> lights, otherLights;
     for (int i = 0; i < 3; ++i)
@@ -988,7 +1154,8 @@ void testShadowSnapshots(Scene& scene)
     Camera camera;
     camera.setPerspective(60, 1.5f, 0.1f, 250);
     scene.setDefaultCamera(&camera);
-    ShadowMap shadow;
+    ShadowMap& shadow = *ShadowMap::shared();
+    RenderGraph graph;
     const float splits[] = {0.1f, 5.f, 35.f, 250.f};
     for (const vec3 position : {vec3(0, 0, 0), vec3(38, 7, -13)})
     {
@@ -1022,6 +1189,14 @@ void testShadowSnapshots(Scene& scene)
             expect(range.min().distance(bounds.min() - offset) < 0.001f &&
                 range.max().distance(bounds.max() + offset) < 0.001f,
                 "cached shadow corners preserve each cascade range after camera motion");
+            ShadowView cascade(graph, i);
+            cascade.collect();
+            AABB center, distant;
+            center.update(bounds.centre());
+            distant.update(bounds.centre() + vec3(10000.f, 0, 0));
+            const auto& frustum = cascade.drawableView().frustum;
+            expect(!frustum.isOutOfFrustum(center) && frustum.isOutOfFrustum(distant),
+                "each shadow view captures its own light frustum for foliage");
         }
     }
     scene.setDefaultCamera(previous);
@@ -1342,6 +1517,7 @@ void testHiZ()
         camera.shadowRange.update(vec3(-1.f));
         camera.shadowRange.update(vec3(1.f));
         camera.shadowMaterial = &material;
+        camera.shadowInstancedMaterial = &material;
         RenderQueue queue;
         worker.submit([&] { scene.collect(camera, queue); }, [] {}, false);
         return queue.getList().size();
@@ -1355,6 +1531,33 @@ void testHiZ()
     proxy->state.outlineEnabled = false;
     expect(!frame(0.2f, true, 4 * 17 + 8), "a single uncovered interior tile restores visibility immediately");
     expect(submitted(false) == 1, "visibility restores the scene command on the same frame");
+    Mesh treeMesh;
+    VegetationInfo info("OcclusionTree");
+    info.localBounds = proxy->state.bounds;
+    Foliage trees(info);
+    trees.addInstance(foliageInstance(0));
+    auto publishTrees = [&]
+    {
+        DrawableFrame treeFrame;
+        auto& group = treeFrame.foliage.emplace_back();
+        trees.syncClusters(group);
+        group.lods[0].castShadow = true;
+        group.lods[0].sections.push_back({&treeMesh, &material});
+        treeFrame.syncResources();
+        scene.applyUpdates(treeFrame);
+    };
+    publishTrees();
+    frame(0.2f);
+    expect(submitted(false) == 1, "first occluded cluster still draws");
+    publishTrees();
+    frame(0.2f);
+    expect(submitted(false) == 1, "second occluded cluster still draws");
+    frame(0.2f);
+    expect(submitted(false) == 0 && submitted(true) == 1, "Hi-Z skips a cluster only for the scene view");
+    trees.addInstance(foliageInstance(0.1f));
+    publishTrees();
+    expect(submitted(false) == 1, "editing a cluster resets its occlusion history");
+    frame(1.f);
     expect(!frame(0.2f) && !frame(0.2f) && frame(0.2f), "visibility resets the consecutive tick count");
     expect(!frame(0.6f), "equal depth never self-occludes");
     proxy->state.bounds.setMin(vec3(-0.8f, -0.8f, 0.6f));
@@ -2161,6 +2364,8 @@ int main(int argc, char** argv)
         testSharedModelMaterials();
         return failureCount == 0 ? 0 : 1;
     }
+    testFoliageClusters();
+    testFoliageCollection();
     testDeviceCommandList();
     testVulkanStageRecording();
     testRenderThread();

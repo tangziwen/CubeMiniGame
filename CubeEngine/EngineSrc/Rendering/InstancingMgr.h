@@ -24,6 +24,8 @@ public:
     void prepare();
     void pushInstanceRenderData(const DrawableRenderProxy::Section& section, DrawPassTypeMask mask,
         const InstanceData& instance);
+    void pushInstanceRenderData(const DrawableRenderProxy::Section& section, DrawPassTypeMask mask,
+        const InstanceData* instances, size_t count);
     const std::vector<Batch>& batches() const { return m_batches; }
     InstancedMesh* submitInstanced(Mesh* mesh, const std::vector<InstanceData>& instances);
 

@@ -106,7 +106,7 @@ void Crop::plantCrop(vec3 pos)
 	tlog("crop!!!plant%s", m_name.c_str());
 	if(!m_foliage)
 	{
-		m_foliage = new Foliage(GameMap::shared()->getGrassId());
+		m_foliage = new Foliage(FoliageSystem::shared()->getVegetationInfo(GameMap::shared()->getGrassId()));
 		FoliageSystem::shared()->addTreeGroup(m_foliage);
 	}
 	InstanceData instance;
@@ -114,7 +114,7 @@ void Crop::plantCrop(vec3 pos)
 	mat.setTranslate(pos);
 	instance.transform = mat;
 	instance.extraInfo = vec4(vec3(0, 1, 0), 0);
-	m_foliage->m_instance.push_back(instance);
+	m_foliage->addInstance(instance);
 	
 }
 

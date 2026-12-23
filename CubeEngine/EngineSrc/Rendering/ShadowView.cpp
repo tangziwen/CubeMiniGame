@@ -40,7 +40,9 @@ void ShadowView::collect()
     m_drawableView.shadowMaterial = m_shadowMat;
     m_drawableView.shadowInstancedMaterial = m_shadowInstancedMat;
     m_drawableView.cameraPosition = g_GetCurrScene()->defaultCamera()->getWorldPos();
-    captureMatrices(shadow->getLightViewMatrix(), shadow->getLightProjectionMatrix(m_cascadeIndex));
+    alignas(16) const Matrix44 projection = shadow->getLightProjectionMatrix(m_cascadeIndex);
+    captureMatrices(shadow->getLightViewMatrix(), projection);
+    m_drawableView.frustum.initFrustumFromProjectMatrix(projection * m_drawableView.view);
 }
 
 RenderGraphNode ShadowView::buildRenderGraph()

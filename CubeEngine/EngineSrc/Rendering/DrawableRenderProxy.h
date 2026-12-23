@@ -66,6 +66,14 @@ struct GUIRenderProxy
     std::vector<InstanceData> instances;
 };
 
+struct FoliageCluster
+{
+    AABB bounds;
+    AABB origins;
+    std::vector<InstanceData> instances;
+    std::vector<AABB> instanceBounds;
+};
+
 struct FoliageRenderProxy
 {
     struct LOD
@@ -74,7 +82,7 @@ struct FoliageRenderProxy
         bool castShadow = false;
     };
     LOD lods[3];
-    std::vector<InstanceData> instances;
+    std::vector<std::shared_ptr<const FoliageCluster>> clusters;
     bool persistent = false;
 };
 

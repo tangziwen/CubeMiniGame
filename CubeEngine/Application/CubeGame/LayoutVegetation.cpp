@@ -49,14 +49,14 @@ void LayoutVegetation::initVisuals()
         auto* batch = info->m_lodBatch[0];
         group.bounds = batch->m_type == VegetationType::ModelType
             ? batch->m_model->localAABB() : batch->m_quadMesh->getAabb();
-        group.planted = new Foliage(info->vegClassId);
-        group.preview = new Foliage(info->vegClassId);
+        group.planted = new Foliage(*info);
+        group.preview = new Foliage(*info);
         group.planted->m_isPersistent = true;
         group.preview->m_isPersistent = true;
         foliage->addTreeGroup(group.planted);
         foliage->addTreeGroup(group.preview);
         for (const vec3& root : group.roots)
-            group.planted->m_instance.push_back(plantInstance(root, group.bounds));
+            group.planted->addInstance(plantInstance(root, group.bounds));
     }
 }
 
@@ -70,7 +70,7 @@ void LayoutVegetation::plant(PlantKind kind, const vec3& ground)
     auto& group = m_groups[static_cast<size_t>(kind)];
     group.roots.push_back(ground);
     if (group.planted)
-        group.planted->m_instance.push_back(plantInstance(ground, group.bounds));
+        group.planted->addInstance(plantInstance(ground, group.bounds));
 }
 
 void LayoutVegetation::updatePreview(PlantKind kind, const vec3* ground)
@@ -80,9 +80,9 @@ void LayoutVegetation::updatePreview(PlantKind kind, const vec3* ground)
         auto& group = m_groups[i];
         if (!group.preview)
             continue;
-        group.preview->m_instance.clear();
+        group.preview->clearInstances();
         if (ground && i == static_cast<size_t>(kind))
-            group.preview->m_instance.push_back(plantInstance(*ground, group.bounds));
+            group.preview->addInstance(plantInstance(*ground, group.bounds));
     }
 }
 
@@ -94,9 +94,9 @@ PlantTarget LayoutVegetation::pick(const Ray& ray, float& maxDistance) const
         const auto& group = m_groups[i];
         if (!group.planted)
             continue;
-        for (size_t j = 0; j < group.planted->m_instance.size(); ++j)
+        for (size_t j = 0; j < group.planted->instanceCount(); ++j)
         {
-            BoxPickShape box(group.bounds, group.planted->m_instance[j].transform);
+            BoxPickShape box(group.bounds, group.planted->instanceAt(j).transform);
             PickHit hit;
             if (box.hit(ray, hit) && hit.distance < maxDistance)
             {
@@ -115,7 +115,7 @@ bool LayoutVegetation::remove(PlantTarget target)
         return false;
     group.roots.erase(group.roots.begin() + target.index);
     if (group.planted)
-        group.planted->m_instance.erase(group.planted->m_instance.begin() + target.index);
+        group.planted->removeInstance(target.index);
     return true;
 }
 
@@ -165,9 +165,9 @@ bool LayoutVegetation::unserialize(const rapidjson::Value& data)
         group.roots = std::move(roots[i]);
         if (group.planted)
         {
-            group.planted->m_instance.clear();
+            group.planted->clearInstances();
             for (const vec3& root : group.roots)
-                group.planted->m_instance.push_back(plantInstance(root, group.bounds));
+                group.planted->addInstance(plantInstance(root, group.bounds));
         }
     }
     return true;

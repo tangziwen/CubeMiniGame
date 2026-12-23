@@ -9,6 +9,7 @@
 namespace tzw
 {
 struct DrawableRenderProxy;
+struct FoliageCluster;
 
 class HiZ
 {
@@ -17,6 +18,7 @@ public:
     void resize(RenderGraph& graph, vec2 size);
     void beginFrame(const RenderViewData& view, bool culling);
     bool shouldCull(const std::shared_ptr<DrawableRenderProxy>& proxy);
+    bool shouldCull(const std::shared_ptr<const FoliageCluster>& cluster);
     RenderGraphNode buildRenderGraph(RenderGraph& graph, RenderGraphNode gBuffer, int viewIndex,
                                      const RenderViewData& view, bool readback);
     RenderGraphResourceHandle texture() const { return m_texture; }
@@ -28,11 +30,12 @@ private:
     };
     struct History
     {
-        std::weak_ptr<DrawableRenderProxy> proxy;
+        std::weak_ptr<const void> proxy;
         uint64_t lastFrame = 0;
         unsigned ticks = 0;
     };
     bool isOccluded(const AABB& bounds) const;
+    bool shouldCull(const std::shared_ptr<const void>& proxy, const AABB& bounds);
     vec2 m_size;
     std::vector<Level> m_levels;
     RenderGraphResourceHandle m_texture;
@@ -44,6 +47,6 @@ private:
     bool m_valid = false;
     uint64_t m_frame = 0;
     float m_padding = 0;
-    std::unordered_map<const DrawableRenderProxy*, History> m_history;
+    std::unordered_map<const void*, History> m_history;
 };
 }
