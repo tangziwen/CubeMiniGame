@@ -10,6 +10,29 @@ namespace tzw
 {
 namespace BuilderToolbar
 {
+void groupBadge(Button& button, bool show)
+{
+    if (auto* badge = button.getChildByName("groupBadge"))
+    {
+        badge->setIsVisible(show);
+        return;
+    }
+    if (!show)
+        return;
+    auto* badge = GUIFrame::create(vec4(.06f,.15f,.22f,1), vec2(16,16));
+    badge->setName("groupBadge");
+    badge->setCornerRadius(4);
+    badge->setLocalPriority(4);
+    badge->setPos2D(46,35);
+    for (vec2 pos : {vec2(3,3), vec2(9,3), vec2(6,9)})
+    {
+        auto* block = GUIFrame::create(vec4(.5f,.9f,1,1), vec2(4,4));
+        block->setPos2D(pos);
+        badge->addChild(block);
+    }
+    button.addChild(badge);
+}
+
 Button& tool(GUIWindow& bar, int icon, const std::string& name, const std::string& tip,
              std::function<void()> click, bool selected)
 {
@@ -43,8 +66,8 @@ void EditorPanel::sceneryFields(GUIWindow& f)
     if (state.mode() == EditorMode::AssignToGroup)
     {
         if (const auto* source = system->find(edit.selected))
-            f.addNote(u8"为「" + source->name + u8"」选择所属组");
-        f.addNote(u8"点击目标建筑的任一部件，位置不变。右键取消。");
+            f.addNote(u8"物件 · " + source->name);
+        f.addNote(u8"点选目标组 · 保持原位");
         return;
     }
     if (state.canInspect())
@@ -66,55 +89,23 @@ void EditorPanel::sceneryFields(GUIWindow& f)
                         if (m_editorController.sampleScenery(*system, id))
                             m_parameters->resetScroll();
                     });
-                if (group)
-                    f.addButton("detach", u8"移出组，保留位置", [system, &edit, id, parent = group->id]
-                    {
-                        if (system->detach(id, parent))
-                            edit.selected = 0;
-                    });
             }
             else
             {
-                f.addButton("enter", u8"进入组 · 编辑部件", [this, &edit, system, id]
+                f.addButton("enter", u8"编辑部件", [this, &edit, system, id]
                 {
                     closeTools();
                     edit.enter(m_editorController.state(), *system, id);
                 });
                 auto* rail = system->rail();
-                if (!selected->station)
-                    f.addButton("convertStation",u8"设为车站",[system,id]{ system->makeStation(id); });
-                else if (rail)
+                if (selected->station && rail)
                 {
-                    f.addNote(u8"拆站留轨 · 复制含站轨");
-                    if (movable)
-                    {
-                        const auto* station = rail->stationManager().forGroup(id);
-                        if (station && !station->platforms.empty())
-                        {
-                            if (m_removeStation != id)
-                                f.addButton("previewTracks",u8"预览连轨拆站",[this,id]{ m_removeStation = id; });
-                            else
-                            {
-                                for (int key : station->platforms)
-                                    if (const auto* track = rail->stationManager().platform(key))
-                                        for (const auto& span : track->spans)
-                                            f.addNote(u8"轨道 #" + std::to_string(span.segmentId) + rail->trackImpact(span.segmentId));
-                                f.addButton("cancelTracks",u8"取消连轨拆除",[this]{ m_removeStation = 0; });
-                                f.addButton("removeTracks",u8"确认拆站和上述轨道",[this,rail,&edit,id]
-                                {
-                                    if (rail->removeStationTracks(id))
-                                        edit.selected = 0;
-                                    m_removeStation = 0;
-                                });
-                            }
-                        }
-                    }
-                    else
-                        f.addNote(u8"站轨外接或共用，无法整站移动或旋转");
+                    if (!movable)
+                        f.addNote(u8"站轨外接或共用，无法移动");
                     if (const auto* station = rail->stationManager().forGroup(id))
                     {
                         if (station->platforms.empty())
-                            f.addNote(u8"沿月台铺轨，或进入组后选择「工具 / 纳入轨道」");
+                            f.addNote(u8"无股道 · 可沿月台铺轨");
                         for (int trackId : station->platforms)
                         {
                             const auto* track = rail->stationManager().platform(trackId);
@@ -141,8 +132,6 @@ void EditorPanel::sceneryFields(GUIWindow& f)
                         }
                     }
                 }
-                f.addButton("ungroup", selected->station ? u8"解组并保留铁路" : u8"解组", [&edit, system, id]
-                    { system->ungroup(id); edit.selected = 0; });
                 f.stack();
             }
             if (movable)
@@ -151,29 +140,11 @@ void EditorPanel::sceneryFields(GUIWindow& f)
                 f.addButton("move", selected->isGroup() ? u8"整组移动" : u8"移动", [start, group]
                     { start(group ? EditorMode::GroupMovePart : EditorMode::MoveObject); });
             }
-            f.addButton("copy", selected->isGroup() ? u8"整组复制 [C]" : u8"复制 [C]", [start, group] { start(group ? EditorMode::GroupDuplicatePart : EditorMode::DuplicateObject); });
+            f.addButton("copy", selected->station ? u8"整站复制 [C]" : selected->isGroup() ? u8"整组复制 [C]" : u8"复制 [C]", [start, group] { start(group ? EditorMode::GroupDuplicatePart : EditorMode::DuplicateObject); });
             f.stack();
             if (movable)
             {
-                f.addNote(u8"拖箭头移动 · 拖金环旋转");
-                f.addNote(u8"Shift 精调 · Esc 取消拖动");
-                const char* axes[] = {"X", "Y", "Z"};
-                for (int axis = 0; axis < 3; ++axis)
-                {
-                    vec3 p = selected->local.position;
-                    f.addNumber(axes[axis], axes[axis], p[axis], [system, id, axis](float x)
-                    {
-                        SceneryPose next = system->find(id)->local;
-                        next.position[axis] = x;
-                        system->setPose(id, next);
-                    });
-                }
-                f.addNumber("angle", u8"朝向 (°)", selected->local.yaw, [system, id](float v)
-                {
-                    SceneryPose next = system->find(id)->local;
-                    next.yaw = v;
-                    system->setPose(id, next);
-                });
+                f.addNote(u8"拖轴移动 · 拖环旋转");
                 f.flow(106);
                 f.addButton("rotate", u8"转 90°", [system, id]
                 {
@@ -182,7 +153,13 @@ void EditorPanel::sceneryFields(GUIWindow& f)
                     system->setPose(id, next);
                 });
             }
-            f.addButton("remove", selected->isGroup() ? u8"删除整组" : u8"删除单件",
+            const bool last = group && system->childCount(group->id) == 1;
+            if (last)
+            {
+                f.stack();
+                f.addNote(group->station ? u8"移除最后一件将拆站留轨" : u8"移除最后一件将解散建筑");
+            }
+            f.addButton("remove", selected->station ? u8"拆站留轨" : selected->isGroup() || last ? u8"删除整组" : u8"删除单件",
                         [system, &edit, &state] { edit.deleteSelection(state, *system); });
             f.stack();
         }
@@ -200,11 +177,31 @@ void EditorPanel::sceneryFields(GUIWindow& f)
             if (!groups.empty())
                 f.addList("groups", std::move(groups));
             else
-                f.addNote(u8"先放置散件，选中后创建组");
+                f.addNote(u8"在空地放置建筑基座即可建组");
             f.addButton("close", u8"关闭列表", [this] { m_showGroups = false; });
             return;
         }
-        if (!group && selected && !selected->isGroup())
+        if (selected && selected->isGroup())
+        {
+            f.addButton("samplePart", u8"吸取部件", [start, &edit]
+            {
+                edit.selected = 0;
+                start(EditorMode::SampleObject);
+            });
+            f.addButton("saveBlueprint", u8"蓝图（暂未开放）", {}).setEnable(false);
+        }
+        if (!selected)
+            return;
+        const int id = selected->id;
+        const bool advanced = m_advancedSelection == id;
+        f.addButton("advanced", advanced ? u8"收起进阶操作" : u8"进阶操作", [this, id, advanced]
+        {
+            m_advancedSelection = advanced ? 0 : id;
+            m_removeStation = 0;
+        }, advanced);
+        if (!advanced)
+            return;
+        if (!group && !selected->isGroup())
         {
             f.addButton("createGroup", u8"以此件建组并进入", [this, system, &edit, id = selected->id]
             {
@@ -219,26 +216,72 @@ void EditorPanel::sceneryFields(GUIWindow& f)
                 .setEnable(std::any_of(system->nodes().begin(), system->nodes().end(),
                     [](const auto& entry) { return entry.second.isGroup(); }));
         }
-        if (selected && selected->isGroup())
-        {
-            f.addButton("samplePart", u8"点选部件吸取", [start, &edit]
+        if (group)
+            f.addButton("detach", u8"移出组，保留位置", [system, &edit, &state, id]
+                { edit.removeMember(state, *system, id, true); });
+        if (selected->isGroup() || group)
+            f.addButton("pivot", u8"设置建筑原点", [this, system, &edit, &state, id]
             {
-                edit.selected = 0;
-                start(EditorMode::SampleObject);
+                closeTools();
+                if (state.inGroup() || edit.enter(state, *system, id))
+                    state.setMode(EditorMode::GroupSetPivot);
             });
-            f.addButton("saveBlueprint", u8"保存为蓝图 · 暂未开放", {}).setEnable(false);
+        if (selected->isGroup())
+        {
+            if (!selected->station)
+                f.addButton("convertStation", u8"设为车站", [system,id]{ system->makeStation(id); });
+            else if (auto* rail = system->rail(); rail && system->canMove(id))
+            {
+                const auto* station = rail->stationManager().forGroup(id);
+                if (station && !station->platforms.empty())
+                {
+                    if (m_removeStation != id)
+                        f.addButton("previewTracks",u8"预览连轨拆站",[this,id]{ m_removeStation = id; });
+                    else
+                    {
+                        for (int key : station->platforms)
+                            if (const auto* track = rail->stationManager().platform(key))
+                                for (const auto& span : track->spans)
+                                    f.addNote(u8"轨道 #" + std::to_string(span.segmentId) + rail->trackImpact(span.segmentId));
+                        f.addButton("cancelTracks",u8"取消连轨拆除",[this]{ m_removeStation = 0; });
+                        f.addButton("removeTracks",u8"确认拆站和上述轨道",[this,rail,&edit,id]
+                        {
+                            if (rail->removeStationTracks(id))
+                                edit.selected = 0;
+                            m_removeStation = 0;
+                        });
+                    }
+                }
+            }
+            f.addButton("ungroup", selected->station ? u8"解组并保留铁路" : u8"解组", [&edit, system, id]
+                { system->ungroup(id); edit.selected = 0; });
+        }
+        if (system->canMove(id))
+        {
+            const char* axes[] = {"X", "Y", "Z"};
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                vec3 p = selected->local.position;
+                f.addNumber(axes[axis], axes[axis], p[axis], [system, id, axis](float x)
+                {
+                    SceneryPose next = system->find(id)->local;
+                    next.position[axis] = x;
+                    system->setPose(id, next);
+                });
+            }
+            f.addNumber("angle", u8"朝向 (°)", selected->local.yaw, [system, id](float v)
+            {
+                SceneryPose next = system->find(id)->local;
+                next.yaw = v;
+                system->setPose(id, next);
+            });
         }
         return;
     }
     if (state.isSampling())
-    {
-        f.addNote(u8"点击想要继续摆放的部件");
         return;
-    }
-    if (state.isCopying())
-        f.addNote(u8"点击放下副本 · Esc 取消");
-    if (state.isMoving() || state.mode() == EditorMode::GroupSetPivot)
-        f.addNote(state.isMoving() ? u8"点击目标位置移动选中物件" : u8"点击新原点，组内部件保持原位");
+    if (state.mode() == EditorMode::GroupSetPivot)
+        f.addNote(u8"组内部件保持原位");
     f.flow(105);
     f.addButton("auto", u8"自动吸附", [&edit] { edit.free = false; }, !edit.free);
     f.addButton("free", u8"自由放置", [&edit] { edit.free = true; edit.hasStart = false; }, edit.free);
@@ -273,10 +316,10 @@ void EditorPanel::sceneryFields(GUIWindow& f)
         f.addButton("smart", u8"智能归组", [this] { setSmartGrouping(true); }, edit.smartGrouping);
         f.stack();
         if (definition->stationPart() && definition->groupStarter)
-            f.addNote(edit.smartGrouping ? u8"靠近车站加入，空地新建车站" :
+            f.addNote(edit.smartGrouping ? u8"靠近月台加入，空地建站" :
                 (definition->trackKit ? u8"独立新建车站" : u8"作为散件摆放"));
         else if (edit.smartGrouping && definition->groupStarter)
-            f.addNote(u8"吸附已有组时加入，否则创建新组");
+            f.addNote(u8"紧邻加入，空地建组");
     }
     if (!edit.free && !definition->prop && !definition->isTemplate() &&
         (group || !definition->groupStarter || !edit.smartGrouping))
@@ -301,9 +344,11 @@ void EditorPanel::sceneryFields(GUIWindow& f)
     f.addDropDown("material", u8"材质", materials, std::to_string(edit.material));
     f.addDropDown("tint", u8"染色", tints, std::to_string(edit.tint));
     if (!edit.free && edit.brush != Brush::Single)
-        f.addNote(edit.hasStart ? u8"点击终点，按起点高度铺设" : u8"点击起点，再点击终点");
+        f.addNote(u8"沿用起点高度");
+    else if (!edit.free && !definition->sockets.empty())
+        f.addNote(u8"青色可接 · 金色已吸附");
     else
-        f.addNote(definition->name + (definition->sockets.empty() ? u8" · 左键放置" : u8" · 金色预览表示拼接"));
+        f.addNote(definition->name);
     f.addNote(u8"Shift 自由放置 · PgUp/PgDn 调高低");
 }
 }

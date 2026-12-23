@@ -15,6 +15,7 @@ public:
 	bool isRailStateSelected(const EditorState& state, const RailEditorState& railState) const;
 
 	bool handlePrimaryClick(const EditorState& state);
+	bool inclusionBlocked() const { return m_inclusionBlocked; }
 	void syncWorldVisuals(const EditorState& state);
 	void hideWorldVisuals();
 
@@ -33,6 +34,7 @@ public:
 
 private:
 	RailEditorState m_syncedRailState;
+	bool m_inclusionBlocked = false;
 };
 
 } // namespace tzw

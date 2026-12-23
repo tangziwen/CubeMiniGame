@@ -2,11 +2,13 @@
 
 #include "2D/GUITitledFrame.h"
 #include "CubeGame/Editor/EditorController.h"
+#include "CubeGame/UI/BuilderFeedback.h"
 #include "CubeGame/UI/InspectPanel.h"
 #include "CubeGame/UI/RailWorkbench.h"
 
 namespace tzw
 {
+class BuilderOverlay;
 class EditorPanel : public EventListener
 {
   public:
@@ -28,6 +30,8 @@ class EditorPanel : public EventListener
     void toggleBulldozer();
     void setSmartGrouping(bool enabled);
     void updatePlacementHint(bool visible);
+    BuilderFeedback m_feedback;
+    BuilderOverlay* m_overlay = nullptr;
     GUIFrame* m_placementHint = nullptr;
     LabelNew* m_hintText = nullptr;
     using Page = BuilderPage;
@@ -44,8 +48,9 @@ class EditorPanel : public EventListener
     RailWorkbench m_rail{m_editorController, m_inspectPanel};
     GUIWindow* m_categories = GUIWindow::createToolbar({{.5f,0}, {.5f,0}, {0,14}}, {64,58}, 1041);
     GUIWindow* m_tools = GUIWindow::createToolbar({{.5f,0}, {.5f,0}, {0,82}}, {65,54}, 1040);
-    GUIWindow* m_groupPanel = GUIWindow::create(u8"正在编辑组", {248, 86}, GUIDock::Top, 1020);
+    GUIWindow* m_groupPanel = GUIWindow::create(u8"正在编辑组", {248, 86}, GUIDock::TopLeft, 1020);
     unsigned m_groupRevision = 0;
+    int m_advancedSelection = 0;
     int m_removeStation = 0;
     GUIWindow* m_parameters = GUIWindow::create(u8"工具参数", {252, 444}, GUIDock::Right, 1050);
     GUIWindow* m_camera = GUIWindow::create(u8"镜头", {240, 240}, GUIDock::TopLeft, 1030);

@@ -6,6 +6,7 @@
 #include <fstream>
 #include "EditorPanel.h"
 #include "BuilderToolbar.h"
+#include "BuilderOverlay.h"
 #include "CubeGame/Editor/BuilderPicking.h"
 #include <cmath>
 
@@ -80,9 +81,18 @@ void EditorPanel::updatePlacementHint(bool visible)
         m_placementHint->setContentSize(m_hintText->getContentSize() + vec2(20, 16));
     }
     const vec2 mouse = WorldGuiProjector::screenToGui(Engine::shared()->getMousePos());
-    const vec2 max = Engine::shared()->winSize() - m_placementHint->getContentSize() - vec2(8, 8);
-    const float x = mouse.x + 18 <= max.x ? mouse.x + 18 : mouse.x - m_placementHint->getContentSize().x - 18;
-    m_placementHint->setPos2D(std::max(0.f, x), std::max(0.f, std::min(mouse.y + 20, max.y)));
+    const vec2 size = m_placementHint->getContentSize();
+    const vec2 limit = Engine::shared()->winSize() - size - vec2(8, 8);
+    const float y = std::max(0.f, std::min(mouse.y + 20, limit.y));
+    float right = limit.x;
+    if (m_parameters->getIsVisible())
+    {
+        const vec2 panel = m_parameters->getPos2D();
+        if (mouse.x < panel.x && y + size.y > panel.y && y < panel.y + m_parameters->getContentSize().y)
+            right = std::min(right, panel.x - size.x - 8);
+    }
+    const float x = mouse.x + 18 <= right ? mouse.x + 18 : mouse.x - size.x - 18;
+    m_placementHint->setPos2D(std::max(0.f, x), y);
     m_placementHint->setIsVisible(true);
 }
 
@@ -125,10 +135,10 @@ void EditorPanel::categories(GUIWindow& f)
         page(Page::Terrain, 0, u8"地形", u8"塑形、挖填、地表材质与水面");
         page(Page::Vegetation, 1, u8"植被", u8"单株、混种、沿路径种植与擦除");
     }
-    page(Page::Build, 2, u8"建造", group ? u8"向当前组添加物件" : u8"积木、建筑构件、装饰、车站与预制建筑");
+    page(Page::Build, 2, u8"建造", group ? u8"向当前组添加物件" : u8"积木、基座、构件、装饰与车站");
     if (!group)
         page(Page::Rail, 4, u8"铁路", u8"铺轨、路点、线路与列车");
-    page(Page::Tools, 5, u8"工具", group ? u8"选择、吸取与设置原点" : u8"选择、吸取与查看已有组");
+    page(Page::Tools, 5, u8"工具", group ? u8"选择与吸取组内部件" : u8"选择、吸取与查看已有组");
     BuilderToolbar::tool(f, 6, group ? u8"删部件" : u8"拆除", group ? u8"只删除当前组内单件 [B]" : u8"拆除散件或整组 [B]",
                          [this] { toggleBulldozer(); }, state.isRemoving());
     if (group)
@@ -168,13 +178,6 @@ void EditorPanel::tools(GUIWindow& f)
                     state.setMode(EditorMode::StationIncludeTrack);
                 },state.mode()==EditorMode::StationIncludeTrack);
             }
-            BuilderToolbar::tool(f, 19, u8"原点", u8"设置组原点，保持部件原位", [this, &state]
-            {
-                const bool active = state.mode() == EditorMode::GroupSetPivot;
-                m_editorController.beginTool();
-                if (!active)
-                    state.setMode(EditorMode::GroupSetPivot);
-            }, state.mode() == EditorMode::GroupSetPivot);
         }
         else
         {
@@ -206,6 +209,7 @@ void EditorPanel::tools(GUIWindow& f)
             }, m_editorController.category() == category);
         };
         tab(SceneryCategory::Basic, u8"基础物件");
+        tab(SceneryCategory::Foundation, u8"建筑基座");
         tab(SceneryCategory::Structure, u8"建筑构件");
         tab(SceneryCategory::Decoration, u8"装饰景物");
         tab(SceneryCategory::Station, u8"车站构件");
@@ -218,8 +222,11 @@ void EditorPanel::tools(GUIWindow& f)
                 (def.trackKit && state.inGroup() && !system->find(state.groupId())->station))
                 continue;
             const bool active = state.isPlacing() && edit.definition == def.id;
-            const char* hint = def.isTemplate() ? u8"放下即成组 · 双击编辑部件" :
-                def.sockets.empty() ? u8"网格放置 · 按住 Shift 自由摆放" : u8"靠近同类接口自动拼接";
+            const bool startsGroup = !state.inGroup() && def.groupStarter && (edit.smartGrouping || def.trackKit);
+            const char* hint = startsGroup ? (def.stationPart() ? u8"空地新建车站 · 智能模式下可接入附近月台" :
+                u8"空地新建建筑组 · 紧邻构件时可加入已有组") :
+                def.isTemplate() ? u8"放下即成组 · 双击编辑部件" :
+                def.sockets.empty() ? u8"网格放置 · 按住 Shift 自由摆放" : u8"靠近匹配的接口自动拼接";
             auto select = [this, &edit, &state, active, id = def.id]
             {
                 m_editorController.beginTool();
@@ -227,7 +234,8 @@ void EditorPanel::tools(GUIWindow& f)
                     edit.choose(state, id);
                 m_parameters->resetScroll();
             };
-            BuilderToolbar::tool(f, def.icon, def.name, hint, select, active);
+            auto& button = BuilderToolbar::tool(f, def.icon, def.name, hint, select, active);
+            BuilderToolbar::groupBadge(button, startsGroup || def.isTemplate());
         }
         return;
     }
@@ -292,11 +300,12 @@ void EditorPanel::parameters(GUIWindow& f)
 {
     auto& state = m_editorController.state();
     auto& edit = m_editorController.scenery();
-    f.setTitle(state.isRemoving() ? (state.inGroup() ? u8"删除部件" : u8"拆除") : m_showGroups ? u8"组列表" : u8"工具参数");
+    const auto tool = BuilderFeedback::choose(m_editorController);
+    f.setTitleStyle(BuilderFeedback::color(tool.theme));
+    f.setTitle(m_showGroups ? u8"组列表" : tool.action ? tool.action : u8"工具");
     if (state.isRemoving())
     {
         f.addButton("resume", u8"结束拆除 [Esc]", [this] { toggleBulldozer(); });
-        f.addNote(state.inGroup() ? u8"只拆当前组内的单件" : u8"世界层拆除整组或单个散件");
         if (!edit.demolitionLabel.empty())
             f.addNote(edit.demolitionLabel);
         return;
@@ -306,11 +315,11 @@ void EditorPanel::parameters(GUIWindow& f)
         sceneryFields(f);
         return;
     }
-    f.addButton("cancel", state.isTerrainActive() || state.mode() == EditorMode::PlaceVegetation ?
-                u8"收起笔刷 [右键 / Esc]" : u8"收起工具 [Esc]", [this] { closeTools(); });
+    f.addButton("cancel", state.rail.isLineControlEditState() ? u8"结束编辑 [Esc]" : u8"收起 [右键 / Esc]",
+                [this] { closeTools(); });
     if (state.mode() == EditorMode::StationIncludeTrack)
     {
-        f.addNote(u8"单击纳入一段轨道 · 右键结束");
+        f.addNote(u8"青色可纳入 · 红色已归站");
         return;
     }
     if (state.isRailActive())
@@ -325,7 +334,6 @@ void EditorPanel::parameters(GUIWindow& f)
         if (v.mode == Mode::Erase)
         {
             f.addSlider("radius", u8"擦除半径 (m)", v.radius, .25f, 12, [&v](float x) { v.radius = x; });
-            f.addNote(u8"拖动擦除圈内的树木和草丛");
             return;
         }
         f.flow(68);
@@ -350,8 +358,8 @@ void EditorPanel::parameters(GUIWindow& f)
         if (v.mode == Mode::Path)
             f.addSlider("pathStep", u8"沿线间隔 (m)", v.pathStep, .1f, 10, [&v](float x) { v.pathStep = x; });
         f.addSlider("spacing", u8"最小间距 (m)", v.spacing, 0, 5, [&v](float x) { v.spacing = x; });
-        f.addNote(v.mode == Mode::Path ? u8"按住左键画路径，圆圈表示沿线间隔" :
-                  v.mode == Mode::Density ? u8"按住拖动连续涂刷" : u8"单击种下一株，间距不足时跳过");
+        if (v.mode == Mode::Path)
+            f.addNote(u8"拖动画线 · 圆圈表示间距");
         return;
     }
     if (!state.isTerrainActive())
@@ -359,7 +367,7 @@ void EditorPanel::parameters(GUIWindow& f)
     auto& t = m_editorController.terrain();
     if (state.terrainAction == TerrainToolAction::RemoveWater)
     {
-        f.addNote(u8"单击移除橙色轮廓内的一片水面");
+        f.addNote(u8"移除橙色区域");
         return;
     }
     bool box =
@@ -369,7 +377,7 @@ void EditorPanel::parameters(GUIWindow& f)
     if (state.terrainAction == TerrainToolAction::Water)
     {
         f.addSlider("level", u8"高出地面 (m)", t.waterLevel, .02f, 5.f, [&t](float v) { t.waterLevel = v; });
-        f.addNote(u8"单击铺设水面。地形高于水位处形成岸边。");
+        f.addNote(u8"水位决定岸线");
         return;
     }
     const bool surface = !box && state.terrainAction != TerrainToolAction::CarveSphere &&
@@ -415,8 +423,6 @@ void EditorPanel::parameters(GUIWindow& f)
         if (t.hasTargetHeight())
             f.addNote(u8"目标高度 " + std::to_string(t.targetHeight()));
     }
-    else
-        f.addNote(u8"按住左键拖动笔刷");
 }
 void EditorPanel::camera(GUIWindow& f)
 {
@@ -447,9 +453,27 @@ void EditorPanel::camera(GUIWindow& f)
 void EditorPanel::updateUI(bool visible)
 {
     visible = visible && !hidden();
-    updatePlacementHint(visible);
     auto& edit = m_editorController.scenery();
     const auto& state = m_editorController.state();
+    const auto& markers = edit.socketMarkers;
+    const bool inGroup = state.inGroup();
+    const auto tool = visible ? BuilderFeedback::choose(m_editorController) : BuilderFeedback::Tool{};
+    const bool showOverlay = visible && (inGroup || tool.action || !markers.empty());
+    if (!m_overlay && showOverlay && GUIWindowMgr::shared()->windowLayer())
+    {
+        m_overlay = new BuilderOverlay();
+        m_overlay->setLocalPriority(1000);
+        GUIWindowMgr::shared()->windowLayer()->addChild(m_overlay);
+    }
+    if (m_overlay)
+    {
+        m_overlay->setIsVisible(showOverlay);
+        if (showOverlay)
+        {
+            m_overlay->update(inGroup, markers);
+            m_overlay->updateBanner(tool);
+        }
+    }
     const auto* system = GameWorld::shared()->scenery();
     const auto* group = system ? system->find(state.inGroup() ? state.groupId() : edit.selected) : nullptr;
     if (group && group->isGroup() && system->revision() != m_groupRevision)
@@ -457,6 +481,8 @@ void EditorPanel::updateUI(bool visible)
         m_groupRevision = system->revision();
         m_groupPanel->invalidate();
     }
+    if (!state.canInspect() || edit.selected != m_advancedSelection)
+        m_advancedSelection = 0;
     if (!visible || !group || state.inGroup() || edit.selected != m_removeStation)
         m_removeStation = 0;
     m_groupPanel->update(visible && group && group->isGroup());
@@ -465,8 +491,10 @@ void EditorPanel::updateUI(bool visible)
     m_tools->setToolbarOffset({0, 24 + m_categories->getContentSize().y});
     m_tools->update(visible && m_editorController.page() != Page::None);
     m_parameters->update(visible && (!state.canInspect() || m_showGroups));
+    updatePlacementHint(visible);
     m_rail.update(visible && !state.inGroup() && !state.isRemoving());
     m_inspectPanel.update(visible && !m_showGroups);
+    m_feedback.updateCursor(tool.cursor);
 }
 
 void EditorPanel::invalidate()
@@ -647,13 +675,14 @@ EditorPanel::EditorPanel()
         const auto* group = system ? system->find(state.inGroup() ? state.groupId() : edit.selected) : nullptr;
         if (!group || !group->isGroup())
             return;
-        const std::string status = group->station ? (state.inGroup() ? u8"正在编辑车站" : u8"已选中车站") :
-            (state.inGroup() ? u8"正在编辑组" : u8"已选中组");
+        const std::string status = group->station ? (state.inGroup() ? u8"编辑车站" : u8"选中车站") :
+            (state.inGroup() ? u8"编辑建筑组" : u8"选中建筑组");
+        f.setTitleStyle(BuilderFeedback::color(group->station ? BuilderFeedback::Theme::Station : BuilderFeedback::Theme::Build));
         f.setTitle(status + u8"  ·  " + std::to_string(system->childCount(group->id)) + u8" 件");
         f.addTextInput("groupName", u8"组名", group->name, [system, id = group->id](const std::string& value)
             { system->rename(id, value); });
         if (state.inGroup())
-            f.addButton("leave", u8"退出组", [this] { leaveGroup(true); }, true);
+            f.addButton("leave", u8"完成编辑", [this] { leaveGroup(true); }, true);
         else
             f.addButton("enter", u8"进入组", [this, &edit, system, id = group->id]
             {
@@ -685,6 +714,7 @@ void EditorPanel::prepare()
 {
     invalidate();
     m_camera->invalidate();
+    m_advancedSelection = m_removeStation = 0;
     m_editorController.hidden = m_cameraOpen = false;
     m_editorController.state() = {};
     m_editorController.scenery() = {};

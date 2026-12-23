@@ -35,11 +35,14 @@ public:
     void syncStations(bool force = false);
     bool planStationModule(const SceneryDefinition& def, const SceneryPose& pose, bool commit);
     bool alignPlatform(const SceneryDefinition& def, SceneryPose& pose) const;
+    bool canIncludeTrack(int group, RailSegmentId segmentId) const;
     bool includeTrack(int group, RailSegmentId segmentId);
+    void previewTrackInclusion(RailSegmentId segmentId, bool allowed);
     bool copyStationTracks(int group, int copy, vec3 offset);
     bool moveStationTracks(int group, const SceneryPose& from, const SceneryPose& to);
     bool isolatedStation(int group) const;
     bool removeStationTracks(int group);
+    bool replaceMissingStation(RailLineId lineId, int index, RailStationId stationId);
     bool choosePlatform(int line, int index, int platform);
     std::string trackImpact(int segmentId) const;
     unsigned stationRevision() const { return m_stationRevision; }
@@ -97,6 +100,7 @@ public:
 	void clearLinePreview();
 
 private:
+    bool eraseStation(RailStationId id);
 	void rebuildAllRailLines();
 	void markVisualDirty();
 	bool handleTrackPrimaryClick(PlacementMode placementMode);

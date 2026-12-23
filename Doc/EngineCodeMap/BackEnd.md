@@ -15,7 +15,7 @@ Platform/window bridge and graphics backend abstraction. Current production path
 - `g_RetireDeviceResource()` transfers owned `DeviceResource` objects to `RenderBackEndBase::retireResource()`. `releaseRetiredResources()` destroys them in retirement order after frame completion. A stage owns its pipelines and descriptors. A framebuffer may own its attachments.
 - `RenderBackEndBase::waitForFrameResources()` synchronizes in-place buffer writes, shader reload and one-time uploads with the active frame. The render thread bypasses its own wait.
 - `RenderBackEnd`: older GL-style facade plus fallback factory surface; still appears in config/debug paths.
-- `WindowBackEnd` / `WindowBackEndMgr` / `GLFW_BackEnd`: window loop and platform input source.
+- `WindowBackEnd` / `WindowBackEndMgr` / `GLFW_BackEnd`: window loop and platform input source. `setCursorImage` installs a native RGBA cursor with a pixel hotspot. GLFW owns the active handle and releases it on replacement or shutdown.
 - `AbstractDevice`: routes platform input through the optional `GameViewport` before forwarding game events to ImGui and `EventMgr`. Owns delta timing, resize, and backend creation.
 - `DeviceRenderStage`: backend-neutral stage interface for render/compute passes, binding, draw calls, screen quad/sphere helpers, per-stage pipeline/material caches, neutral vertex layouts for default and custom pipelines, generic backend factories, 16/32-bit indexed draws and view camera propagation to material uniforms.
 - `DevicePipeline`, `DeviceMaterial`, `DeviceDescriptor`, `DeviceBuffer`, `DeviceTexture`, `DeviceFrameBuffer`, `DeviceRenderPass`, `DeviceRenderCommand`: backend resource abstractions.

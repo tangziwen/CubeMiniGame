@@ -15,7 +15,7 @@ class WorldBillboardSprite;
 class RailLineTextBillboard
 {
 public:
-	void sync(Node* visualRoot, const vec3& worldAnchor, const std::string& text,
+	void sync(Node* visualRoot, const vec3& worldAnchor, vec2 offset, const std::string& text,
 		const vec4& backgroundColor, const vec4& textColor, const vec2& minSize);
 	void hide();
 

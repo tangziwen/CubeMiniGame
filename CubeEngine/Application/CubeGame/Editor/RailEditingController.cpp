@@ -1,4 +1,6 @@
 #include "RailEditingController.h"
+#include "BuilderPicking.h"
+#include "Engine/Engine.h"
 
 #include "2D/NotificationSystem.h"
 #include "CubeGame/BuildingSystem.h"
@@ -13,7 +15,7 @@ void notifyRailEditResult(RailEditResult result)
 {
 	if (result != RailEditResult::Success)
 	{
-		NotificationSystem::shared()->push("invalid operation", NotificationLevel::Warning);
+		NotificationSystem::shared()->push(u8"无法在这里执行该操作", NotificationLevel::Warning);
 	}
 }
 }
@@ -98,6 +100,7 @@ bool RailEditingController::handlePrimaryClick(const EditorState& state)
 void RailEditingController::syncWorldVisuals(const EditorState& state)
 {
 	RailSystem* railSystem = GameWorld::shared()->railSystem();
+	m_inclusionBlocked = false;
 	const RailEditorState railState = state.isRailActive() ? state.rail : RailEditorState();
 	if (!railSystem)
 	{
@@ -124,6 +127,20 @@ void RailEditingController::syncWorldVisuals(const EditorState& state)
 		m_syncedRailState = railState;
 	}
 
+	if (state.mode() == EditorMode::StationIncludeTrack)
+	{
+		const auto mouse = Engine::shared()->getMousePos();
+		const auto target = BuilderPicking::acceptsWorldPointer(mouse) ?
+			BuilderPicking::pickWorld(mouse).railObject : RailInspectTarget{};
+		if (target.kind == RailInspectTargetKind::Track)
+		{
+			m_inclusionBlocked = !railSystem->canIncludeTrack(state.groupId(), target.segmentId);
+			railSystem->previewTrackInclusion(target.segmentId, !m_inclusionBlocked);
+		}
+		else
+			railSystem->hideEditorVisuals();
+		return;
+	}
 	switch (railState.domain)
 	{
 	case RailEditDomain::Track:
@@ -258,7 +275,8 @@ void RailEditingController::addStationToSelectedLine(RailStationId stationId)
 	{
 		return;
 	}
-	railSystem->addStationToSelectedLine(stationId);
+	if (!railSystem->addStationToSelectedLine(stationId))
+		NotificationSystem::shared()->push(u8"不能连续添加同一车站", NotificationLevel::Warning);
 	const RailLineId lineId = railSystem->lineManager().selectedLineId();
 	if (lineId != InvalidRailLineId)
 	{
@@ -273,7 +291,8 @@ void RailEditingController::addRoutePointToSelectedLine(RailRoutePointId routePo
 	{
 		return;
 	}
-	railSystem->addRoutePointToSelectedLine(routePointId);
+	if (!railSystem->addRoutePointToSelectedLine(routePointId))
+		NotificationSystem::shared()->push(u8"不能连续添加同一路点", NotificationLevel::Warning);
 	const RailLineId lineId = railSystem->lineManager().selectedLineId();
 	if (lineId != InvalidRailLineId)
 	{

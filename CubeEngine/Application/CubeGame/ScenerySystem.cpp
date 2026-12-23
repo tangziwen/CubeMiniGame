@@ -82,6 +82,8 @@ bool ScenerySystem::loadCatalog(const rapidjson::Value& data)
             const std::string category = item["Category"].GetString();
             if (category == "Station")
                 def.category = SceneryCategory::Station;
+            else if (category == "Foundation")
+                def.category = SceneryCategory::Foundation;
             else if (category == "Structure")
                 def.category = SceneryCategory::Structure;
             else if (category == "Basic")
@@ -91,6 +93,8 @@ bool ScenerySystem::loadCatalog(const rapidjson::Value& data)
             else
                 return false;
         }
+        if (def.groupStarter && def.category != SceneryCategory::Foundation && def.category != SceneryCategory::Station)
+            return false;
         if (def.icon < 0 || def.icon >= 40 || std::any_of(catalog.begin(), catalog.end(),
                 [&](const SceneryDefinition& other) { return other.id == def.id; }))
             return false;
@@ -402,26 +406,86 @@ bool ScenerySystem::snapRailEnd(vec3& hit, const vec3* start) const
     return best < reach;
 }
 
+namespace
+{
+// Ties between different buildings are intentionally left unassigned.
+struct GroupCandidate
+{
+    float distance;
+    int group = 0;
+
+    void consider(int parent, float gap)
+    {
+        if (gap < distance - .001f)
+        {
+            distance = gap;
+            group = parent;
+        }
+        else if (std::abs(gap - distance) <= .001f && group != parent)
+            group = 0;
+    }
+};
+}
+
 int ScenerySystem::nearbyStation(SceneryPose pose) const
 {
-    float best = 5.f;
-    int result = 0;
+    GroupCandidate best{5.f};
     for (const auto& [id, node] : m_nodes)
     {
         if (!node.parent || !find(node.parent)->station)
             continue;
         const auto* def = findDefinition(node.definition);
+        if (def->stationEdges.empty())
+            continue;
         const auto local = pose.relativeTo(worldPose(id)).position;
         if (std::abs(local.y) > 1.2f)
             continue;
-        const float distance = local.distance(vec3(std::clamp(local.x, -def->halfLength, def->halfLength), 0, 0));
-        if (distance < best)
+        best.consider(node.parent, local.distance({std::clamp(local.x, -def->halfLength, def->halfLength), 0, 0}));
+    }
+    return best.group;
+}
+
+int ScenerySystem::adjacentGroup(const SceneryDefinition& def, SceneryPose pose) const
+{
+    // Use piece extents in the neighbour's axes. A shared corner or a deep overlap is not a seam.
+    // A half-metre block and a two-metre base are offset by half a cell on the default grid.
+    constexpr float tolerance[] = {.251f, .13f, .251f};
+    GroupCandidate best{.26f};
+    for (const auto& [id, node] : m_nodes)
+    {
+        if (!node.parent)
+            continue;
+        const auto* other = findDefinition(node.definition);
+        if (other->prop && other->stationEdges.empty())
+            continue;
+        const auto local = pose.relativeTo(worldPose(id));
+        if (std::abs(std::remainder(local.yaw, 90.f)) > .1f)
+            continue;
+        const bool swapAxes = std::abs(std::remainder(local.yaw, 180.f)) > 45.f;
+        for (const auto& source : def.pieces)
         {
-            result = node.parent;
-            best = distance;
+            const auto center = local.transform(source.center);
+            auto size = source.size;
+            if (swapAxes)
+                std::swap(size.x, size.z);
+            for (const auto& target : other->pieces)
+            {
+                const vec3 delta = center - target.center;
+                vec3 targetSize = target.size;
+                const vec3 extent = (size + targetSize) * .5f;
+                const float gap[] = {std::abs(delta.x) - extent.x, std::abs(delta.y) - extent.y,
+                                     std::abs(delta.z) - extent.z};
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    if (std::abs(gap[axis]) <= tolerance[axis] &&
+                        gap[axis] > -std::min(size[axis], targetSize[axis]) + .001f &&
+                        gap[(axis+1)%3] < -.01f && gap[(axis+2)%3] < -.01f)
+                        best.consider(node.parent, std::abs(gap[axis]));
+                }
+            }
         }
     }
-    return result;
+    return best.group;
 }
 
 bool ScenerySystem::joinGroup(int member, int group)
@@ -443,6 +507,8 @@ bool ScenerySystem::detach(int member, int group)
     auto& part = m_nodes.at(member);
     part.local = worldPose(member);
     part.parent = 0;
+    if (!childCount(group))
+        return remove(group);
     ++m_revision;
     return true;
 }
@@ -454,11 +520,12 @@ bool ScenerySystem::ungroup(int group)
     for (auto& [id, node] : m_nodes)
     {
         if (node.parent == group)
-            detach(id, group);
+        {
+            node.local = worldPose(id);
+            node.parent = 0;
+        }
     }
-    m_nodes.erase(group);
-    ++m_revision;
-    return true;
+    return remove(group);
 }
 
 int ScenerySystem::duplicate(int id, vec3 offset)
@@ -495,14 +562,24 @@ int ScenerySystem::duplicate(int id, vec3 offset)
 
 bool ScenerySystem::remove(int id)
 {
-    if (!m_nodes.erase(id))
+    const auto* node = find(id);
+    if (!node)
         return false;
-    for (auto it = m_nodes.begin(); it != m_nodes.end();)
-        if (it->second.parent == id)
-            it = m_nodes.erase(it);
-        else
-            ++it;
+    if (node->parent && childCount(node->parent) == 1)
+        return remove(node->parent);
+    const bool station = node->station || (node->parent && find(node->parent)->station);
+    if (node->isGroup())
+    {
+        for (auto it = m_nodes.begin(); it != m_nodes.end();)
+            if (it->second.parent == id)
+                it = m_nodes.erase(it);
+            else
+                ++it;
+    }
+    m_nodes.erase(id);
     ++m_revision;
+    if (station && m_rail)
+        m_rail->syncStations();
     return true;
 }
 

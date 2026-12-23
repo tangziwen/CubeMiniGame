@@ -70,6 +70,9 @@ void RailStationVisual::sync(Node* visualRoot, Node* uiRoot, const RailNetwork& 
 	if (!sample.valid)
 	{
 		hide();
+		if (station.groupPosition)
+			m_nameBillboard.sync(uiRoot, *station.groupPosition + vec3(0.f, 1.05f, 0.f), station.name,
+				vec4::fromRGB(72, 77, 84, 225));
 		return;
 	}
 	m_marker->setIsVisible(true);

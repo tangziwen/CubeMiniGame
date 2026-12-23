@@ -1,6 +1,7 @@
 #include "WorldBillboardSprite.h"
 
 #include "WorldGuiProjector.h"
+#include "Event/Event.h"
 namespace tzw {
 
 WorldBillboardSprite::WorldBillboardSprite()
@@ -92,9 +93,9 @@ void WorldBillboardSprite::logicUpdate(float)
 	Sprite::setIsVisible(true);
 }
 
-bool WorldBillboardSprite::onMousePress(int, vec2 pos)
+bool WorldBillboardSprite::onMousePress(int button, vec2 pos)
 {
-	if (!containsScreenPoint(pos))
+	if (button != TZW_MOUSE_BUTTON_LEFT || !containsScreenPoint(pos))
 	{
 		return false;
 	}
@@ -103,8 +104,10 @@ bool WorldBillboardSprite::onMousePress(int, vec2 pos)
 	return true;
 }
 
-bool WorldBillboardSprite::onMouseRelease(int, vec2 pos)
+bool WorldBillboardSprite::onMouseRelease(int button, vec2 pos)
 {
+	if (button != TZW_MOUSE_BUTTON_LEFT)
+		return false;
 	if (!containsScreenPoint(pos))
 	{
 		m_isTouched = false;

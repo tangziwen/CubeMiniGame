@@ -105,7 +105,7 @@ class RailLineRemoveControlPointBillboard
 {
 public:
 	void beginSync();
-	void sync(Node* visualRoot, int controlPointIndex, const RailLineControlPoint& controlPoint,
+	void sync(Node* visualRoot, int controlPointIndex, vec2 offset, const RailLineControlPoint& controlPoint,
 		const RailNetwork& network, const RailAnchorManager& anchorManager,
 		const RailStationManager& stationManager, const RailRoutePointManager& routePointManager,
 		const std::function<void(int)>& onClicked);
@@ -114,9 +114,6 @@ public:
 
 private:
 	void ensureSprite(Node* visualRoot);
-	bool resolvePosition(const RailLineControlPoint& controlPoint, const RailNetwork& network,
-		const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
-		const RailRoutePointManager& routePointManager, vec3& outPosition) const;
 
 	WorldBillboardSprite* m_sprite = nullptr;
 	bool m_isUsedThisFrame = false;
@@ -130,6 +127,7 @@ public:
 
 	void showTrackAddPreview(const RailNetwork& network, const RailBuildTool& buildTool,
 		const RailConfig& config, PlacementMode placementMode);
+	void showSegmentPreview(const RailSegment& segment, const RailConfig& config, vec3 color, bool sleepers);
 	void showTrackDeleteHints(const RailNetwork& network, const RailConfig& config);
 	void showStationBillboards(const RailNetwork& network, const RailAnchorManager& anchorManager,
 		const RailStationManager& stationManager, bool deleteMode,

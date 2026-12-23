@@ -39,7 +39,7 @@ struct SceneryMember
     SceneryPose local;
 };
 
-enum class SceneryCategory { Basic, Structure, Decoration, Station, Prefab };
+enum class SceneryCategory { Basic, Structure, Foundation, Decoration, Station, Prefab };
 
 struct SceneryDefinition
 {
@@ -87,6 +87,7 @@ class ScenerySystem
     int createGroup(int member);
     bool makeStation(int group);
     int nearbyStation(SceneryPose pose) const;
+    int adjacentGroup(const SceneryDefinition& def, SceneryPose pose) const;
     bool snapRailEnd(vec3& hit, const vec3* start) const;
     void bindRail(RailSystem* rail) { m_rail = rail; }
     RailSystem* rail() const { return m_rail; }

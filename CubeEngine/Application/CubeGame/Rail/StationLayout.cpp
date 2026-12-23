@@ -251,7 +251,7 @@ void RailSystem::syncStations(bool force)
     if (edges.empty() && stale.empty())
         return;
     for (auto id : stale)
-        m_stationManager.deleteStation(id, m_anchorManager);
+        eraseStation(id);
     // Explicitly included tracks reserve only their recorded interval, regardless of station creation order.
     for (const auto &track : m_stationManager.platforms())
         if (track.manual)
@@ -263,6 +263,7 @@ void RailSystem::syncStations(bool force)
         if (!station)
             station = &m_stationManager.addGroup(group, name);
         station->name = name;
+        station->groupPosition = m_scenery->worldPose(group).position;
         for (int id : station->platforms)
         {
             auto *track = m_stationManager.platform(id);
@@ -329,17 +330,23 @@ void RailSystem::syncStations(bool force)
     rebuildAllRailLines();
 }
 
-bool RailSystem::includeTrack(int group, RailSegmentId segmentId)
+bool RailSystem::canIncludeTrack(int group, RailSegmentId segmentId) const
 {
-    auto *station = m_stationManager.forGroup(group);
-    const auto *segment = m_network.segment(segmentId);
-    if (!station || !segment)
+    if (!m_stationManager.forGroup(group) || !m_network.segment(segmentId))
         return false;
     for (const auto &track : m_stationManager.platforms())
         for (const auto &span : track.spans)
             if (span.segmentId == segmentId)
                 return false;
-    auto &track = m_stationManager.addTrack(*station);
+    return true;
+}
+
+bool RailSystem::includeTrack(int group, RailSegmentId segmentId)
+{
+    if (!canIncludeTrack(group, segmentId))
+        return false;
+    const auto *segment = m_network.segment(segmentId);
+    auto &track = m_stationManager.addTrack(*m_stationManager.forGroup(group));
     track.manual = true;
     track.spans.push_back({segmentId, 0, segment->cachedLength});
     syncStations(true);

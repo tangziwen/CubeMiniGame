@@ -22,6 +22,8 @@ set(APP_SOURCES
     CubeGame/SceneryVisuals.cpp
     CubeGame/Editor/SceneryEditingController.cpp
     CubeGame/Editor/SceneryGizmo.cpp
+    CubeGame/UI/BuilderFeedback.cpp
+    CubeGame/UI/BuilderOverlay.cpp
     CubeGame/UI/BuilderToolbar.cpp
     CubeGame/CropSystem.cpp
     CubeGame/CubePlayer.cpp
@@ -198,6 +200,8 @@ set(APP_HEADERS
     CubeGame/SceneryVisuals.h
     CubeGame/Editor/SceneryEditingController.h
     CubeGame/Editor/SceneryGizmo.h
+    CubeGame/UI/BuilderFeedback.h
+    CubeGame/UI/BuilderOverlay.h
     CubeGame/UI/BuilderToolbar.h
     CubeGame/CropSystem.h
     CubeGame/CubePlayer.h

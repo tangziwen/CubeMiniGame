@@ -1,6 +1,7 @@
 #include "RailWorkbench.h"
 #include "2D/LabelNew.h"
 #include "BuilderToolbar.h"
+#include "BuilderFeedback.h"
 #include "CubeGame/UI/InspectPanel.h"
 #include "CubeGame/GameWorld.h"
 #include "CubeGame/GameState.h"
@@ -18,7 +19,7 @@ std::string controlName(RailSystem& rail, const RailLineControlPoint& point)
     if (point.kind == RailLineControlPointKind::Station)
     {
         auto* station = rail.stationManager().station(point.stationId);
-        return station ? station->name : u8"缺失站点";
+        return station ? station->name : point.missingStationLabel();
     }
     auto* route = rail.routePointManager().routePoint(point.routePointId);
     return route ? route->name : u8"缺失路点";
@@ -35,7 +36,15 @@ RailWorkbench::RailWorkbench(EditorController& editor, InspectPanel& inspect)
     : m_editor(editor), m_inspect(inspect)
 {
     m_lines->setContent([this](GUIWindow& f) { lines(f); });
-    m_lines->setCloseAction([this] { m_linesOpen = false; });
+    m_lines->setTitleStyle(BuilderFeedback::color(BuilderFeedback::Theme::Line));
+    m_trains->setTitleStyle(BuilderFeedback::color(BuilderFeedback::Theme::Train));
+    m_lines->setCloseAction([this]
+    {
+        m_linesOpen = false;
+        m_editor.rail().cancelLinePreview(m_editor.state());
+        if (m_refresh)
+            m_refresh();
+    });
     m_trains->setContent([this](GUIWindow& f) { trains(f); });
     m_trains->setCloseAction([this] { m_trainsOpen = false; });
 }
@@ -106,6 +115,21 @@ void RailWorkbench::update(bool visible)
         m_revision = rail->stationRevision();
         invalidate();
     }
+    if (visible && m_linesOpen)
+    {
+        if (auto* rail = GameWorld::shared()->railSystem())
+        {
+            const auto& manager = rail->lineManager();
+            const auto* line = manager.line(manager.selectedLineId());
+            // Clicks on world markers bypass the window callbacks.
+            const size_t count = line ? line->controlPoints.size() : 0;
+            if (count != m_controlCount && m_refresh)
+                m_refresh();
+            m_controlCount = count;
+            if (line && m_editor.state().canInspect())
+                rail->setLinePreview(line->id);
+        }
+    }
     m_lines->update(visible && m_linesOpen);
     m_trains->update(visible && m_trainsOpen);
     if (auto* rail = GameWorld::shared()->railSystem())
@@ -114,14 +138,7 @@ void RailWorkbench::update(bool visible)
 void RailWorkbench::tool(GUIWindow& f, std::string label, RailEditorState next)
 {
     bool selected = m_editor.rail().isRailStateSelected(m_editor.state(), next);
-    f.addCheckBox(label, label, selected,
-                  [this, next](bool checked)
-                  {
-                      if (!checked)
-                          m_editor.state().clear();
-                      else
-                          m_editor.rail().setRailState(m_editor.state(), next);
-                  });
+    f.addButton(label, label, [this, next] { m_editor.rail().setRailState(m_editor.state(), next); }, selected);
 }
 void RailWorkbench::tools(GUIWindow& f)
 {
@@ -165,7 +182,13 @@ void RailWorkbench::lines(GUIWindow& f)
     if (!rail)
         return;
     auto& manager = rail->lineManager();
-    f.addButton("create", u8"创建线路", [this] { m_editor.rail().createLine(); });
+    const bool editing = m_editor.state().rail.isLineControlEditState();
+    f.addButton("create", u8"创建线路", [this]
+    {
+        if (m_editor.state().rail.isLineControlEditState())
+            m_editor.clearTool();
+        m_editor.rail().createLine();
+    });
     f.addButton("delete", u8"删除所选线路", [this] { m_editor.rail().deleteSelectedLine(); })
         .setEnable(manager.line(manager.selectedLineId()) && !m_editor.state().rail.isLineControlEditState());
     f.addButton("cancel", u8"取消预览", [this] { m_editor.rail().cancelLinePreview(m_editor.state()); });
@@ -173,10 +196,14 @@ void RailWorkbench::lines(GUIWindow& f)
     for (const auto& line : manager.lines())
     {
         auto id = line.id;
-        auto label =
-            line.name + (line.isUsable ? u8"  可用 " + std::to_string(int(line.totalLength)) + "m" : u8"  不可用");
-        label += u8"   控制点 " + std::to_string(line.controlPoints.size());
-        GUIChoice choice{std::to_string(id), label, [this, id] { m_editor.rail().selectLine(id); }};
+        auto label = line.name + (line.isUsable ? "  " + std::to_string(int(line.totalLength)) + " m" : u8"  不可用");
+        label += u8"  ·  " + std::to_string(line.controlPoints.size()) + u8" 点";
+        GUIChoice choice{std::to_string(id), label, [this, id, rail]
+        {
+            if (m_editor.state().rail.isLineControlEditState() && id != rail->lineManager().selectedLineId())
+                m_editor.clearTool();
+            m_editor.rail().selectLine(id);
+        }};
         choice.textColor = railLineColor(id);
         lines.push_back(std::move(choice));
     }
@@ -184,21 +211,34 @@ void RailWorkbench::lines(GUIWindow& f)
     auto* selected = manager.line(manager.selectedLineId());
     if (!selected)
     {
-        f.addNote(u8"先创建或选择一条线路");
+        f.addNote(u8"请选择线路");
         return;
     }
     if (!selected->isUsable)
         f.addNote(selected->invalidReason);
-    f.addButton("edit", u8"编辑 " + selected->name, [this]
-                {
-                    m_editor.beginTool();
-                    m_editor.rail().setRailState(m_editor.state(), lineTool(RailLineAction::AddControlPoint));
-                });
+    f.addButton("edit", editing ? u8"完成编辑" : u8"编辑 " + selected->name, [this, editing]
+    {
+        m_editor.beginTool();
+        if (!editing)
+            m_editor.rail().setRailState(m_editor.state(), lineTool(RailLineAction::AddControlPoint));
+    }, editing);
     for (int i = 0; i < int(selected->controlPoints.size()); ++i)
     {
         const auto& p = selected->controlPoints[i];
         f.addNote(controlName(*rail, p) +
                   (p.isResolved ? "   " + std::to_string(int(p.distanceOnLine)) + "m" : ""));
+        if (p.isInvalidStation())
+        {
+            std::vector<GUIChoice> replacements;
+            for (const auto& candidate : rail->stationManager().stations())
+                replacements.push_back({std::to_string(candidate.id), candidate.name,
+                    [rail, line = selected->id, i, id = candidate.id] { rail->replaceMissingStation(line, i, id); }});
+            if (!replacements.empty())
+                f.addDropDown("replace" + std::to_string(i), u8"替换站点", std::move(replacements), "", u8"选择车站");
+            f.addButton("removeMissing" + std::to_string(i), u8"移除该停靠", [this, i]
+                { m_editor.rail().removeControlPointFromSelectedLine(i); });
+            continue;
+        }
         const auto* station = rail->stationManager().station(p.stationId);
         if (!station || !station->groupId)
             continue;
@@ -219,15 +259,23 @@ void RailWorkbench::lines(GUIWindow& f)
         f.addDropDown("platform"+std::to_string(i),u8"停靠股道",std::move(tracks),
                       std::to_string(p.requestedPlatform),label);
     }
-    f.addNote(u8"添加控制点");
+    if (m_editor.state().rail.lineAction == RailLineAction::RemoveControlPoint)
+        return;
     std::vector<GUIChoice> targets;
+    const auto* last = selected->controlPoints.empty() ? nullptr : &selected->controlPoints.back();
     for (const auto& station : rail->stationManager().stations())
-        targets.push_back({"station" + std::to_string(station.id), station.name,
+        if (!last || last->kind != RailLineControlPointKind::Station || last->stationId != station.id)
+            targets.push_back({"station" + std::to_string(station.id), station.name,
                            [this, id = station.id] { m_editor.rail().addStationToSelectedLine(id); }});
     for (const auto& point : rail->routePointManager().routePoints())
-        targets.push_back({"point" + std::to_string(point.id), point.name,
+        if (!last || last->kind != RailLineControlPointKind::RoutePoint || last->routePointId != point.id)
+            targets.push_back({"point" + std::to_string(point.id), point.name,
                            [this, id = point.id] { m_editor.rail().addRoutePointToSelectedLine(id); }});
-    f.addList("targets", std::move(targets), std::string{});
+    if (!targets.empty())
+    {
+        f.addNote(u8"可追加");
+        f.addList("targets", std::move(targets), std::string{});
+    }
 }
 void RailWorkbench::parameters(GUIWindow& f)
 {
@@ -235,10 +283,10 @@ void RailWorkbench::parameters(GUIWindow& f)
     if (!state.isLineControlEditState())
     {
         if (state.isTrackEditState())
-            f.addNote(u8"左键铺轨，右键单击结束铺轨。\n中键平移，右键拖动旋转。");
+            f.addNote(u8"左键定起点和终点");
         else
             f.addNote(state.pointAction == RailPointAction::AddStation ? u8"点击轨道创建站点"
-                                                                       : u8"点击轨道操作路点");
+                                                                       : u8"点选轨道");
         return;
     }
     auto* rail = GameWorld::shared()->railSystem();
@@ -250,17 +298,25 @@ void RailWorkbench::parameters(GUIWindow& f)
         f.addNote(u8"先选择线路");
         return;
     }
-    f.addNote(line->name);
-    tool(f, u8"添加控制点", lineTool(RailLineAction::AddControlPoint));
-    tool(f, u8"删除控制点", lineTool(RailLineAction::RemoveControlPoint));
-    f.addNote(u8"可在世界中点选站点或路点");
+    f.setTitle(line->name);
+    f.flow(106);
+    tool(f, u8"追加", lineTool(RailLineAction::AddControlPoint));
+    tool(f, u8"移除", lineTool(RailLineAction::RemoveControlPoint));
+    f.stack();
+    if (state.lineAction == RailLineAction::AddControlPoint)
+    {
+        f.addNote(u8"点加号追加站点或路点");
+        return;
+    }
+    f.addNote(u8"点减号或下方条目移除");
+
     std::vector<GUIChoice> points;
     for (size_t i = 0; i < line->controlPoints.size(); ++i)
     {
         const auto& p = line->controlPoints[i];
         std::string key = std::to_string(line->id) + "/" + std::to_string(i) + "/" + std::to_string(p.stationId) +
                           "/" + std::to_string(p.routePointId);
-        points.push_back({key, u8"移除 " + controlName(*rail, p),
+        points.push_back({key, std::to_string(i+1) + u8" · " + controlName(*rail, p),
                           [this, i] { m_editor.rail().removeControlPointFromSelectedLine(static_cast<int>(i)); }});
     }
     f.addList("removePoints", std::move(points), std::string{});

@@ -36,6 +36,7 @@ void SceneryEditingController::cancel()
     gizmo.cancel();
     drawing = hasStart = false;
     preview = {};
+    socketMarkers.clear();
     demolitionLabel.clear();
     placementHint.clear();
     m_lastGroup = 0;
@@ -70,10 +71,11 @@ void SceneryEditingController::leave(EditorState& state, ScenerySystem& system)
     cancel();
     const int group = state.groupId();
     selected = system.childCount(group) ? group : 0;
-    if (!selected)
+    if (!selected && system.find(group))
         system.remove(group);
     state.m_groupId = 0;
     state.m_mode = EditorMode::None;
+    state.clear();
     fixedLevel = false;
     height = yaw = 0;
 }
@@ -127,11 +129,26 @@ bool SceneryEditingController::transformSelection(const EditorState& state, Scen
     return state.isMoving() && system.setPose(selected, {position, node->local.yaw});
 }
 
-void SceneryEditingController::deleteSelection(const EditorState& state, ScenerySystem& system)
+bool SceneryEditingController::removeMember(EditorState& state, ScenerySystem& system, int member, bool detach)
+{
+    const int group = state.groupId();
+    if (!group || (!state.canInspect() && !state.isRemoving()) || !system.resolveTarget(member, group))
+        return false;
+    if (!(detach ? system.detach(member, group) : system.remove(member)))
+        return false;
+    selected = 0;
+    if (!system.find(group))
+        leave(state, system);
+    return true;
+}
+
+void SceneryEditingController::deleteSelection(EditorState& state, ScenerySystem& system)
 {
     if (!state.canInspect())
         return;
-    if (const auto* node = system.find(selected); node && node->parent == state.groupId())
+    if (state.inGroup())
+        removeMember(state, system, selected, false);
+    else if (const auto* node = system.find(selected); node && !node->parent)
         system.remove(selected);
     selected = 0;
     cancel();
@@ -160,6 +177,9 @@ SceneryEditingController::Destination SceneryEditingController::destination(
         return {0, def && def->isTemplate()};
     if (const auto* owner = system.find(socketOwner); owner && owner->parent)
         return {owner->parent, false};
+    if (!socketOwner && pose && !free && !shift && !def->stationPart())
+        if (const int group = system.adjacentGroup(*def, *pose))
+            return {group, false};
     return {0, def->groupStarter};
 }
 
@@ -204,12 +224,17 @@ std::vector<SceneryPose> SceneryEditingController::footprint(SceneryPose root, S
 }
 
 SceneryPlacement SceneryEditingController::snapSocket(const ScenerySystem& system, const TerrainEditSystem& terrain,
-    Camera& camera, vec2 cursor, const SceneryDefinition& def, float targetYaw, int moving) const
+    Camera& camera, vec2 cursor, const SceneryDefinition& def, float targetYaw, int moving,
+    std::vector<SocketMarker>* markers) const
 {
+    if (markers)
+        markers->clear();
     struct Candidate
     {
         float pixels, distance;
         int owner, index;
+        vec2 screen;
+        bool inReach;
         SceneryPose pose;
         const ScenerySocket* socket;
     };
@@ -239,21 +264,35 @@ SceneryPlacement SceneryEditingController::snapSocket(const ScenerySystem& syste
             const vec2 screen((clip.x / clip.w + 1.f) * .5f * viewport.x, (clip.y / clip.w + 1.f) * .5f * viewport.y);
             const float pixels = (screen - cursor).length();
             const bool retained = preview.socketOwner == id && preview.socketIndex == i;
-            if (pixels <= (retained ? 24.f : 15.f))
-                candidates.push_back({pixels, clip.w, id, i, world, &target});
+            const bool inReach = pixels <= (retained ? 24.f : 15.f);
+            if (inReach || (markers && pixels <= 76.f))
+                candidates.push_back({pixels, clip.w, id, i, screen, inReach, world, &target});
         }
     }
-    // Only trace sight lines until the closest usable socket is found.
+    // Markers and snapping must share the same visibility, occupancy and tie breaks.
     std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b)
     {
         return a.pixels == b.pixels ? a.distance < b.distance : a.pixels < b.pixels;
     });
+    SceneryPlacement result;
+    int checked = 0;
     for (const auto& point : candidates)
     {
+        // Limit extra marker queries in dense scenes, never truncate the actual snap search.
+        if ((result.valid || !point.inReach) && markers && (++checked > 32 || markers->size() >= 16))
+        {
+            if (result.valid || point.pixels > 24.f)
+                break;
+            continue;
+        }
         if (!socketVisible(system, terrain, Ray(eye, forward), point.owner, point.pose.position, moving) ||
             system.socketOccupied(point.owner, *point.socket, point.pose.position, moving))
             continue;
-        SceneryPlacement result;
+        const bool active = !result.valid && point.inReach;
+        if (markers)
+            markers->push_back({point.screen, active});
+        if (!active)
+            continue;
         float bestTurn = 361.f;
         for (const auto& source : def.sockets)
         {
@@ -267,14 +306,16 @@ SceneryPlacement SceneryEditingController::snapSocket(const ScenerySystem& syste
                 bestTurn = turn;
             }
         }
-        return result;
+        if (!markers)
+            break;
     }
-    return {};
+    return result;
 }
 
 SceneryPlacement SceneryEditingController::solve(const EditorState& state, const ScenerySystem& system,
                                                   const TerrainEditSystem& terrain, vec2 cursor)
 {
+    socketMarkers.clear();
     Ray ray;
     float distance;
     if (!BuilderPicking::acceptsWorldPointer(cursor) || !ScenePickingSystem::makeScreenRay(cursor, ray, &distance))
@@ -289,7 +330,7 @@ SceneryPlacement SceneryEditingController::solve(const EditorState& state, const
     if (automatic && def && !def->sockets.empty() && (moving || brush == Brush::Single))
     {
         result = snapSocket(system, terrain, *g_GetCurrScene()->defaultCamera(), cursor, *def,
-                            root.yaw + (sourceNode ? sourceNode->local.yaw : yaw), moving);
+                            root.yaw + (sourceNode ? sourceNode->local.yaw : yaw), moving, &socketMarkers);
         if (result.valid)
             return result;
     }
@@ -353,6 +394,8 @@ void SceneryEditingController::updatePreview(const EditorState& state, bool edit
     if (selected && !system->find(selected))
         selected = 0;
     const bool placing = editing && (state.isPlacing() || state.isTransforming());
+    if (!placing)
+        socketMarkers.clear();
     const vec2 mouse = Engine::shared()->getMousePos();
     const auto* terrain = world->getTerrainEditSystem();
     preview = placing && terrain ? solve(state, *system, *terrain, mouse) : SceneryPlacement{};
@@ -383,9 +426,10 @@ void SceneryEditingController::updatePreview(const EditorState& state, bool edit
             }
         }
     }
-    if (state.isPlacing() && preview.valid && !state.inGroup())
-        if (int group = destination(state,*system,preview.socketOwner,&preview.pose).group)
-            outline.push_back(group);
+    const auto* def = preview.valid && state.isPlacing() ? system->findDefinition(definition) : nullptr;
+    const auto owner = def ? destination(state, *system, preview.socketOwner, &preview.pose) : Destination{};
+    if (owner.group && !state.inGroup())
+        outline.push_back(owner.group);
     visuals->update(*system, outline);
     bool handles = editing && state.canInspect() && selected && system->canMove(selected);
     if (!handles)
@@ -406,17 +450,17 @@ void SceneryEditingController::updatePreview(const EditorState& state, bool edit
         visuals->updateGrid({pose.position, root.yaw}, shift ? 0.f : step);
         return;
     }
-    const auto* def = preview.valid && state.isPlacing() ? system->findDefinition(definition) : nullptr;
     if (def && !state.inGroup())
     {
-        const auto owner = destination(state, *system, preview.socketOwner,&preview.pose);
         if (owner.group)
             placementHint = u8"加入「" + system->find(owner.group)->name + u8"」";
         else if (owner.create)
-            placementHint = def->stationPart() ? u8"新建车站" : u8"创建新组";
+            placementHint = def->stationPart() ? u8"新建车站" : u8"新建建筑";
         else
             placementHint = u8"世界散件";
     }
+    if (preview.socketOwner)
+        placementHint = placementHint.empty() ? u8"接口吸附" : u8"接口吸附 · " + placementHint;
     if (def && def->trackKit && system->rail() && !system->rail()->planStationModule(*def,preview.pose,false))
         placementHint = u8"轨道冲突，调整落点或使用纯月台";
     const int source = preview.valid && (state.isMoving() || state.isCopying()) ? selected : 0;

@@ -14,7 +14,7 @@ namespace
 constexpr float TextBillboardPaddingX = 7.0f;
 }
 
-void RailLineTextBillboard::sync(Node* visualRoot, const vec3& worldAnchor, const std::string& text,
+void RailLineTextBillboard::sync(Node* visualRoot, const vec3& worldAnchor, vec2 offset, const std::string& text,
 	const vec4& backgroundColor, const vec4& textColor, const vec2& minSize)
 {
 	ensureView(visualRoot);
@@ -25,6 +25,7 @@ void RailLineTextBillboard::sync(Node* visualRoot, const vec3& worldAnchor, cons
 
 	refreshText(text, minSize);
 	m_background->setWorldAnchor(worldAnchor);
+	m_background->setScreenOffset(offset);
 	m_background->setColor(backgroundColor);
 	m_background->setOwnerVisible(true);
 	m_label->setColor(textColor);
@@ -51,7 +52,6 @@ void RailLineTextBillboard::ensureView(Node* visualRoot)
 	}
 
 	m_background = WorldBillboardSprite::createWithColor(vec4::fromRGB(45, 55, 65, 230), m_size);
-	m_background->setScreenOffset(vec2(0.0f, 0.0f));
 	m_background->setTouchEnable(false);
 	m_background->setIsSwallow(false);
 	visualRoot->addChild(m_background);

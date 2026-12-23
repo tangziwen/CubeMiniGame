@@ -20,6 +20,16 @@
 const bool g_isuesVulkan = true;
 namespace tzw {
 
+void GLFW_BackEnd::setCursorImage(unsigned char* rgba, int width, int height, int hotX, int hotY)
+{
+    GLFWimage image{width, height, rgba};
+    auto* next = rgba ? glfwCreateCursor(&image, hotX, hotY) : nullptr;
+    glfwSetCursor(m_window, next);
+    if (m_cursor)
+        glfwDestroyCursor(m_cursor);
+    m_cursor = next;
+}
+
 std::string GLFW_BackEnd::clipboardText() const
 {
     const char* value = glfwGetClipboardString(m_window);
@@ -187,6 +197,7 @@ GLFW_BackEnd::run()
     glfwPollEvents();
   }
   GraphicsRenderer::shared()->shutdown();
+  setCursorImage(nullptr, 0, 0, 0, 0);
   glfwDestroyWindow(m_window);
   glfwTerminate();
   exit(EXIT_SUCCESS);

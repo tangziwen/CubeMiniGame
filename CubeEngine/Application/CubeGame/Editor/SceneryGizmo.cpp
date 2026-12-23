@@ -79,12 +79,15 @@ bool SceneryGizmo::layout(Camera& camera, SceneryPose anchor, vec2 cursor)
 void SceneryGizmo::draw(LinePrimitive& lines) const
 {
     lines.clear();
-    const Handle hot = dragging() ? m_active : m_hover;
     const vec3 colors[] = {{1,.18f,.14f}, {.18f,1,.28f}, {.22f,.64f,1}, {1,.73f,.07f}};
     auto line = [&](vec3 a, vec3 b, int handle)
     {
-        lines.append(m_anchor.transform(a * m_size), m_anchor.transform(b * m_size),
-                     handle == hot ? vec3(1.f) : colors[handle]);
+        vec3 color = colors[handle];
+        if (handle == m_active)
+            color = vec3(1.f);
+        else if (!dragging() && handle == m_hover)
+            color = color * .55f + vec3(.45f);
+        lines.append(m_anchor.transform(a * m_size), m_anchor.transform(b * m_size), color);
     };
     for (int i = 0; i < 3; ++i)
     {

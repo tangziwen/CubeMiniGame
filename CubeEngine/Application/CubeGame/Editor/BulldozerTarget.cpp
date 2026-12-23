@@ -28,6 +28,11 @@ std::string BulldozerTarget::label() const
 		const auto* node = system->find(scenery);
 		if (!node)
 			return {};
+        if (node->parent && system->childCount(node->parent) == 1)
+        {
+            const auto* group = system->find(node->parent);
+            return u8"最后一件 · " + std::string(group->station ? u8"拆站留轨 " : u8"删除整组 ") + group->name;
+        }
 		if (node->station)
             return u8"拆除车站 " + node->name + u8" · 保留铁路";
         return node->isGroup() ? u8"拆除整组 " + node->name + u8" · " +

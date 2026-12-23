@@ -81,6 +81,14 @@ bool RailLinePathfinder::rebuildLine(const RailNetwork& network, const RailAncho
 		controlPoint.distanceOnLine = 0.0f;
 	}
 
+    // A deleted stop needs a replacement even if there are too few remaining stations.
+    for (const auto& point : line.controlPoints)
+        if (point.isInvalidStation())
+        {
+            line.invalidReason = point.missingStationLabel() + u8" · 请替换或移除该站";
+            return false;
+        }
+
 	if (line.controlPoints.size() < 2)
 	{
 		line.invalidReason = u8"请至少选择两个不同的车站";
@@ -444,6 +452,14 @@ bool RailLineManager::unserializeLine(const RailLine& line)
 	m_lines.push_back(unserialized);
 	m_nextLineId = std::max(m_nextLineId, line.id + 1);
 	return true;
+}
+
+void RailLineManager::invalidateStation(RailStationId stationId, const std::string& name)
+{
+    for (auto& line : m_lines)
+        for (auto& point : line.controlPoints)
+            if (point.kind == RailLineControlPointKind::Station && point.stationId == stationId)
+                point = RailLineControlPoint::invalidStation(name);
 }
 
 bool RailLineManager::deleteLine(RailLineId lineId)

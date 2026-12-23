@@ -24,6 +24,11 @@ public:
     void initSingletons();
     // Logical game extent, shared by gameplay, camera projection and game UI.
     vec2 winSize() const;
+    void setCursorImage(unsigned char* rgba = nullptr, int width = 0, int height = 0, int hotX = 0, int hotY = 0)
+    {
+        if (m_winBackEnd)
+            m_winBackEnd->setCursorImage(rgba, width, height, hotX, hotY);
+    }
     std::string clipboardText() const { return m_winBackEnd->clipboardText(); }
     void setClipboardText(const std::string& text) { m_winBackEnd->setClipboardText(text); }
     vec2 framebufferSize() const { return vec2(m_windowWidth, m_windowHeight); }

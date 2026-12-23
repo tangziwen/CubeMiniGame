@@ -195,9 +195,13 @@ bool EditorController::onMousePress(int button, vec2 cursor, InspectPanel& inspe
 		{
 			const auto target = BulldozerTarget::pick(cursor, m_state.groupId());
 			// Consume an out-of-scope hit without falling through to other world tools.
-			if (m_state.groupId() && !target.scenery)
+			if (m_state.inGroup())
+			{
+				if (target.scenery)
+					m_scenery.removeMember(m_state, *GameWorld::shared()->scenery(), target.scenery, false);
 				return true;
-			if (!target.demolish() && !m_state.inGroup())
+			}
+			if (!target.demolish())
 				NotificationSystem::shared()->push(u8"这里没有可拆除的物件", NotificationLevel::Warning);
 			return true;
 		}
@@ -211,7 +215,7 @@ bool EditorController::onMousePress(int button, vec2 cursor, InspectPanel& inspe
                 const int id = system->resolveTarget(hit.scenery,0);
                 if (const auto* station = rail->stationManager().forGroup(id))
                 {
-                    rail->addStationToSelectedLine(station->id);
+                    m_railController.addStationToSelectedLine(station->id);
                     return true;
                 }
             }

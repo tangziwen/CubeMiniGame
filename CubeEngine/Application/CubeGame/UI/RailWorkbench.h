@@ -28,6 +28,7 @@ class RailWorkbench
     void refreshRunningTrains();
     void setChangeAction(std::function<void()> action)
     {
+        m_refresh = action;
         m_lines->setChangeAction(action);
         m_trains->setChangeAction(action);
     }
@@ -38,7 +39,7 @@ class RailWorkbench
     void tool(GUIWindow& fields, std::string label, RailEditorState state);
     EditorController& m_editor;
     InspectPanel& m_inspect;
-    GUIWindow* m_lines = GUIWindow::create(u8"线路", {320, 420}, GUIDock::Top, 1110);
+    GUIWindow* m_lines = GUIWindow::create(u8"线路", {278, 420}, GUIDock::TopLeft, 1110);
     GUIWindow* m_trains = GUIWindow::create(u8"车辆", {300, 380}, GUIDock::TopRight, 1120);
     bool m_linesOpen = false, m_trainsOpen = false, m_creating = false;
     void follow(int id, bool cab);
@@ -46,6 +47,8 @@ class RailWorkbench
     int m_follow = InvalidRailTrainId;
     bool m_cab = false;
     unsigned m_revision = 0;
+    std::function<void()> m_refresh;
+    size_t m_controlCount = 0;
     int m_carriages = 0;
     std::vector<std::pair<RailTrainId, LabelNew*>> m_trainStatus;
 };

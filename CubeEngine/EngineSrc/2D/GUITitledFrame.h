@@ -33,6 +33,11 @@ class GUIWindow : public GUIFrame, public EventListener
     {
         m_label->setFont(font);
     }
+    void setTitleStyle(vec4 background, vec4 text = vec4(1.f,1.f,1.f,1.f))
+    {
+        m_labelFrame->setColor(background);
+        m_label->setColor(text);
+    }
     std::string title() const;
     void setTitle(const std::string& title);
     void setContentSize(const vec2& size) override;

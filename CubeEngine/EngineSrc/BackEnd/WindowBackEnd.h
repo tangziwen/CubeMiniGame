@@ -10,6 +10,8 @@ public:
 	WindowBackEnd();
 	virtual void prepare(int width, int height, WindowMode mode);
     virtual void run();
+    // RGBA8, top row first. The window copies the pixels. Null restores its default pointer.
+    virtual void setCursorImage(unsigned char* rgba, int width, int height, int hotX, int hotY) {}
     virtual std::string clipboardText() const { return {}; }
     virtual void setClipboardText(const std::string&) {}
 	virtual void setUnlimitedCursor(bool enable);

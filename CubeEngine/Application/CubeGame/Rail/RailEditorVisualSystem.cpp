@@ -7,6 +7,8 @@
 #include "EngineSrc/Base/Node.h"
 #include "EngineSrc/Math/vec4.h"
 
+#include "2D/GUIFrame.h"
+#include <map>
 #include <string>
 
 namespace tzw {
@@ -38,36 +40,28 @@ bool routePointExists(const RailRoutePointManager& routePointManager, RailRouteP
 	return routePointManager.routePoint(routePointId) != nullptr;
 }
 
-bool lineContainsStation(const RailLine* line, RailStationId stationId)
+// Repeated visits share a world anchor. Keep the number and its remove button on the same row.
+struct VisitRows
 {
-	if (!line)
+	std::map<std::pair<RailLineControlPointKind, int>, int> counts;
+	vec2 next(const RailLineControlPoint& point)
 	{
-		return false;
+		const int id = point.kind == RailLineControlPointKind::Station ? point.stationId : point.routePointId;
+		return vec2(0, 30.f + 28.f * counts[{point.kind, id}]++);
 	}
-	for (const RailLineControlPoint& controlPoint : line->controlPoints)
-	{
-		if (controlPoint.kind == RailLineControlPointKind::Station && controlPoint.stationId == stationId)
-		{
-			return true;
-		}
-	}
-	return false;
-}
+};
 
-bool lineContainsRoutePoint(const RailLine* line, RailRoutePointId routePointId)
+void addSign(WorldBillboardSprite* marker, bool plus)
 {
-	if (!line)
+	auto bar = [marker](vec2 size)
 	{
-		return false;
-	}
-	for (const RailLineControlPoint& controlPoint : line->controlPoints)
-	{
-		if (controlPoint.kind == RailLineControlPointKind::RoutePoint && controlPoint.routePointId == routePointId)
-		{
-			return true;
-		}
-	}
-	return false;
+		auto* frame = GUIFrame::create(vec4(1.f,1.f,1.f,1.f), size);
+		frame->setPos2D(size * -.5f);
+		marker->addChild(frame);
+	};
+	bar({14,3});
+	if (plus)
+		bar({3,14});
 }
 
 bool resolveControlPointPosition(const RailLineControlPoint& controlPoint, const RailNetwork& network,
@@ -92,7 +86,12 @@ bool resolveControlPointPosition(const RailLineControlPoint& controlPoint, const
 	RailAnchorSample sample = anchorManager.sampleAnchor(network, anchorId);
 	if (!sample.valid)
 	{
-		return false;
+		const auto* station = controlPoint.kind == RailLineControlPointKind::Station ?
+			stationManager.station(controlPoint.stationId) : nullptr;
+		if (!station || !station->groupPosition)
+			return false;
+		outPosition = *station->groupPosition;
+		return true;
 	}
 
 	outPosition = sample.position;
@@ -249,14 +248,15 @@ void RailLineAddStationBillboard::sync(Node* visualRoot, const RailNetwork& netw
 	ensureSprite(visualRoot);
 	const RailAnchorId anchorId = stationManager.anchorForStation(station.id);
 	RailAnchorSample sample = anchorManager.sampleAnchor(network, anchorId);
-	if (!sample.valid)
+	if (!sample.valid && !station.groupPosition)
 	{
 		hide();
 		return;
 	}
 
 	m_isUsedThisFrame = true;
-	m_sprite->setWorldAnchor(sample.position + vec3(0.0f, 1.05f, 0.0f));
+	const vec3 position = sample.valid ? sample.position : *station.groupPosition;
+	m_sprite->setWorldAnchor(position + vec3(0.0f, 1.05f, 0.0f));
 	m_sprite->setColor(vec4::fromRGB(80, 190, 240));
 	m_sprite->setOnBtnClicked([stationId = station.id, onClicked](Sprite*)
 	{
@@ -288,6 +288,8 @@ void RailLineAddStationBillboard::ensureSprite(Node* visualRoot)
 	if (!m_sprite && visualRoot)
 	{
 		m_sprite = createEditorBillboard(visualRoot, vec2(24.0f, 24.0f));
+		addSign(m_sprite, true);
+		m_sprite->setScreenOffset(vec2(32,30));
 	}
 }
 
@@ -351,24 +353,27 @@ void RailLineAddRoutePointBillboard::ensureSprite(Node* visualRoot)
 	if (!m_sprite && visualRoot)
 	{
 		m_sprite = createEditorBillboard(visualRoot, vec2(22.0f, 22.0f));
+		addSign(m_sprite, true);
+		m_sprite->setScreenOffset(vec2(32,30));
 	}
 }
 
-void RailLineRemoveControlPointBillboard::sync(Node* visualRoot, int controlPointIndex,
+void RailLineRemoveControlPointBillboard::sync(Node* visualRoot, int controlPointIndex, vec2 offset,
 	const RailLineControlPoint& controlPoint, const RailNetwork& network,
 	const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
 	const RailRoutePointManager& routePointManager, const std::function<void(int)>& onClicked)
 {
 	ensureSprite(visualRoot);
 	vec3 position;
-	if (!resolvePosition(controlPoint, network, anchorManager, stationManager, routePointManager, position))
+	if (!resolveControlPointPosition(controlPoint, network, anchorManager, stationManager, routePointManager, position))
 	{
 		hide();
 		return;
 	}
 
 	m_isUsedThisFrame = true;
-	m_sprite->setWorldAnchor(position + vec3(0.0f, 1.12f, 0.0f));
+	m_sprite->setWorldAnchor(position + vec3(0.0f, 1.28f, 0.0f));
+	m_sprite->setScreenOffset(offset + vec2(32,0));
 	m_sprite->setColor(vec4::fromRGB(240, 120, 60));
 	m_sprite->setOnBtnClicked([controlPointIndex, onClicked](Sprite*)
 	{
@@ -405,37 +410,8 @@ void RailLineRemoveControlPointBillboard::ensureSprite(Node* visualRoot)
 	if (!m_sprite && visualRoot)
 	{
 		m_sprite = createEditorBillboard(visualRoot, vec2(24.0f, 24.0f));
+		addSign(m_sprite, false);
 	}
-}
-
-bool RailLineRemoveControlPointBillboard::resolvePosition(const RailLineControlPoint& controlPoint,
-	const RailNetwork& network, const RailAnchorManager& anchorManager,
-	const RailStationManager& stationManager, const RailRoutePointManager& routePointManager,
-	vec3& outPosition) const
-{
-	RailAnchorId anchorId = InvalidRailAnchorId;
-	if (controlPoint.kind == RailLineControlPointKind::Station)
-	{
-		const auto* track = stationManager.platform(controlPoint.resolvedPlatform);
-        anchorId = track ? track->anchorId : stationManager.anchorForStation(controlPoint.stationId);
-	}
-	else
-	{
-		const RailRoutePoint* routePoint = routePointManager.routePoint(controlPoint.routePointId);
-		if (routePoint)
-		{
-			anchorId = routePoint->anchorId;
-		}
-	}
-
-	RailAnchorSample sample = anchorManager.sampleAnchor(network, anchorId);
-	if (!sample.valid)
-	{
-		return false;
-	}
-
-	outPosition = sample.position;
-	return true;
 }
 
 void RailEditorVisualSystem::prepare(Node* sceneRoot)
@@ -564,9 +540,10 @@ void RailEditorVisualSystem::showLineAddControlBillboards(const RailNetwork& net
 	hideLineRemoveControlPointBillboards();
 	beginLineAddBillboardSync();
 
+	const auto* last = selectedLine && !selectedLine->controlPoints.empty() ? &selectedLine->controlPoints.back() : nullptr;
 	for (const RailStation& station : stationManager.stations())
 	{
-		if (lineContainsStation(selectedLine, station.id))
+		if (last && last->kind == RailLineControlPointKind::Station && last->stationId == station.id)
 		{
 			continue;
 		}
@@ -575,7 +552,7 @@ void RailEditorVisualSystem::showLineAddControlBillboards(const RailNetwork& net
 	}
 	for (const RailRoutePoint& routePoint : routePointManager.routePoints())
 	{
-		if (lineContainsRoutePoint(selectedLine, routePoint.id))
+		if (last && last->kind == RailLineControlPointKind::RoutePoint && last->routePointId == routePoint.id)
 		{
 			continue;
 		}
@@ -600,6 +577,7 @@ void RailEditorVisualSystem::showLineRemoveControlBillboards(const RailNetwork& 
 	hideRoutePointDeleteBillboards();
 	hideLineAddBillboards();
 	beginLineRemoveBillboardSync();
+	VisitRows rows;
 
 	const int controlPointCount = line ? static_cast<int>(line->controlPoints.size()) : 0;
 	while (static_cast<int>(m_lineRemoveControlPointBillboards.size()) < controlPointCount)
@@ -611,7 +589,7 @@ void RailEditorVisualSystem::showLineRemoveControlBillboards(const RailNetwork& 
 	{
 		if (i < controlPointCount)
 		{
-			m_lineRemoveControlPointBillboards[i].sync(m_uiRoot, i, line->controlPoints[i],
+			m_lineRemoveControlPointBillboards[i].sync(m_uiRoot, i, rows.next(line->controlPoints[i]), line->controlPoints[i],
 				network, anchorManager, stationManager, routePointManager, onControlPointClicked);
 		}
 		else
@@ -665,6 +643,7 @@ void RailEditorVisualSystem::showSelectedLineControlPointLabels(const RailNetwor
 		m_lineControlPointLabels.emplace_back();
 	}
 
+	VisitRows rows;
 	const vec4 backgroundColor = line ? railLineSelectedColor(line->id) : vec4::fromRGB(45, 55, 65, 230);
 	for (int i = 0; i < static_cast<int>(m_lineControlPointLabels.size()); ++i)
 	{
@@ -682,7 +661,7 @@ void RailEditorVisualSystem::showSelectedLineControlPointLabels(const RailNetwor
 			continue;
 		}
 
-		m_lineControlPointLabels[i].sync(m_uiRoot, position + vec3(0.0f, 1.28f, 0.0f),
+		m_lineControlPointLabels[i].sync(m_uiRoot, position + vec3(0.0f, 1.28f, 0.0f), rows.next(line->controlPoints[i]),
 			std::to_string(i + 1), backgroundColor, LineControlPointTextColor, LineControlPointLabelSize);
 	}
 }
@@ -803,19 +782,6 @@ void RailEditorVisualSystem::syncNodeVisuals(const RailNetwork& network, const R
 void RailEditorVisualSystem::syncTrackPreview(const RailBuildTool& buildTool, const RailConfig& config,
 	PlacementMode placementMode, bool showTrackPreview)
 {
-	if (!m_visualRoot)
-	{
-		return;
-	}
-	if (!m_trackPreviewVisual)
-	{
-		m_trackPreviewVisual = new LinePrimitive();
-		m_trackPreviewVisual->setIsAccpectOcTtree(false);
-		m_trackPreviewVisual->setIsHitable(false);
-		m_visualRoot->addChild(m_trackPreviewVisual, false);
-	}
-
-	m_trackPreviewVisual->clear();
 	if (!showTrackPreview)
 	{
 		hideTrackPreview();
@@ -829,12 +795,30 @@ void RailEditorVisualSystem::syncTrackPreview(const RailBuildTool& buildTool, co
 		return;
 	}
 
+	showSegmentPreview(previewSegment, config, vec3(.15f,.95f,.35f), true);
+}
+
+void RailEditorVisualSystem::showSegmentPreview(const RailSegment& previewSegment, const RailConfig& config,
+	vec3 color, bool sleepers)
+{
+	if (!m_visualRoot)
+	{
+		return;
+	}
+	if (!m_trackPreviewVisual)
+	{
+		m_trackPreviewVisual = new LinePrimitive();
+		m_trackPreviewVisual->setIsAccpectOcTtree(false);
+		m_trackPreviewVisual->setIsHitable(false);
+		m_visualRoot->addChild(m_trackPreviewVisual, false);
+	}
+
+	m_trackPreviewVisual->clear();
 	RailTrackVisualData previewData;
 	m_trackMesh.appendSegmentVisual(previewSegment, config, previewData);
 	for (const RailLineVisual& line : previewData.lines)
 	{
-		m_trackPreviewVisual->append(line.start + vec3(0.0f, 0.08f, 0.0f), line.end + vec3(0.0f, 0.08f, 0.0f),
-			vec3(0.15f, 0.95f, 0.35f));
+		m_trackPreviewVisual->append(line.start + vec3(0.0f, 0.08f, 0.0f), line.end + vec3(0.0f, 0.08f, 0.0f), color);
 	}
 
 	const bool hasLines = m_trackPreviewVisual->getLineCount() > 0;
@@ -844,6 +828,8 @@ void RailEditorVisualSystem::syncTrackPreview(const RailBuildTool& buildTool, co
 		m_trackPreviewVisual->initBuffer();
 	}
 
+	if (!sleepers)
+		return;
 	while (m_trackPreviewSleeperVisuals.size() < previewData.sleepers.size())
 	{
 		auto sleeper = new CubePrimitive(1.25f, 0.2f, 0.12f, true);

@@ -6,6 +6,7 @@
 
 class GLFWwindow;
 struct GLFWmonitor;
+struct GLFWcursor;
 namespace tzw {
 
 class GLFW_BackEnd : public WindowBackEnd
@@ -13,6 +14,7 @@ class GLFW_BackEnd : public WindowBackEnd
 public:
     void prepare(int width, int height, WindowMode mode) override;
     void run() override;
+    void setCursorImage(unsigned char* rgba, int width, int height, int hotX, int hotY) override;
     std::string clipboardText() const override;
     void setClipboardText(const std::string& text) override;
     GLFW_BackEnd();
@@ -23,6 +25,7 @@ public:
 	void changeScreenSetting(int w, int h, WindowMode mode) override;
 private:
     GLFWwindow * m_window;
+    GLFWcursor* m_cursor = nullptr;
 	GLFWmonitor* currentMonitor() const;
     int m_windowedX = 0, m_windowedY = 0;
     WindowMode m_mode = WindowMode::Windowed;

@@ -2,6 +2,7 @@
 
 #include "RailNetwork.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,8 @@ struct RailStation
 	std::string name;
 	std::vector<RailPlatformId> platforms;
     int groupId = 0;
+    // Editor fallback for an unconnected station. Never used for routing or serialized.
+    std::optional<vec3> groupPosition;
 };
 
 class RailStationManager

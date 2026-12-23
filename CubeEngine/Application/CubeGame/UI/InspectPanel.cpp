@@ -1,4 +1,5 @@
 #include "InspectPanel.h"
+#include "BuilderFeedback.h"
 
 #include <cmath>
 #include "2D/NotificationSystem.h"
@@ -32,7 +33,7 @@ const char* placementModeText(RailTrainPlacementMode mode)
 
 void pushInvalidNameNotification()
 {
-    NotificationSystem::shared()->push("name cannot be empty", NotificationLevel::Warning);
+    NotificationSystem::shared()->push(u8"名称不能为空", NotificationLevel::Warning);
 }
 }
 
@@ -47,16 +48,31 @@ InspectPanel::InspectPanel(EditorController& editor) : m_editor(editor)
         [this](GUIWindow& f)
         {
             m_placementLabel = m_runningLabel = m_speedLabel = m_poseLabel = nullptr;
+            using Theme = BuilderFeedback::Theme;
+            auto title = [&f](Theme theme, const char* type)
+            {
+                f.setTitle(type);
+                f.setTitleStyle(BuilderFeedback::color(theme));
+            };
             if (m_editor.scenery().selected && m_sceneryContent)
             {
+                const auto* system = GameWorld::shared()->scenery();
+                const auto* node = system ? system->find(m_editor.scenery().selected) : nullptr;
+                if (node && node->station)
+                    title(Theme::Station, u8"车站");
+                else
+                    title(Theme::Build, node && node->isGroup() ? u8"建筑组" :
+                          m_editor.state().inGroup() ? u8"组内部件" : u8"独立物件");
                 m_sceneryContent(f);
                 return;
             }
             if (m_plant.index >= 0)
             {
-                f.addNote(m_plant.kind == PlantKind::Tree ? u8"树木" : u8"草丛");
+                title(Theme::Vegetation, m_plant.kind == PlantKind::Tree ? u8"树木" : u8"草丛");
                 f.addButton("plant", u8"种植同类", [this, kind = m_plant.kind]
                 {
+                    if (m_editor.page() != BuilderPage::Vegetation)
+                        m_editor.browse(BuilderPage::Vegetation);
                     m_editor.beginTool();
                     m_editor.state().plantKind = kind;
                     m_editor.state().setMode(EditorMode::PlaceVegetation);
@@ -67,6 +83,7 @@ InspectPanel::InspectPanel(EditorController& editor) : m_editor(editor)
             }
             if (!m_partName.empty())
             {
+                title(Theme::Build, u8"零件");
                 f.addNote(m_partName);
                 f.addButton("demolish", u8"启用拆除工具", [this] { m_editor.toggleBulldozer(); });
                 return;
@@ -74,18 +91,21 @@ InspectPanel::InspectPanel(EditorController& editor) : m_editor(editor)
             auto* rail = GameWorld::shared()->railSystem();
             if (!rail || !targetExists(rail))
             {
-                f.addNote(u8"未选择对象");
+                title(Theme::Neutral, u8"未选择对象");
                 return;
             }
             if (m_target.kind == RailInspectTargetKind::Track)
             {
+                title(Theme::Rail, u8"轨道");
                 const auto* segment = rail->network().segment(m_target.segmentId);
-                f.addNote(u8"轨道段 #" + std::to_string(segment->id));
+                f.setTitle(u8"轨道 #" + std::to_string(segment->id));
                 char length[64];
                 std::snprintf(length, sizeof(length), u8"长度   %.2f m", segment->cachedLength);
                 f.addNote(length);
                 auto addPoint = [this](RailPointAction action)
                 {
+                    if (m_editor.page() != BuilderPage::Rail)
+                        m_editor.browse(BuilderPage::Rail);
                     m_editor.beginTool();
                     RailEditorState next;
                     next.domain = RailEditDomain::Point;
@@ -97,7 +117,7 @@ InspectPanel::InspectPanel(EditorController& editor) : m_editor(editor)
                     f.addNote(u8"关联" + impact);
                 std::vector<GUIChoice> groups;
                 for (const auto& station : rail->stationManager().stations())
-                    if (station.groupId)
+                    if (station.groupId && rail->canIncludeTrack(station.groupId, segment->id))
                         groups.push_back({std::to_string(station.groupId),station.name,
                             [rail,group=station.groupId,id=segment->id] { rail->includeTrack(group,id); }});
                 if (!groups.empty())
@@ -107,6 +127,7 @@ InspectPanel::InspectPanel(EditorController& editor) : m_editor(editor)
             }
             if (m_target.kind == RailInspectTargetKind::Train)
             {
+                title(Theme::Train, u8"列车");
                 auto* train = rail->trainManager().train(m_target.trainId);
                 auto* line = rail->lineManager().line(train->lineId);
                 f.addNote(train->name);
@@ -127,12 +148,12 @@ InspectPanel::InspectPanel(EditorController& editor) : m_editor(editor)
             if (target.kind == RailInspectTargetKind::Station)
             {
                 const auto* station = rail->stationManager().station(target.stationId);
+                title(Theme::Station, u8"车站");
                 id = "Station #" + std::to_string(station->id);
                 name = station->name;
-                f.addNote(id);
-                f.addNote(u8"股道数量   " + std::to_string(station->platforms.size()));
+                f.addNote(u8"股道   " + std::to_string(station->platforms.size()));
                 if (station->groupId)
-                    f.addButton("inspectStation",u8"查看车站与股道",[this,group=station->groupId]
+                    f.addButton("inspectStation",u8"编辑股道",[this,group=station->groupId]
                     {
                         close();
                         m_editor.scenery().selected = group;
@@ -143,12 +164,12 @@ InspectPanel::InspectPanel(EditorController& editor) : m_editor(editor)
             else
             {
                 const auto* point = rail->routePointManager().routePoint(target.routePointId);
+                title(Theme::Rail, u8"路点");
                 id = "RoutePoint #" + std::to_string(point->id);
                 name = point->name;
-                f.addNote(id);
                 anchored = point->anchorId != InvalidRailAnchorId;
             }
-            f.addNote(anchored ? u8"锚点有效" : u8"锚点无效");
+            f.addNote(anchored ? u8"已接轨" : u8"未接轨");
             f.addTextInput(id, u8"名称", name,
                            [this, target](const std::string& value)
                            {

@@ -46,6 +46,23 @@ struct RailLineControlPoint
 	float distanceOnLine = 0.0f;
     RailPlatformId requestedPlatform = InvalidRailPlatformId;
     RailPlatformId resolvedPlatform = InvalidRailPlatformId;
+    std::string removedStationName;
+
+    // InvalidStation is a logical stop only. It never becomes a station in the world.
+    static RailLineControlPoint invalidStation(const std::string& name)
+    {
+        RailLineControlPoint point;
+        point.removedStationName = name;
+        return point;
+    }
+    bool isInvalidStation() const
+    {
+        return kind == RailLineControlPointKind::Station && stationId == InvalidRailStationId;
+    }
+    std::string missingStationLabel() const
+    {
+        return removedStationName.empty() ? u8"已拆除的车站" : removedStationName + u8"（已拆除）";
+    }
 };
 
 class RailLine
@@ -91,6 +108,7 @@ public:
 	RailLineId createLine();
 	bool unserializeLine(const RailLine& line);
 	bool deleteLine(RailLineId lineId);
+    void invalidateStation(RailStationId stationId, const std::string& name);
 	bool addControlPoint(RailLineId lineId, const RailLineControlPoint& controlPoint,
 		const RailNetwork& network, const RailAnchorManager& anchorManager,
 		const RailStationManager& stationManager, const RailRoutePointManager& routePointManager);

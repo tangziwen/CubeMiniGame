@@ -408,6 +408,8 @@ void RailSystem::serialize(rapidjson::Value& railData, rapidjson::Document::Allo
 			rapidjson::Value controlPointData(rapidjson::kObjectType);
 			controlPointData.AddMember("Kind", static_cast<int>(controlPoint.kind), allocator);
 			controlPointData.AddMember("StationId", controlPoint.stationId, allocator);
+            if (controlPoint.isInvalidStation())
+                addStringMember(controlPointData, "RemovedStationName", controlPoint.removedStationName, allocator);
             controlPointData.AddMember("Platform",controlPoint.requestedPlatform,allocator);
 			controlPointData.AddMember("RoutePointId", controlPoint.routePointId, allocator);
 			controlPoints.PushBack(controlPointData, allocator);
@@ -626,8 +628,14 @@ bool RailSystem::unserialize(const rapidjson::Value& railData)
 				return false;
 			}
 			controlPoint.kind = static_cast<RailLineControlPointKind>(kind);
-			if (controlPoint.kind == RailLineControlPointKind::Station)
+            if (controlPoint.kind == RailLineControlPointKind::Station)
+            {
                 m_stationManager.reserveStationId(controlPoint.stationId);
+                // Old saves could keep an orphaned numeric reference.
+                if (!m_stationManager.station(controlPoint.stationId))
+                    controlPoint = RailLineControlPoint::invalidStation(
+                        readOptionalString(controlPointData, "RemovedStationName"));
+            }
             line.controlPoints.push_back(controlPoint);
 		}
 		if (!m_lineManager.unserializeLine(line))
@@ -839,7 +847,7 @@ bool RailSystem::handleStationDeletePrimaryClick(PlacementMode placementMode)
 		return false;
 	}
 
-	const bool changed = m_stationManager.deleteStation(stationId, m_anchorManager);
+	const bool changed = eraseStation(stationId);
 	if (changed)
 	{
 		rebuildAllRailLines();
@@ -972,7 +980,7 @@ bool RailSystem::deleteObject(const RailInspectTarget& target)
             syncStations();
             return true;
         }
-        if (!m_stationManager.deleteStation(target.stationId, m_anchorManager))
+        if (!eraseStation(target.stationId))
 			return false;
 		break;
 	case RailInspectTargetKind::RoutePoint:
@@ -1087,6 +1095,16 @@ void RailSystem::syncTrackAddVisuals(PlacementMode placementMode)
 	m_editorVisuals.showTrackAddPreview(m_network, m_buildTool, m_config, placementMode);
 }
 
+void RailSystem::previewTrackInclusion(RailSegmentId segmentId, bool allowed)
+{
+    m_editorVisuals.hideInteractionVisuals();
+    if (const auto* segment = m_network.segment(segmentId))
+    {
+        const auto color = allowed ? vec3(.1f,1.f,.83f) : vec3(1.f,.23f,.12f);
+        m_editorVisuals.showSegmentPreview(*segment, m_config, color, false);
+    }
+}
+
 void RailSystem::syncTrackDeleteVisuals()
 {
 	m_buildTool.setMode(RailBuildMode::Delete);
@@ -1102,7 +1120,7 @@ void RailSystem::showStationEditorVisuals(bool deleteMode)
 		{
 			return;
 		}
-		if (m_stationManager.deleteStation(stationId, m_anchorManager))
+		if (eraseStation(stationId))
 		{
 			rebuildAllRailLines();
 		}
@@ -1223,6 +1241,29 @@ bool RailSystem::choosePlatform(int lineId, int index, int platformId)
     return true;
 }
 
+bool RailSystem::eraseStation(RailStationId id)
+{
+    const auto* station = m_stationManager.station(id);
+    if (!station)
+        return false;
+    m_lineManager.invalidateStation(id, station->name);
+    return m_stationManager.deleteStation(id, m_anchorManager);
+}
+
+bool RailSystem::replaceMissingStation(RailLineId lineId, int index, RailStationId stationId)
+{
+    auto* line = m_lineManager.line(lineId);
+    if (!line || index < 0 || index >= int(line->controlPoints.size()) ||
+        !line->controlPoints[index].isInvalidStation() || !m_stationManager.station(stationId))
+        return false;
+    auto& point = line->controlPoints[index];
+    point = RailLineControlPoint{};
+    point.stationId = stationId;
+    rebuildAllRailLines();
+    markVisualDirty();
+    return true;
+}
+
 void RailSystem::rebuildAllRailLines()
 {
 	m_lineManager.rebuildAll(m_network, m_anchorManager, m_stationManager, m_routePointManager);
@@ -1248,7 +1289,7 @@ bool RailSystem::deletePointsAnchoredToSegment(RailSegmentId segmentId)
 	}
 	for (RailStationId stationId : stationsToDelete)
 	{
-		changed = m_stationManager.deleteStation(stationId, m_anchorManager) || changed;
+		changed = eraseStation(stationId) || changed;
 	}
 
 	std::vector<RailRoutePointId> routePointsToDelete;

@@ -14,13 +14,43 @@
     {"Id":"wall","Category":"Structure","Name":"墙板","Icon":35,"Pieces": [
         {"Shape":"Box","Size":[2,1,0.125]}],
         "Sockets":[{"Type":"WallBase","Mate":"FloorEdge","Position":[0,0,0],"Yaw":180}]},
-    {"Id":"floor","Category":"Structure","Name":"楼板","GroupStarter":true,"Icon":21,"Pieces": [
+    {"Id":"floor","Category":"Structure","Name":"楼板","Icon":21,"Pieces": [
         {"Shape":"Box","Size":[2.25,0.125,2.25],"Color":[0.48,0.36,0.27]}],
         "Sockets":[
             {"Type":"FloorEdge","Mate":"WallBase","Position":[0,0.125,-1],"Yaw":180},
             {"Type":"FloorEdge","Mate":"WallBase","Position":[0,0.125,1],"Yaw":0},
             {"Type":"FloorEdge","Mate":"WallBase","Position":[-1,0.125,0],"Yaw":-90},
             {"Type":"FloorEdge","Mate":"WallBase","Position":[1,0.125,0],"Yaw":90}
+        ]},
+    {"Id":"foundation","Name":"基座2×2","Category":"Foundation","GroupStarter":true,"Icon":21,
+        "Pieces":[{"Shape":"Box","Size":[2,0.25,2],"Color":[0.91,0.9,0.86]}],
+        "Sockets":[
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[0,0.25,-1],"Yaw":180},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[0,0.25,1],"Yaw":0},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[-1,0.25,0],"Yaw":-90},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[1,0.25,0],"Yaw":90}
+        ]},
+    {"Id":"foundationWide","Name":"基座4×2","Category":"Foundation","GroupStarter":true,"Icon":24,
+        "Pieces":[{"Shape":"Box","Size":[4,0.25,2],"Color":[0.91,0.9,0.86]}],
+        "Sockets":[
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[-1,0.25,-1],"Yaw":180},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[-1,0.25,1],"Yaw":0},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[1,0.25,-1],"Yaw":180},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[1,0.25,1],"Yaw":0},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[-2,0.25,0],"Yaw":-90},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[2,0.25,0],"Yaw":90}
+        ]},
+    {"Id":"foundationLarge","Name":"基座4×4","Category":"Foundation","GroupStarter":true,"Icon":21,
+        "Pieces":[{"Shape":"Box","Size":[4,0.25,4],"Color":[0.91,0.9,0.86]}],
+        "Sockets":[
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[-1,0.25,-2],"Yaw":180},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[-1,0.25,2],"Yaw":0},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[1,0.25,-2],"Yaw":180},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[1,0.25,2],"Yaw":0},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[-2,0.25,-1],"Yaw":-90},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[2,0.25,-1],"Yaw":90},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[-2,0.25,1],"Yaw":-90},
+            {"Type":"FloorEdge","Mate":"WallBase","Position":[2,0.25,1],"Yaw":90}
         ]},
     {"Id":"stationShell","Name":"站房壳","Icon":3,"Prop":true,"Members":[
         {"Definition":"floor","Position":[0,0,0],"Yaw":0},
@@ -67,7 +97,7 @@
         {"Shape":"Box","Size":[0.275,0.39,0.275],"Center":[0,2.34,0],"Color":[1,0.78,0.34]},
         {"Shape":"Box","Size":[0.4,0.08,0.4],"Center":[0,2.56,0],"Color":[0.11,0.16,0.17]},
         {"Shape":"Box","Size":[0.21,0.09,0.21],"Center":[0,2.64,0],"Color":[0.11,0.16,0.17]}]},
-    {"Id":"deck","StationEdges":[1.6],"HalfLength":1.2,"Category":"Structure","Name":"站台段","GroupStarter":true,"Icon":36,"Prop":true,"Pieces": [
+    {"Id":"deck","StationEdges":[1.6],"HalfLength":1.2,"Category":"Station","Name":"站台段","GroupStarter":true,"Icon":36,"Prop":true,"Pieces": [
         {"Shape":"Box","Size":[2.4,0.26,1.62],"Color":[0.68,0.62,0.48]},
         {"Shape":"Box","Size":[2.4,0.08,1.72],"Center":[0,0.3,0],"Color":[0.9,0.87,0.73]},
         {"Shape":"Box","Size":[2.4,0.015,0.08],"Center":[0,0.345,0.72],"Color":[1,0.64,0.08]}

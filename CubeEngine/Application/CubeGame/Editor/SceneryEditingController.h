@@ -35,6 +35,12 @@ class SceneryEditingController
     float step = .5f, yaw = 0, height = 0;
     bool free = false, shift = false, fixedLevel = false;
     bool drawing = false, hasStart = false;
+    struct SocketMarker
+    {
+        vec2 screen;
+        bool active;
+    };
+    std::vector<SocketMarker> socketMarkers;
     SceneryPlacement preview;
     std::string demolitionLabel, placementHint;
     void cancel();
@@ -43,7 +49,8 @@ class SceneryEditingController
     void leave(EditorState& state, ScenerySystem& system);
     void inspect(EditorState& state, const ScenerySystem& system, int leaf);
     bool transformSelection(const EditorState& state, ScenerySystem& system, vec3 worldPosition);
-    void deleteSelection(const EditorState& state, ScenerySystem& system);
+    void deleteSelection(EditorState& state, ScenerySystem& system);
+    bool removeMember(EditorState& state, ScenerySystem& system, int member, bool detach);
     bool assign(EditorState& state, ScenerySystem& system, int leaf);
     Destination destination(const EditorState& state, const ScenerySystem& system, int socketOwner, const SceneryPose* pose = nullptr) const;
     int stamp(const EditorState& state, ScenerySystem& system, SceneryPose pose, int socketOwner = 0);
@@ -51,7 +58,8 @@ class SceneryEditingController
     bool click(EditorState& state, vec2 cursor);
     void drag(const EditorState& state, vec2 cursor);
     SceneryPlacement snapSocket(const ScenerySystem& system, const TerrainEditSystem& terrain, Camera& camera,
-                                 vec2 cursor, const SceneryDefinition& def, float targetYaw, int moving = 0) const;
+                                 vec2 cursor, const SceneryDefinition& def, float targetYaw, int moving = 0,
+                                 std::vector<SocketMarker>* markers = nullptr) const;
     static SceneryPose gridPose(SceneryPose root, vec3 ground, float step, float yaw);
     static SceneryPose joinSockets(SceneryPose target, SceneryPose source);
     static std::vector<SceneryPose> footprint(SceneryPose root, SceneryPose first, SceneryPose last,
