@@ -69,7 +69,7 @@ def raise_walk_error(error):
 
 
 def prepare_assets(files, work, cook):
-    texconv = shutil.which("texconv.exe") or PROJECT / "Asset/treeTest/texconv.exe"
+    texconv = shutil.which("texconv.exe") or PROJECT / "Tool/texconv.exe"
     names = set()
     for relative, source in files.items():
         convert = cook and "UITexture" not in relative.parts and relative.suffix.lower() in {".png", ".jpg", ".tga"}
@@ -80,7 +80,7 @@ def prepare_assets(files, work, cook):
         names.add(relative)
         if convert:
             if not Path(texconv).is_file():
-                raise FileNotFoundError("Cooking requires texconv.exe on PATH or in Asset/treeTest")
+                raise FileNotFoundError("Cooking requires texconv.exe on PATH or in Tool")
             cooked = work / relative
             cooked.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run([

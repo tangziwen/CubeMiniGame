@@ -178,6 +178,7 @@ CubeEngine.pro.user
 # Keep resource definitions and tools in Git. Art lives in ../CubeMiniGameAssets.
 /CubeMiniGameAssets/
 /Tool/RailMarkers.svg
+!/Tool/texconv.exe
 /Asset/**
 !/Asset/**/
 !/Asset/**/*.hlsl

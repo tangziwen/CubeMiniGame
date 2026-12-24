@@ -118,7 +118,7 @@ Python 3.14 to assemble `Shipping/` at the project root. CMake output stays in
 | `python DoShipping.py --no-package` | Cooked | `Shipping/Asset/` |
 | `python DoShipping.py --no-cook --no-package` | Original | `Shipping/Asset/` |
 
-Cooking uses `texconv.exe` on `PATH` or in `Asset/treeTest/` to convert PNG,
+Cooking uses `texconv.exe` on `PATH` or in `Tool/` to convert PNG,
 JPG and TGA textures outside `UITexture/` to DDS. Packaging and cooking can
 also be enabled explicitly with `--package` and `--cook`. The script takes the
 first copy of each relative filename from the configured loose asset directories.
