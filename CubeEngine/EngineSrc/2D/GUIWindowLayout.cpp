@@ -133,7 +133,17 @@ void GUIWindow::updateTools(float dt)
         const vec2 size = m_tooltip->getContentSize();
         const float x = std::clamp(hover->getWorldPos2D().x + (hover->getFrameSize().x - size.x) * .5f,
                                    0.f, std::max(0.f, m_viewport.x - size.x));
-        m_tooltip->setPos2D(x - getWorldPos2D().x, m_anchor.position.y > .5f ? -size.y - 6 : getContentSize().y + 5);
+        const vec2 origin = getWorldPos2D();
+        const bool below = m_anchor.position.y > .5f;
+        float y = below ? origin.y - size.y - 6 : origin.y + getContentSize().y + 5;
+        // The secondary toolbar can wrap onto multiple rows.
+        for (const auto& bar : GUIWindowMgr::shared()->visibleWindowRects(true))
+        {
+            if (x < bar.origin.x + bar.size.x && x + size.x > bar.origin.x &&
+                y < bar.origin.y + bar.size.y && y + size.y > bar.origin.y)
+                y = below ? bar.origin.y - size.y - 6 : bar.origin.y + bar.size.y + 5;
+        }
+        m_tooltip->setPos2D(x - origin.x, std::clamp(y, 0.f, std::max(0.f, m_viewport.y - size.y)) - origin.y);
     }
     m_tooltip->setIsVisible(show);
 }

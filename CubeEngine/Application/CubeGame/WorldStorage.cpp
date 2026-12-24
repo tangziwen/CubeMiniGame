@@ -76,6 +76,19 @@ bool validName(const std::string& name)
            name.back() != '.' && name.back() != ' ';
 }
 
+bool canCreate(const fs::path& playerData, const std::string& name)
+{
+    if (!validName(name))
+        return false;
+    for (const char* folder : {"Save", "AutoSave"})
+    {
+        std::error_code error;
+        if (fs::exists(playerData / folder / fs::u8path(name), error) || error)
+            return false;
+    }
+    return true;
+}
+
 fs::path latest(const fs::path& folder)
 {
     fs::path result;

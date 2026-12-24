@@ -12,5 +12,6 @@ class NewWorldSettingUI
 
   private:
     WorldInfo m_worldInfo;
+    std::string m_name = m_worldInfo.m_gameName;
 };
 }

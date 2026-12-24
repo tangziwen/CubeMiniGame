@@ -549,17 +549,17 @@ bool RailSystem::removeStationTracks(int group)
     return m_scenery->remove(group);
 }
 
-bool RailSystem::copyStationTracks(int group, int copy, vec3 offset)
+bool RailSystem::canCopyStationTracks(int group, vec3 offset) const
 {
     const auto *station = m_stationManager.forGroup(group);
     if (!station)
         return true;
-    std::vector<RailPlatform> tracks;
     for (int id : station->platforms)
-        if (const auto *track = m_stationManager.platform(id))
-            tracks.push_back(*track);
-    for (const auto &track : tracks)
-        for (auto span : track.spans)
+    {
+        const auto *track = m_stationManager.platform(id);
+        if (!track)
+            continue;
+        for (auto span : track->spans)
         {
             const auto *seg = m_network.segment(span.segmentId);
             if (!seg)
@@ -571,6 +571,21 @@ bool RailSystem::copyStationTracks(int group, int copy, vec3 offset)
                         .segmentId != InvalidRailSegmentId)
                     return false;
         }
+    }
+    return true;
+}
+
+bool RailSystem::copyStationTracks(int group, int copy, vec3 offset)
+{
+    const auto *station = m_stationManager.forGroup(group);
+    if (!station)
+        return true;
+    if (!canCopyStationTracks(group, offset))
+        return false;
+    std::vector<RailPlatform> tracks;
+    for (int id : station->platforms)
+        if (const auto *track = m_stationManager.platform(id))
+            tracks.push_back(*track);
     std::map<int, int> nodes, children;
     std::vector<int> source;
     for (const auto &[id, node] : m_scenery->nodes())

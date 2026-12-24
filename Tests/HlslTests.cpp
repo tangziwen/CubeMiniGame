@@ -169,6 +169,14 @@ void checkShader(const fs::path& path, const std::string& source, Stage stage, b
         checkMember(object, "tint", offsetof(ItemUniform, tint), sizeof(vec4));
         checkMember(names["t_shaderUnifom"], "TU_color", 0, sizeof(vec4));
     }
+    if (file == "GlobalFog_f.hlsl")
+    {
+        auto& material = names["t_shaderUnifom"];
+        checkMember(material, "TU_camPos", 32, sizeof(vec3));
+        checkMember(material, "TU_fogView", 48, sizeof(vec4));
+        checkMember(material, "TU_viewProjectInverted", 64, sizeof(Matrix44));
+        expect(names.count("RT_depth") && names["RT_depth"].binding == 5, "fog reads G-buffer depth");
+    }
     if (file == "LightPassDir_f.hlsl")
     {
         DeviceShaderBindingInfo& material = names["t_shaderUnifom"];

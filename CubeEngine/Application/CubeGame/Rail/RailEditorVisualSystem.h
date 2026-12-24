@@ -7,6 +7,7 @@
 #include "RailLineTextBillboard.h"
 #include "RailNodeMesh.h"
 #include "RailPoint.h"
+#include "RailPointNameBillboard.h"
 #include "RailTrackMesh.h"
 #include "2D/WorldBillboardSprite.h"
 
@@ -67,8 +68,7 @@ public:
 
 	RailStationId stationId() const;
 	void beginSync();
-	void sync(Node* visualRoot, const RailNetwork& network, const RailAnchorManager& anchorManager,
-		const RailStationManager& stationManager, const RailStation& station,
+	void sync(Node* visualRoot, const RailLabelPosition* label,
 		const std::function<void(RailStationId)>& onClicked);
 	void hide();
 	bool isUsedThisFrame() const;
@@ -88,8 +88,8 @@ public:
 
 	RailRoutePointId routePointId() const;
 	void beginSync();
-	void sync(Node* visualRoot, const RailNetwork& network, const RailAnchorManager& anchorManager,
-		const RailRoutePoint& routePoint, const std::function<void(RailRoutePointId)>& onClicked);
+	void sync(Node* visualRoot, const RailLabelPosition* label,
+		const std::function<void(RailRoutePointId)>& onClicked);
 	void hide();
 	bool isUsedThisFrame() const;
 
@@ -105,9 +105,7 @@ class RailLineRemoveControlPointBillboard
 {
 public:
 	void beginSync();
-	void sync(Node* visualRoot, int controlPointIndex, vec2 offset, const RailLineControlPoint& controlPoint,
-		const RailNetwork& network, const RailAnchorManager& anchorManager,
-		const RailStationManager& stationManager, const RailRoutePointManager& routePointManager,
+	void sync(Node* visualRoot, int controlPointIndex, const RailLabelPosition* label, int row,
 		const std::function<void(int)>& onClicked);
 	void hide();
 	bool isUsedThisFrame() const;
@@ -135,22 +133,19 @@ public:
 	void showRoutePointBillboards(const RailNetwork& network, const RailAnchorManager& anchorManager,
 		const RailRoutePointManager& routePointManager, bool deleteMode,
 		const std::function<void(RailRoutePointId)>& onClicked);
-	void showLineAddControlBillboards(const RailNetwork& network, const RailAnchorManager& anchorManager,
+	void showLineAddControlBillboards(const RailLabelLayout& labels,
 		const RailStationManager& stationManager, const RailRoutePointManager& routePointManager,
 		const RailLine* selectedLine,
 		const std::function<void(RailStationId)>& onStationClicked,
 		const std::function<void(RailRoutePointId)>& onRoutePointClicked);
-	void showLineRemoveControlBillboards(const RailNetwork& network, const RailAnchorManager& anchorManager,
-		const RailStationManager& stationManager, const RailRoutePointManager& routePointManager,
-		const RailLine* line, const std::function<void(int)>& onControlPointClicked);
+	void showLineRemoveControlBillboards(const RailLabelLayout& labels, const RailLine* line, const std::function<void(int)>& onControlPointClicked);
 	void hideInteractionVisuals();
 	void showLineOverview(Node* sceneRoot, const RailNetwork& network, const RailLineManager& lineManager,
 		RailLineId selectedLineId);
 	void clearLineOverview();
 	void showLinePreview(Node* sceneRoot, const RailNetwork& network, const RailLine* line);
 	void clearLinePreview();
-	void showSelectedLineControlPointLabels(const RailNetwork& network, const RailAnchorManager& anchorManager,
-		const RailStationManager& stationManager, const RailRoutePointManager& routePointManager, const RailLine* line);
+	void showSelectedLineControlPointLabels(const RailLabelLayout& labels, const RailLine* line);
 	void hideSelectedLineControlPointLabels();
 	void hideAll();
 

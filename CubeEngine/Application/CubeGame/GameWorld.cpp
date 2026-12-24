@@ -334,11 +334,20 @@ void GameWorld::loadGame(std::string worldName, bool automatic)
 	}));
 }
 
-void GameWorld::saveGame(std::string filePath)
+bool GameWorld::saveGame()
 {
-	(void)filePath;
-	if (!WorldStorage::validName(m_currWorldInfo.m_gameName) || !saveSnapshot(getWorldLocation()))
-		NotificationSystem::shared()->push(u8"保存世界失败", NotificationLevel::Error);
+    if (m_loadFailed || !m_scenery)
+    {
+        NotificationSystem::shared()->push(u8"世界加载不完整，已阻止覆盖存档", NotificationLevel::Error);
+        return false;
+    }
+    if (!WorldStorage::validName(m_currWorldInfo.m_gameName) || !saveSnapshot(getWorldLocation()))
+    {
+        NotificationSystem::shared()->push(u8"保存世界失败", NotificationLevel::Error);
+        return false;
+    }
+    NotificationSystem::shared()->push(std::string(u8"已保存世界 · ") + m_currWorldInfo.m_gameName);
+    return true;
 }
 
 std::string GameWorld::snapshotKey()

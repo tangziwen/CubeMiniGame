@@ -61,7 +61,7 @@ float fetchDepthPixel(int2 pixel)
 
 bool isValidDepth(float depth)
 {
-    return depth < 0.999999;
+    return depth < 1.0;
 }
 
 float2 neighborhoodDepthRange(float2 currTC)

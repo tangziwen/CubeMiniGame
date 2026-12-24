@@ -194,10 +194,10 @@ void RailTrainVisualSet::ensureCarCount(TrainVisual& visual, int carCount)
 	while (static_cast<int>(visual.cars.size()) < carCount)
 	{
 		const bool isHead = visual.cars.empty();
-		auto car = new CubePrimitive(0.55f, 0.48f, RailChassis::BodyLength, true);
+		auto car = new CubePrimitive(0.55f, RailChassis::BodyLength, 0.48f, true);
         auto detail = [car](vec3 size, vec3 position, vec4 color)
         {
-            auto* part = new CubePrimitive(size.x,size.y,size.z,true);
+            auto* part = new CubePrimitive(size.x, size.z, size.y, true);
             part->setPos(position);
             part->setColor(color);
             part->setIsAccpectOcTtree(false);

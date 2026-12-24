@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GUILayout.h"
 #include "../Engine/EngineDef.h"
 #include "../Event/Event.h"
 #include <vector>
@@ -39,6 +40,7 @@ class GUIWindowMgr : public Singleton<GUIWindowMgr>, public EventListener
     void closePopup(GUIDropDown* owner);
     void updatePopup();
     void arrangeWindows();
+    std::vector<GUILayoutRect> visibleWindowRects(bool toolbarsOnly = false) const;
     bool onMousePress(int button, vec2 pos) override;
     bool onMouseMove(vec2 pos) override;
     bool onMouseRelease(int button, vec2 pos) override;

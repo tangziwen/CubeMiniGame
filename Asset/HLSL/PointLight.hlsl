@@ -49,7 +49,6 @@ SamplerState RT_normalSampler : register(s3);
 Texture2D<float4> RT_mix : register(t4);
 SamplerState RT_mixSampler : register(s4);
 Texture2D<float4> RT_depth : register(t5);
-SamplerState RT_depthSampler : register(s5);
 
 VSOutput VSMain(VSInput input)
 {
@@ -167,25 +166,6 @@ float4 getWorldPosFromDepth(float depthValue, float2 uv)
   return float4(homogenousLocation.xyz / homogenousLocation.w, 1.0);
 }
 
-float LinearizeDepth(float near, float far, float depth)
-{
-
-    float Zndc = depth * 2.0 - 1.0;
-
-    float Zeye = (2.0 * near * far) / (far + near - Zndc * (far - near));
-    return (Zeye - near)/ ( far - near);
-}
-
-float getFogFactor(float start, float end, float dist)
-{
-    return clamp((dist - start)/ (end - start), 0.0, 1.0);
-}
-
-float getFogFactorEXP(float density, float dist)
-{
-    return 1.0 - 1.0/pow(2.71828,pow(dist * density, 2.0));
-}
-
 float DistributionGGX(float3 N, float3 H, float roughness)
 {
     float a      = roughness*roughness;
@@ -272,21 +252,20 @@ PSOutput PSMain(VSOutput input)
     float2 uv = getScreenCoord(input);
     float3 albedo = RT_albedo.Sample(RT_albedoSampler, uv).rgb;
     float3 normal = RT_normal.Sample(RT_normalSampler, uv).rgb;
-    if (dot(normal, normal) < 1e-8)
+    float depth = RT_depth.Load(int3(input.position.xy, 0)).r;
+    if (depth >= 1.0 || dot(normal, normal) < 1e-8)
     {
         discard;
     }
-    float depth = RT_depth.Sample(RT_depthSampler, uv).x;
     float3 mixMap = RT_mix.Sample(RT_mixSampler, uv).rgb;
     float metallic = mixMap.y;
     float roughness = mixMap.x;
-    float dFactor = step(depth, 0.99999);
     float4 worldPos = getWorldPosFromDepth(depth, uv);
     float3 worldView = normalize(t_shaderUnifom.TU_camPos.xyz - worldPos.xyz);
     float shadowFactor = 1.0;
     float dist = length(worldPos.xyz - t_ObjectUniform.LightPos.xyz);
     float linearFactor = 1.0 - clamp(dist / t_ObjectUniform.LightPos.w, 0, 1);
     float3 resultColor = calculateLightPBR(albedo, metallic, normalize(normal), normalize(worldPos.xyz - t_ObjectUniform.LightPos.xyz), t_ObjectUniform.LightColor.xyz * pow(linearFactor, 2.0), normalize(worldView), roughness, shadowFactor);
-    output.out_Color = float4(lerp(float3(0, 0, 0), resultColor, (float3)(dFactor)), 1.0);
+    output.out_Color = float4(resultColor, 1.0);
     return output;
 }

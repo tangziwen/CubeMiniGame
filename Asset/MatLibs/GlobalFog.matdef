@@ -21,8 +21,12 @@
                 "type": "semantic_ViewProjectInverted"
             },
             {
-                "name": "TU_winSize",
-                "type": "semantic_WinSize"
+                "name": "TU_camPos",
+                "type": "semantic_CameraPos"
+            },
+            {
+                "name": "TU_sunDirection",
+                "type": "semantic_SunDirection"
             },
             {
                 "name": "TU_camInfo",
@@ -31,7 +35,7 @@
             {
                 "name": "fog_near",
                 "type": "float",
-                "default": 12,
+                "default": 10,
                 "ui_info": {
                     "range": [
                         0,
@@ -40,20 +44,20 @@
                 }
             },
             {
-                "name": "fog_far",
+                "name": "fog_half_distance",
                 "type": "float",
-                "default": 250,
+                "default": 120,
                 "ui_info": {
                     "range": [
-                        0,
-                        800
+                        10,
+                        500
                     ]
                 }
             },
             {
-                "name": "fog_height_min",
+                "name": "fog_base_height",
                 "type": "float",
-                "default": -50,
+                "default": 8,
                 "ui_info": {
                     "range": [
                         -50,
@@ -62,13 +66,13 @@
                 }
             },
             {
-                "name": "fog_height_max",
+                "name": "fog_half_height",
                 "type": "float",
-                "default": 100,
+                "default": 20,
                 "ui_info": {
                     "range": [
-                        0,
-                        200
+                        1,
+                        100
                     ]
                 }
             },
@@ -76,9 +80,9 @@
                 "name": "fog_color",
                 "type": "vec3",
                 "default": [
-                    1,
-                    1,
-                    1
+                    0.68,
+                    0.76,
+                    0.85
                 ]
             }
         ],

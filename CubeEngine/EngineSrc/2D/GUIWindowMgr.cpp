@@ -202,6 +202,20 @@ bool GUIWindowMgr::coversScreenPoint(vec2 pos)
     auto p = WorldGuiProjector::screenToGui(pos);
     return (m_popup && m_popup->containsPopup(p)) || hit(p) != nullptr;
 }
+std::vector<GUILayoutRect> GUIWindowMgr::visibleWindowRects(bool toolbarsOnly) const
+{
+    std::vector<GUILayoutRect> result;
+    for (GUIWindow* window : m_windows)
+    {
+        if (!visibleInScene(window) || (toolbarsOnly && !window->m_tooltip))
+            continue;
+        result.push_back({window->getWorldPos2D(), window->getOuterContentSize()});
+        auto* tip = window->m_tooltip;
+        if (!toolbarsOnly && tip && tip->getIsVisible())
+            result.push_back({tip->getWorldPos2D(), tip->getContentSize()});
+    }
+    return result;
+}
 void GUIWindowMgr::arrangeWindows()
 {
     if (!m_layer)

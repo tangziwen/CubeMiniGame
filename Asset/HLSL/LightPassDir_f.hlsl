@@ -33,7 +33,6 @@ SamplerState RT_normalSampler : register(s3);
 Texture2D<float4> RT_mix : register(t4);
 SamplerState RT_mixSampler : register(s4);
 Texture2D<float4> RT_depth : register(t5);
-SamplerState RT_depthSampler : register(s5);
 Texture2D<float4> environmentMap : register(t6);
 SamplerState environmentMapSampler : register(s6);
 Texture2D<float4> prefilterMap : register(t7);
@@ -144,32 +143,6 @@ float4 getWorldPosFromDepth(PSInput input, float depthValue)
   clipSpaceLocation.w = 1.0;
   float4 homogenousLocation = mul(t_shaderUnifom.TU_viewProjectInverted, clipSpaceLocation);
   return float4(homogenousLocation.xyz / homogenousLocation.w, 1.0);
-}
-
-float LinearizeDepth(float near, float far, float depth)
-{
-
-    float Zndc = depth * 2.0 - 1.0;
-
-    float Zeye = (2.0 * near * far) / (far + near - Zndc * (far - near));
-    return (Zeye - near)/ ( far - near);
-}
-
-float getDist(PSInput input, float near, float far)
-{
-    float nonLinearDepth = RT_depth.Sample(RT_depthSampler, input.v_texcoord).r;
-    float linearDepth = LinearizeDepth(near, far, nonLinearDepth);
-    return near + (far - near) * linearDepth;
-}
-
-float getFogFactor(float start, float end, float dist)
-{
-    return clamp((dist - start)/ (end - start), 0.0, 1.0);
-}
-
-float getFogFactorEXP(float density, float dist)
-{
-    return 1.0 - 1.0/pow(2.71828,pow(dist * density, 2.0));
 }
 
 float DistributionGGX(float3 N, float3 H, float roughness)
@@ -283,17 +256,16 @@ PSOutput PSMain(PSInput input)
     PSOutput output = (PSOutput)0;
     float3 normal = RT_normal.Sample(RT_normalSampler, input.v_texcoord).rgb;
 
-    if (dot(normal, normal) < 1e-8)
+    float depth = RT_depth.Load(int3(input.position.xy, 0)).r;
+    if (depth >= 1.0 || dot(normal, normal) < 1e-8)
     {
         output.out_Color = float4(0.0, 0.0, 0.0, 1.0);
         return output;
     }
     float3 albedo = RT_albedo.Sample(RT_albedoSampler, input.v_texcoord).rgb;
-    float depth = RT_depth.Sample(RT_depthSampler, input.v_texcoord).x;
     float3 mixMap = RT_mix.Sample(RT_mixSampler, input.v_texcoord).rgb;
     float metallic = mixMap.y;
     float roughness = mixMap.x;
-    float dFactor = step(depth, 0.99999);
     float4 worldPos = getWorldPosFromDepth(input, depth);
     float3 worldView = normalize(t_shaderUnifom.TU_camPos.xyz - worldPos.xyz);
     float shadowFactor = 1.0;
@@ -315,6 +287,6 @@ PSOutput PSMain(PSInput input)
     }
 
     float3 resultColor = calculateLightPBR(albedo, metallic, normalize(normal), normalize(t_shaderUnifom.TU_sunDirection), t_shaderUnifom.TU_sunColor, normalize(worldView), roughness, shadowFactor);
-    output.out_Color = float4(lerp(float3(0, 0, 0), resultColor, (float3)(dFactor)), 1.0);
+    output.out_Color = float4(resultColor, 1.0);
     return output;
 }

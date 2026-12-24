@@ -35,6 +35,7 @@ class CameraBookmarks
 namespace WorldStorage
 {
 bool validName(const std::string& name);
+bool canCreate(const std::filesystem::path& playerData, const std::string& name);
 std::filesystem::path latest(const std::filesystem::path& folder);
 std::filesystem::path next(const std::filesystem::path& folder);
 }

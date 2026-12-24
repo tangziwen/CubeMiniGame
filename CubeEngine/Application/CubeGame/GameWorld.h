@@ -47,7 +47,7 @@ public:
 	void onFrameUpdate(float delta) override;
     void startGame(WorldInfo worldInfo);
 	void loadGame(std::string worldName, bool automatic = false);
-	void saveGame(std::string filePath);
+	bool saveGame();
 	bool onKeyPress(int keyCode) override;
 	bool onKeyRelease(int keyCode) override;
     GameUISystem *getMainMenu() const;

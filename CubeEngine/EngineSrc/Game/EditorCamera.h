@@ -37,6 +37,7 @@ public:
 	void setCityBuilderView(vec3 focus, float distance);
 	const vec3& focusPosition() const { return m_cityBuilderFocus; }
 	float focusDistance() const { return m_cityBuilderFocusDistance; }
+	float fogReferenceDistance() const override { return m_mode == Mode::CityBuilder ? focusDistance() : 0.f; }
 	void setFocusConstraint(std::function<void(vec3&)> constraint);
 	void setSurfaceRaycast(std::function<bool(const Ray&, float, vec3&)> raycast);
 	bool edgeScrolling = false;
@@ -59,6 +60,7 @@ private:
 	void zoom(float steps, const vec3& target);
 	void pan(vec3 offset);
 	void placeOnFocusArm();
+	void updateClipPlanes();
 	vec3 projectedForward() const;
 	vec3 projectedRight() const;
 	vec3 yawForward() const;
@@ -77,6 +79,8 @@ private:
 	vec2 m_oldMousePos;
 	vec3 m_cityBuilderFocus;
 	float m_cityBuilderFocusDistance = 10.0f;
+	float m_baseNear = 0.f;
+	float m_baseFar = 0.f;
 	float m_yaw = 0.0f;
 	float m_pitch = 0.0f;
 	static bool s_inputBlocked;

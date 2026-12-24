@@ -16,6 +16,21 @@ namespace tzw
 {
 namespace
 {
+const char* conflictHint(SceneryConflict conflict)
+{
+    switch (conflict)
+    {
+    case SceneryConflict::Overlap:
+        return u8"与已有部件重叠";
+    case SceneryConflict::Track:
+        return u8"轨道冲突";
+    case SceneryConflict::Connected:
+        return u8"车站仍连接外部轨道";
+    default:
+        return "";
+    }
+}
+
 bool socketVisible(const ScenerySystem& system, const TerrainEditSystem& terrain, const Ray& ray,
                    int owner, vec3 position, int moving)
 {
@@ -36,6 +51,7 @@ void SceneryEditingController::cancel()
     gizmo.cancel();
     drawing = hasStart = false;
     preview = {};
+    previewBlocked = false;
     socketMarkers.clear();
     demolitionLabel.clear();
     placementHint.clear();
@@ -111,22 +127,26 @@ bool SceneryEditingController::assign(EditorState& state, ScenerySystem& system,
     return true;
 }
 
-bool SceneryEditingController::transformSelection(const EditorState& state, ScenerySystem& system, vec3 worldPosition)
+bool SceneryEditingController::transformSelection(const EditorState& state, ScenerySystem& system, vec3 worldPosition,
+                                                  const SceneryPose* snapped)
 {
     if (state.mode() == EditorMode::GroupSetPivot)
         return system.setPivot(state.groupId(), worldPosition);
     const auto* node = system.find(selected);
     if (!node || node->parent != state.groupId())
         return false;
-    const vec3 position = SceneryPose{worldPosition}.relativeTo(system.worldPose(state.groupId())).position;
+    const SceneryPose world = snapped && state.isMoving() ? *snapped : SceneryPose{worldPosition, system.worldPose(selected).yaw};
+    if (system.transformConflict(selected, world, state.isCopying()) != SceneryConflict::None)
+        return false;
+    const auto local = world.relativeTo(system.worldPose(state.groupId()));
     if (state.isCopying())
     {
-        const int copy = system.duplicate(selected, position - node->local.position);
+        const int copy = system.duplicate(selected, local.position - node->local.position);
         if (copy)
             selected = copy;
         return copy != 0;
     }
-    return state.isMoving() && system.setPose(selected, {position, node->local.yaw});
+    return state.isMoving() && system.setPose(selected, local);
 }
 
 bool SceneryEditingController::removeMember(EditorState& state, ScenerySystem& system, int member, bool detach)
@@ -362,6 +382,8 @@ SceneryPlacement SceneryEditingController::solve(const EditorState& state, const
         if (system.rail()->alignPlatform(*def,aligned))
             result.pose = aligned;
     }
+    if (state.isMoving() || state.isCopying())
+        result.pose.yaw = system.worldPose(selected).yaw;
     result.valid = true;
     return result;
 }
@@ -402,6 +424,7 @@ void SceneryEditingController::updatePreview(const EditorState& state, bool edit
     if (!preview.valid || !Engine::shared()->getMouseButton(TZW_MOUSE_BUTTON_LEFT))
         drawing = false;
 
+    previewBlocked = false;
     std::vector<int> outline;
     demolitionLabel.clear();
     placementHint.clear();
@@ -428,7 +451,8 @@ void SceneryEditingController::updatePreview(const EditorState& state, bool edit
     }
     const auto* def = preview.valid && state.isPlacing() ? system->findDefinition(definition) : nullptr;
     const auto owner = def ? destination(state, *system, preview.socketOwner, &preview.pose) : Destination{};
-    if (owner.group && !state.inGroup())
+    const bool batch = def && hasStart && brush != Brush::Single && !free && !shift;
+    if (!batch && owner.group && !state.inGroup())
         outline.push_back(owner.group);
     visuals->update(*system, outline);
     bool handles = editing && state.canInspect() && selected && system->canMove(selected);
@@ -442,12 +466,47 @@ void SceneryEditingController::updatePreview(const EditorState& state, bool edit
         handles = gizmo.layout(*g_GetCurrScene()->defaultCamera(), anchor, mouse);
     }
     visuals->updateGizmo(handles ? &gizmo : nullptr);
+    auto previewStyle = [&](SceneryConflict conflict)
+    {
+        previewBlocked = conflict != SceneryConflict::None;
+        if (previewBlocked)
+        {
+            placementHint = conflictHint(conflict);
+            return SceneryPreview::Blocked;
+        }
+        return preview.socketOwner ? SceneryPreview::Snapped : SceneryPreview::Free;
+    };
     if (gizmo.dragging())
     {
         const auto root = system->worldPose(state.groupId());
         const auto pose = root.compose(gizmo.preview(mouse, step, shift));
-        visuals->updatePreview(*system, nullptr, selected, pose, false);
+        const auto conflict = system->transformConflict(selected, pose, false);
+        visuals->updatePreview(*system, nullptr, selected, pose, previewStyle(conflict));
         visuals->updateGrid({pose.position, root.yaw}, shift ? 0.f : step);
+        return;
+    }
+    if (batch)
+    {
+        const auto root = system->worldPose(state.groupId());
+        const auto poses = footprint(root, m_start, preview.pose, step, brush);
+        // The start, grid and definition stay fixed while choosing the end.
+        if (poses.empty())
+            m_blockedCells.clear();
+        else if (m_blockedCells.size() != poses.size() || m_batchRevision != system->revision() ||
+                 m_batchEnd.distance(poses.back().position) > .0001f || def->trackKit)
+        {
+            m_blockedCells = system->blockedPlacements(*def, poses);
+            m_batchEnd = poses.back().position;
+            m_batchRevision = system->revision();
+        }
+        const auto skipped = std::count(m_blockedCells.begin(), m_blockedCells.end(), true);
+        visuals->updateFootprint(*def, poses, preview.pose, m_blockedCells);
+        visuals->updateGrid({}, 0);
+        previewBlocked = poses.empty() || skipped > 0;
+        placementHint = poses.empty() ? u8"超出 1024 件，请缩小范围" :
+            u8"可放 " + std::to_string(poses.size() - skipped) + u8" 件";
+        if (skipped)
+            placementHint += u8" · 跳过 " + std::to_string(skipped) + u8" 件";
         return;
     }
     if (def && !state.inGroup())
@@ -461,12 +520,17 @@ void SceneryEditingController::updatePreview(const EditorState& state, bool edit
     }
     if (preview.socketOwner)
         placementHint = placementHint.empty() ? u8"接口吸附" : u8"接口吸附 · " + placementHint;
-    if (def && def->trackKit && system->rail() && !system->rail()->planStationModule(*def,preview.pose,false))
-        placementHint = u8"轨道冲突，调整落点或使用纯月台";
     const int source = preview.valid && (state.isMoving() || state.isCopying()) ? selected : 0;
-    if (source && !preview.socketOwner)
-        preview.pose.yaw = system->worldPose(source).yaw;
-    visuals->updatePreview(*system, def, source, preview.pose, preview.socketOwner != 0);
+    SceneryConflict conflict = SceneryConflict::None;
+    if (def)
+        conflict = system->placementConflict(*def, preview.pose);
+    else if (source)
+        conflict = system->transformConflict(source, preview.pose, state.isCopying());
+    const auto style = previewStyle(conflict);
+    if (previewBlocked && preview.socketOwner)
+        for (auto& marker : socketMarkers)
+            marker.active = false;
+    visuals->updatePreview(*system, def, source, preview.pose, style);
     const SceneryPose origin = system->worldPose(state.groupId());
     SceneryPose grid = preview.valid ? preview.pose : origin;
     grid.yaw = origin.yaw;
@@ -480,24 +544,27 @@ int SceneryEditingController::stamp(const EditorState& state, ScenerySystem& sys
     const auto* def = system.findDefinition(definition);
     if (!state.isPlacing() || !def || (state.inGroup() && def->isTemplate()))
         return 0;
-    const auto owner = destination(state, system, socketOwner,&pose);
-    for (const auto& [id, node] : system.nodes())
-        if ((node.parent == owner.group || owner.create) && node.definition == definition &&
-            system.worldPose(id).position.distance(pose.position) < .001f &&
-            std::abs(std::remainder(system.worldPose(id).yaw - pose.yaw, 360.f)) < .001f)
-            return 0;
-    if (def->trackKit && (!system.rail() || !system.rail()->planStationModule(*def,pose,true)))
+    if (system.placementConflict(*def, pose) != SceneryConflict::None)
         return 0;
-    const int id = system.place(definition, owner.group, pose, material, tint);
-    if (id && owner.create && !def->isTemplate())
+    return placeChecked(state, system, *def, pose, socketOwner);
+}
+
+int SceneryEditingController::placeChecked(const EditorState& state, ScenerySystem& system, const SceneryDefinition& def,
+                                          SceneryPose pose, int socketOwner)
+{
+    const auto owner = destination(state, system, socketOwner, &pose);
+    if (def.trackKit && (!system.rail() || !system.rail()->planStationModule(def, pose, true)))
+        return 0;
+    const int id = system.place(def.id, owner.group, pose, material, tint);
+    if (id && owner.create && !def.isTemplate())
     {
         const int group = system.createGroup(id);
-        if (def->stationPart())
+        if (def.stationPart())
         {
             system.makeStation(group);
         }
     }
-    if (id && def->stationPart() && system.rail())
+    if (id && def.stationPart() && system.rail())
         system.rail()->syncStations();
     return id;
 }
@@ -548,11 +615,13 @@ bool SceneryEditingController::click(EditorState& state, vec2 cursor)
     const auto pose = preview.pose;
     if (state.isTransforming())
     {
-        if (state.isMoving() && preview.socketOwner)
-            system->setPose(selected, pose.relativeTo(system->worldPose(state.groupId())));
-        else
-            if (!transformSelection(state, *system, pose.position))
-                NotificationSystem::shared()->push(u8"检查外部连接或目标轨道冲突",NotificationLevel::Warning);
+        if (!transformSelection(state, *system, pose.position, preview.socketOwner ? &pose : nullptr))
+        {
+            const auto conflict = system->transformConflict(selected, pose, state.isCopying());
+            if (conflict == SceneryConflict::None)
+                NotificationSystem::shared()->push(u8"检查外部连接或目标轨道冲突", NotificationLevel::Warning);
+            return true;
+        }
         state.clear();
         cancel();
     }
@@ -560,7 +629,9 @@ bool SceneryEditingController::click(EditorState& state, vec2 cursor)
     {
         const int id = stamp(state, *system, pose, preview.socketOwner);
         const auto* def = system->findDefinition(definition);
-        if (id && def->isTemplate())
+        if (!id)
+            return true;
+        if (def->isTemplate())
         {
             selected = id;
             state.clear();
@@ -572,16 +643,33 @@ bool SceneryEditingController::click(EditorState& state, vec2 cursor)
     }
     else if (!hasStart)
     {
+        const auto* def = system->findDefinition(definition);
+        if (!def || system->placementConflict(*def, pose) != SceneryConflict::None)
+            return true;
         hasStart = true;
+        m_blockedCells.clear();
         m_start = pose;
     }
     else
     {
         const auto poses = footprint(system->worldPose(state.groupId()), m_start, pose, step, brush);
         if (poses.empty())
-            NotificationSystem::shared()->push(u8"范围过大，请分段铺设", NotificationLevel::Warning);
-        for (const auto& point : poses)
-            stamp(state, *system, point);
+        {
+            NotificationSystem::shared()->push(u8"最多 1024 件，请重选终点", NotificationLevel::Warning);
+            return true;
+        }
+        const auto* def = system->findDefinition(definition);
+        if (!def || def->isTemplate())
+            return true;
+        // Revalidate against the current world once, then apply in preview order.
+        const auto blocked = system->blockedPlacements(*def, poses);
+        size_t placed = 0;
+        for (size_t i = 0; i < poses.size(); ++i)
+            if (!blocked[i] && placeChecked(state, *system, *def, poses[i], 0))
+                ++placed;
+        if (placed < poses.size())
+            NotificationSystem::shared()->push(u8"已放置 " + std::to_string(placed) + u8" 件，跳过 " +
+                std::to_string(poses.size() - placed) + u8" 件");
         hasStart = false;
     }
     return true;

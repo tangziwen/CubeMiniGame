@@ -34,6 +34,8 @@ public:
 	float getFov() const {return m_fov;}
 	float getNear() const {return m_near;}
 	float getFar() const {return m_far;}
+	// Forward distance to the plane from which the fog range is measured.
+	virtual float fogReferenceDistance() const { return 0.f; }
 	float getAspect() const {return m_aspect;}
 	float getWidth() const {return m_width;}
 	float getHeight() const {return m_height;};

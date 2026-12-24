@@ -11,7 +11,6 @@
 #include "2D/Sprite.h"
 
 #include "2D/LabelNew.h"
-#include "Utility/file/Data.h"
 #include "OptionPanel.h"
 #include <map>
 namespace tzw
@@ -41,6 +40,7 @@ enum class WindowType
     Console,
     NEW_WORLD_SETTING,
     LOAD_WORLD,
+    CONFIRM_EXIT,
 };
 class GameUISystem : public Singleton<GameUISystem>, public EventListener
 {
@@ -106,7 +106,6 @@ private:
     Sprite* m_crossHair = nullptr;
     LabelNew* m_crossHairTipsInfo = nullptr;
     GamePart* m_curInspectPart = nullptr;
-    Data m_helperData;
     OptionPanel m_option;
 
     GamePart* m_currControlPart = nullptr;

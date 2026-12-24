@@ -21,7 +21,6 @@
 
 #include "VehicleBroswer.h"
 #include "Base/TranslationMgr.h"
-#include "Utility/file/Tfile.h"
 #include "LoadingUI.h"
 #include "GameState.h"
 #include "Base/TimerMgr.h"
@@ -38,13 +37,13 @@
 namespace tzw
 {
 
-GameUISystem::GameUISystem() : m_helperData(Tfile::shared()->getData("helpMain.md", true)) {}
+GameUISystem::GameUISystem() = default;
 
 void GameUISystem::init()
 {
     setStandaloneEventPriority(110);
     EventMgr::shared()->addStandaloneEventListener(this);
-    m_entry = GUIWindow::create("CubeEngine", {240, 260}, GUIDock::Center, 1100);
+    m_entry = GUIWindow::create("Tiny Builder", {240, 260}, GUIDock::Center, 1100);
     m_toolbar = GUIWindow::createToolbar({{1,1}, {1,1}, {-14,-14}}, {58,54}, 1035);
     m_dialog = dialogFor(WindowType::MainMenu);
     m_loading = GUIWindow::create(u8"加载中", {320, 100}, GUIDock::Center, 1300);
@@ -124,11 +123,11 @@ void GameUISystem::init()
 
 void GameUISystem::buildEntryMenu()
 {
-    m_entry->addButton("new", TRC("New Game"), [this] { setWindowShow(WindowType::NEW_WORLD_SETTING, true); });
-    m_entry->addButton("load", TRC("Load"), [this] { setWindowShow(WindowType::LOAD_WORLD, true); });
-    m_entry->addButton("options", TRC("Option"), [this] { setWindowShow(WindowType::OPTION_MENU, true); });
-    m_entry->addButton("help", TRC("Help"), [this] { setWindowShow(WindowType::HELP_PAGE, true); });
-    m_entry->addButton("exit", TRC("Exit"),
+    m_entry->addButton("new", TRC(u8"创建世界"), [this] { setWindowShow(WindowType::NEW_WORLD_SETTING, true); });
+    m_entry->addButton("load", TRC(u8"读取世界"), [this] { setWindowShow(WindowType::LOAD_WORLD, true); });
+    m_entry->addButton("options", TRC(u8"选项"), [this] { setWindowShow(WindowType::OPTION_MENU, true); });
+    m_entry->addButton("help", TRC(u8"帮助"), [this] { setWindowShow(WindowType::HELP_PAGE, true); });
+    m_entry->addButton("exit", TRC(u8"退出"),
                        []
                        {
                            TranslationMgr::shared()->dump();
@@ -221,27 +220,51 @@ void GameUISystem::windowFields(WindowType type, GUIWindow& f)
         f.addButton("save", TRC(u8"保存世界"),
                     [this]
                     {
-                        GameWorld::shared()->saveGame("Data/PlayerData/Save/World.json");
-                        closeAllOpenedWindow();
+                        if (GameWorld::shared()->saveGame())
+                            closeAllOpenedWindow();
                     });
         f.addButton("inventory", u8"背包", [this] { setWindowShow(WindowType::INVENTORY, true); });
         f.addButton("vehicles", u8"载具存取", [this] { setWindowShow(WindowType::VEHICLE_FILE_BROWSER, true); });
         f.addButton("paint", u8"喷漆", [this] { setWindowShow(WindowType::PAINTER, true); });
         f.addButton("giDebug", u8"光照调试", [this] { setWindowShow(WindowType::QUICK_DEBUG, true); });
-        f.addButton("world", TRC("WorldSetting"), [this] { setWindowShow(WindowType::WORLD_SETTING, true); });
+        f.addButton("world", TRC(u8"世界设置"), [this] { setWindowShow(WindowType::WORLD_SETTING, true); });
         f.addButton("options", TRC(u8"选项"), [this] { setWindowShow(WindowType::OPTION_MENU, true); });
-        f.addButton("help", TRC("Help"), [this] { setWindowShow(WindowType::HELP_PAGE, true); });
-        f.addButton("console", "Console", [this] { setWindowShow(WindowType::Console, true); });
+        f.addButton("help", TRC(u8"帮助"), [this] { setWindowShow(WindowType::HELP_PAGE, true); });
+        f.addButton("console", u8"控制台", [this] { setWindowShow(WindowType::Console, true); });
         f.addButton("about", TRC(u8"关于"), [this] { setWindowShow(WindowType::ABOUT, true); });
-        f.addButton("exit", TRC(u8"退出"),
-                    []
-                    {
-                        TranslationMgr::shared()->dump();
-                        std::exit(0);
-                    });
+        f.addButton("exit", u8"退出游戏", [this] { setWindowShow(WindowType::CONFIRM_EXIT, true); });
         break;
+    case WindowType::CONFIRM_EXIT:
+    {
+        auto quit = []
+        {
+            TranslationMgr::shared()->dump();
+            std::exit(0);
+        };
+        f.addNote(u8"退出前要保存当前世界吗？");
+        f.addButton("saveExit", u8"保存并退出", [quit]
+        {
+            if (GameWorld::shared()->saveGame())
+                quit();
+        });
+        f.addButton("back", u8"返回游戏", [this] { closeAllOpenedWindow(); });
+        f.addButton("discard", u8"不保存，直接退出", quit);
+        break;
+    }
     case WindowType::HELP_PAGE:
-        f.addNote(m_helperData.getString());
+        f.addNote(u8"镜头与建造");
+        f.addNote(u8"中键平移 · 右键拖动旋转 · 滚轮缩放");
+        f.addNote(u8"左键放置 · 右键收起 · Esc 返回");
+        f.addNote(u8"T 旋转 · Shift 自由放置");
+        f.addNote(u8"C 复制 · B 拆除 · 双击进入建筑组");
+        f.addNote(u8"让第一列车跑起来");
+        f.addNote(u8"1. 建造 / 车站构件 / 单轨侧式月台");
+        f.addNote(u8"放置两座月台，间隔留够一列车。");
+        f.addNote(u8"2. 铁路 / 铺轨，连接两站轨道端点。");
+        f.addNote(u8"3. 在线路面板创建线路，点编辑。");
+        f.addNote(u8"依次点两站旁的加号，再点完成编辑。");
+        f.addNote(u8"4. 在列车面板创建列车并分配线路。");
+        f.addNote(u8"悬停图标查看名称 · H 隐藏界面");
         break;
     case WindowType::ABOUT:
         f.addNote("Cube-Engine By Tzw.\ntzwtangziwen@163.com\nhttps://github.com/tangziwen/Cube-Engine");
@@ -334,13 +357,32 @@ void GameUISystem::windowFields(WindowType type, GUIWindow& f)
             0);
         auto* fog = MaterialPool::shared()->getMaterialByName("GlobalFog");
         if (fog)
-            for (const auto& item : fog->getVarList())
+        {
+            if (!GraphicsRenderer::shared()->renderSettings().fogEnabled())
+                f.addNote(u8"雾效已关闭，可在选项中开启");
+            else
+                f.addNote(u8"雾从建造焦点或漫游视点算起");
+            static const struct { const char* key; const char* label; } controls[] = {
+                {"fog_near", u8"起雾距离 (m)"},
+                {"fog_half_distance", u8"透光减半距离 (m)"},
+                {"fog_base_height", u8"雾层基准高度 (m)"},
+                {"fog_half_height", u8"密度减半高度 (m)"}
+            };
+            for (const auto& control : controls)
             {
-                const auto& var = item.second;
-                if (var.type == TechniqueVar::Type::Float && var.data.f_max > var.data.f_min)
-                    f.addSlider("fog/" + item.first, item.first, var.data.rawData.f, var.data.f_min,
-                                var.data.f_max, [fog, name = item.first](float v) { fog->setVar(name, v); });
+                const auto* var = fog->get(control.key);
+                if (var && var->type == TechniqueVar::Type::Float)
+                    f.addSlider(std::string("fog/") + control.key, control.label, var->data.rawData.f,
+                                var->data.f_min, var->data.f_max,
+                                [fog, name = control.key](float v) { fog->setVar(name, v); }, 0);
             }
+            f.addButton("resetFog", u8"恢复默认雾效", [fog]
+            {
+                for (const auto& control : controls)
+                    if (const auto* value = fog->getMaterial()->getShadingParams()->findVar(control.key))
+                        fog->setVar(control.key, *value);
+            });
+        }
         break;
     }
     case WindowType::QUICK_DEBUG:
@@ -505,7 +547,7 @@ GUIWindow* GameUISystem::dialogFor(WindowType page)
     {
         const char* titles[] = {u8"背包", u8"节点编辑器", u8"载具",     u8"游戏菜单", u8"帮助",     u8"部件属性",
                                 u8"喷漆", u8"主菜单",     u8"设置",     u8"光照调试",     u8"世界设置", u8"玩家",
-                                u8"关于", u8"控制台",     u8"创建世界", u8"读取世界"};
+                                u8"关于", u8"控制台",     u8"创建世界", u8"读取世界", u8"退出游戏"};
         dialog = GUIWindow::create(titles[static_cast<size_t>(page)], {390, 480}, GUIDock::Center, 1200);
         dialog->setModal(page != WindowType::NODE_EDITOR);
         dialog->setContent([this, page](GUIWindow& window) { windowFields(page, window); });

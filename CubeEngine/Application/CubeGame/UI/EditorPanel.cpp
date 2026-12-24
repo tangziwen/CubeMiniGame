@@ -54,7 +54,8 @@ void EditorPanel::setSmartGrouping(bool enabled)
 
 void EditorPanel::updatePlacementHint(bool visible)
 {
-    const auto& text = m_editorController.scenery().placementHint;
+    const auto& edit = m_editorController.scenery();
+    const auto& text = edit.placementHint;
     if (!visible || text.empty())
     {
         if (m_placementHint)
@@ -71,10 +72,10 @@ void EditorPanel::updatePlacementHint(bool visible)
         m_placementHint->setLocalPriority(1039);
         m_hintText = LabelNew::create(FontMgr::shared()->getSmallFont());
         m_hintText->setPos2D(10, 9);
-        m_hintText->setColor(vec4(1,.79f,.3f,1));
         m_placementHint->addChild(m_hintText);
         layer->addChild(m_placementHint);
     }
+    m_hintText->setColor(edit.previewBlocked ? vec4(1,.4f,.35f,1) : vec4(1,.79f,.3f,1));
     if (m_hintText->getString() != text)
     {
         m_hintText->setString(text);
@@ -83,7 +84,8 @@ void EditorPanel::updatePlacementHint(bool visible)
     const vec2 mouse = WorldGuiProjector::screenToGui(Engine::shared()->getMousePos());
     const vec2 size = m_placementHint->getContentSize();
     const vec2 limit = Engine::shared()->winSize() - size - vec2(8, 8);
-    const float y = std::max(0.f, std::min(mouse.y + 20, limit.y));
+    const float lift = edit.hasStart ? 82.f : 46.f;
+    const float y = std::max(0.f, mouse.y + lift <= limit.y ? mouse.y + lift : mouse.y - size.y - 38.f);
     float right = limit.x;
     if (m_parameters->getIsVisible())
     {
@@ -91,7 +93,7 @@ void EditorPanel::updatePlacementHint(bool visible)
         if (mouse.x < panel.x && y + size.y > panel.y && y < panel.y + m_parameters->getContentSize().y)
             right = std::min(right, panel.x - size.x - 8);
     }
-    const float x = mouse.x + 18 <= right ? mouse.x + 18 : mouse.x - size.x - 18;
+    const float x = mouse.x + 32 <= right ? mouse.x + 32 : mouse.x - size.x - 32;
     m_placementHint->setPos2D(std::max(0.f, x), y);
     m_placementHint->setIsVisible(true);
 }

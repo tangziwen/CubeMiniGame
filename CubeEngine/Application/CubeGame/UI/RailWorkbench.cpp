@@ -62,6 +62,8 @@ void RailWorkbench::follow(int id, bool cab)
         return;
     if (m_follow == InvalidRailTrainId)
         m_savedCamera.record(0,*camera);
+    if (m_linesOpen)
+        m_editor.rail().cancelLinePreview(m_editor.state());
     m_linesOpen = false;
     m_follow = id;
     m_cab = cab;
@@ -77,6 +79,7 @@ bool RailWorkbench::stopFollowing()
     if (player && player->editorCamera())
         m_savedCamera.recall(0,*player->editorCamera());
     m_follow = InvalidRailTrainId;
+    m_trains->invalidate();
     return true;
 }
 
@@ -133,7 +136,10 @@ void RailWorkbench::update(bool visible)
     m_lines->update(visible && m_linesOpen);
     m_trains->update(visible && m_trainsOpen);
     if (auto* rail = GameWorld::shared()->railSystem())
+    {
+        rail->setPointMarkersVisible(visible && m_follow == InvalidRailTrainId);
         rail->setLineOverviewVisible(visible && m_linesOpen);
+    }
 }
 void RailWorkbench::tool(GUIWindow& f, std::string label, RailEditorState next)
 {
@@ -162,6 +168,7 @@ void RailWorkbench::tools(GUIWindow& f)
     choose(30, u8"路点", state);
     BuilderToolbar::tool(f, 31, u8"线路", u8"管理线路与控制点", [this]
     {
+        stopFollowing();
         m_editor.beginTool();
         m_linesOpen = true;
     });
@@ -211,7 +218,8 @@ void RailWorkbench::lines(GUIWindow& f)
     auto* selected = manager.line(manager.selectedLineId());
     if (!selected)
     {
-        f.addNote(u8"请选择线路");
+        f.addNote(manager.lines().empty() ? u8"先创建线路，再按顺序添加车站" : u8"选择线路预览停靠顺序");
+        f.addNote(u8"悬停图标查看名称");
         return;
     }
     if (!selected->isUsable)
@@ -225,8 +233,8 @@ void RailWorkbench::lines(GUIWindow& f)
     for (int i = 0; i < int(selected->controlPoints.size()); ++i)
     {
         const auto& p = selected->controlPoints[i];
-        f.addNote(controlName(*rail, p) +
-                  (p.isResolved ? "   " + std::to_string(int(p.distanceOnLine)) + "m" : ""));
+        f.addNote(std::to_string(i + 1) + ". " + controlName(*rail, p) +
+                  (p.isResolved ? "  " + std::to_string(int(p.distanceOnLine)) + "m" : ""));
         if (p.isInvalidStation())
         {
             std::vector<GUIChoice> replacements;
@@ -259,7 +267,7 @@ void RailWorkbench::lines(GUIWindow& f)
         f.addDropDown("platform"+std::to_string(i),u8"停靠股道",std::move(tracks),
                       std::to_string(p.requestedPlatform),label);
     }
-    if (m_editor.state().rail.lineAction == RailLineAction::RemoveControlPoint)
+    if (!editing || m_editor.state().rail.lineAction == RailLineAction::RemoveControlPoint)
         return;
     std::vector<GUIChoice> targets;
     const auto* last = selected->controlPoints.empty() ? nullptr : &selected->controlPoints.back();
@@ -305,7 +313,7 @@ void RailWorkbench::parameters(GUIWindow& f)
     f.stack();
     if (state.lineAction == RailLineAction::AddControlPoint)
     {
-        f.addNote(u8"点加号追加站点或路点");
+        f.addNote(u8"悬停查看名称，点加号追加");
         return;
     }
     f.addNote(u8"点减号或下方条目移除");
@@ -316,7 +324,7 @@ void RailWorkbench::parameters(GUIWindow& f)
         const auto& p = line->controlPoints[i];
         std::string key = std::to_string(line->id) + "/" + std::to_string(i) + "/" + std::to_string(p.stationId) +
                           "/" + std::to_string(p.routePointId);
-        points.push_back({key, std::to_string(i+1) + u8" · " + controlName(*rail, p),
+        points.push_back({key, std::to_string(i + 1) + ". " + controlName(*rail, p),
                           [this, i] { m_editor.rail().removeControlPointFromSelectedLine(static_cast<int>(i)); }});
     }
     f.addList("removePoints", std::move(points), std::string{});
@@ -349,7 +357,7 @@ void RailWorkbench::trains(GUIWindow& f)
     auto* rail = GameWorld::shared()->railSystem();
     if (!rail)
         return;
-    f.addButton("new", u8"创建列车", [this] { m_creating = !m_creating; });
+    f.addButton("new", m_creating ? u8"取消创建" : u8"创建列车", [this] { m_creating = !m_creating; });
     if (m_creating)
     {
         f.addSlider(
@@ -363,13 +371,15 @@ void RailWorkbench::trains(GUIWindow& f)
                     });
         f.addButton("buildVehicle", u8"自建载具 · 暂未开放", {}).setEnable(false);
     }
+    if (rail->trainManager().trains().empty() && !m_creating)
+        f.addNote(u8"创建列车后分配线路，即可自动运行");
     for (const auto& train : rail->trainManager().trains())
     {
         auto id = train.id;
         std::string key = std::to_string(id);
         f.addNote(train.name + u8"   车厢 " + std::to_string(train.carriageCount));
         const auto* line = rail->lineManager().line(train.lineId);
-        if (train.pose.valid || (line && line->isUsable))
+        if (train.pose.valid || (line && line->isUsable && line->totalLength > train.carriageCount * RailChassis::Pitch))
         {
             f.flow(98);
             f.addButton("follow"+key,u8"跟随",[this,id]{ follow(id,false); },m_follow==id && !m_cab);

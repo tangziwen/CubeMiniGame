@@ -12,7 +12,6 @@ struct PSOutput
 };
 
 Texture2D<float4> DepthMap : register(t1);
-SamplerState DepthMapSampler : register(s1);
 
 struct UniformBufferObjectMat
 {
@@ -44,13 +43,6 @@ float4 decodeGamma(float4 col)
 {
     return float4(pow(col.xyz, (float3)(2.2)), col.w);
 }
-float2 getScreenCoord(PSInput input)
-{
-    float2 tmp = input.position.xy;
-    tmp /= t_shaderUnifom.TU_winSize;
-    return tmp;
-}
-
 float2 rsi(float3 r0, float3 rd, float sr) {
 
     float a = dot(rd, rd);
@@ -131,8 +123,10 @@ float3 atmosphere(float3 r, float3 r0, float3 pSun, float iSun, float rPlanet, f
 PSOutput PSMain(PSInput input)
 {
     PSOutput output = (PSOutput)0;
-    float depth = DepthMap.Sample(DepthMapSampler, getScreenCoord(input)).r;
-    float dFactor = step(depth, 0.999995);
+    // Only the clear value is sky. Distant terrain still occupies the last depth bins.
+    float depth = DepthMap.Load(int3(input.position.xy, 0)).r;
+    if (depth < 1.0)
+        discard;
     float time = 0.0;
     float3 skyColor = atmosphere(
         input.v_position,
@@ -187,6 +181,6 @@ PSOutput PSMain(PSInput input)
     }
 
     skyColor = lerp(skyColor,cloud_color,clamp((2-t_shaderUnifom.weather)*transparency,0,1));
-    output.out_Color = float4(skyColor, lerp(1, 0, dFactor));
+    output.out_Color = float4(skyColor, 1.0);
     return output;
 }

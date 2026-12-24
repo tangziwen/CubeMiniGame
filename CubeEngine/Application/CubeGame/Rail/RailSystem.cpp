@@ -254,8 +254,12 @@ void RailSystem::update(Node* sceneRoot, float deltaSeconds, bool showEditorVisu
 	m_editorVisuals.prepare(sceneRoot);
 	m_trainManager.update(deltaSeconds, m_lineManager, m_stationManager);
 	m_trainManager.updateWorldPoses(m_network, m_lineManager);
+	const bool showMarkers = showEditorVisuals && m_pointMarkersVisible;
+	const auto display = !showMarkers ? RailPointDisplay::Hidden :
+		m_lineOverviewVisible ? RailPointDisplay::Overview : RailPointDisplay::Markers;
 	m_persistentVisuals.sync(sceneRoot, m_network, m_config, m_anchorManager, m_stationManager,
-		m_routePointManager, m_lineManager, m_trainManager, showEditorVisuals && m_lineOverviewVisible);
+		m_routePointManager, m_lineManager, m_trainManager, display,
+		showMarkers ? m_lineManager.line(m_previewLineId) : nullptr);
 	if (!showEditorVisuals)
 	{
 		m_editorVisuals.hideAll();
@@ -273,8 +277,7 @@ void RailSystem::update(Node* sceneRoot, float deltaSeconds, bool showEditorVisu
 	{
 		const RailLine* previewLine = m_lineManager.line(m_previewLineId);
 		m_editorVisuals.showLinePreview(sceneRoot, m_network, previewLine);
-		m_editorVisuals.showSelectedLineControlPointLabels(m_network, m_anchorManager, m_stationManager,
-			m_routePointManager, previewLine);
+		m_editorVisuals.showSelectedLineControlPointLabels(m_persistentVisuals.labels(), previewLine);
 	}
 	else
 	{
@@ -295,6 +298,7 @@ void RailSystem::clear()
 	m_editorVisuals.clear();
 	m_previewLineId = InvalidRailLineId;
 	m_lineOverviewVisible = false;
+	m_pointMarkersVisible = true;
 }
 
 void RailSystem::serialize(rapidjson::Value& railData, rapidjson::Document::AllocatorType& allocator) const
@@ -1146,7 +1150,7 @@ void RailSystem::showRoutePointEditorVisuals(bool deleteMode)
 void RailSystem::showLineAddControlBillboards()
 {
 	const RailLine* selectedLine = m_lineManager.line(m_lineManager.selectedLineId());
-	m_editorVisuals.showLineAddControlBillboards(m_network, m_anchorManager, m_stationManager, m_routePointManager,
+	m_editorVisuals.showLineAddControlBillboards(m_persistentVisuals.labels(), m_stationManager, m_routePointManager,
 		selectedLine,
 		[this](RailStationId stationId)
 	{
@@ -1162,8 +1166,7 @@ void RailSystem::showLineRemoveControlBillboards()
 {
 	const RailLineId selectedLineId = m_lineManager.selectedLineId();
 	const RailLine* line = m_lineManager.line(selectedLineId);
-	m_editorVisuals.showLineRemoveControlBillboards(m_network, m_anchorManager, m_stationManager,
-		m_routePointManager, line,
+	m_editorVisuals.showLineRemoveControlBillboards(m_persistentVisuals.labels(), line,
 		[this, selectedLineId](int controlPointIndex)
 	{
 		if (selectedLineId == InvalidRailLineId)

@@ -12,6 +12,7 @@
 #include "BackEnd/DeviceRenderCommand.h"
 #include "BackEnd/DeviceBuffer.h"
 #include "BackEnd/RenderBackEndBase.h"
+#include "Base/Camera.h"
 #include "Engine/DebugSystem.h"
 #include "Engine/Engine.h"
 #include "Interface/Drawable3D.h"
@@ -830,6 +831,8 @@ void SceneView::collect()
     auto* debug = DebugSystem::shared();
     m_wireframeMaterial = debug->isWireframeOverlayEnabled() ? debug->getDebugWireframeMaterial()->syncRenderProxy().get() : nullptr;
     if (!cam || !currScene) return;
+    // Capture the direction and focus offset together before handing the view to the render thread.
+    m_fogMat->setVar("TU_fogView", vec4(m_viewData.cameraDirection, cam->fogReferenceDistance()));
     m_viewData.iblIntensity = currScene->getAmbient()->intensity();
     if (auto* sun = currScene->getDirectionLight())
     {

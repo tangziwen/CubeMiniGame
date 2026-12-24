@@ -25,6 +25,7 @@ public:
 	void sync(Node* visualRoot, Node* uiRoot, const RailNetwork& network, const RailAnchorManager& anchorManager,
 		const RailStationManager& stationManager, const RailStation& station);
 	void hide();
+    RailPointNameBillboard& nameBillboard() { return m_nameBillboard; }
 	void clearPickTarget();
 	void setOutline(bool enabled, vec4 color);
 
@@ -49,6 +50,7 @@ public:
 	void sync(Node* visualRoot, Node* uiRoot, const RailNetwork& network, const RailAnchorManager& anchorManager,
 		const RailRoutePoint& routePoint);
 	void hide();
+    RailPointNameBillboard& nameBillboard() { return m_nameBillboard; }
 	void clearPickTarget();
 	void setOutline(bool enabled, vec4 color);
 
@@ -79,11 +81,15 @@ private:
 	std::vector<CubePrimitive*> m_sleeperVisuals;
 };
 
+enum class RailPointDisplay { Hidden, Markers, Overview };
+
 class RailPointVisualSet
 {
 public:
 	void sync(Node* sceneRoot, const RailNetwork& network, const RailAnchorManager& anchorManager,
-		const RailStationManager& stationManager, const RailRoutePointManager& routePointManager, bool showStations);
+		const RailStationManager& stationManager, const RailRoutePointManager& routePointManager, RailPointDisplay display,
+        const RailLine* line);
+    const RailLabelLayout& labels() const { return m_labels; }
 	void clear();
 	void setStationOutline(RailStationId stationId, bool enabled, vec4 color);
 	void setRoutePointOutline(RailRoutePointId routePointId, bool enabled, vec4 color);
@@ -100,6 +106,7 @@ private:
 
 	Node* m_visualRoot = nullptr;
 	Node* m_uiRoot = nullptr;
+    RailLabelLayout m_labels;
 	std::vector<RailStationVisual> m_stationVisuals;
 	std::vector<RailRoutePointVisual> m_routePointVisuals;
 };
@@ -110,7 +117,8 @@ public:
 	void sync(Node* sceneRoot, const RailNetwork& network, const RailConfig& config,
 		const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
 		const RailRoutePointManager& routePointManager, const RailLineManager& lineManager,
-		const RailTrainManager& trainManager, bool showStations);
+		const RailTrainManager& trainManager, RailPointDisplay display, const RailLine* line);
+    const RailLabelLayout& labels() const { return m_pointVisuals.labels(); }
 	void markDirty();
 	void clear();
 	void setTrainOutline(RailTrainId trainId, bool enabled, vec4 color);

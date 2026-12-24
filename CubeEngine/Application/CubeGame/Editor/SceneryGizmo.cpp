@@ -161,7 +161,9 @@ bool SceneryGizmo::commit(ScenerySystem& system, int target, vec2 cursor, float 
     if (valid && (cursor - m_start).length() >= 2)
     {
         const auto pose = preview(cursor, step, fine);
-        if (pose.position.distance(m_original.position) > .0001f || pose.yaw != m_original.yaw)
+        const auto world = system.worldPose(m_parent).compose(pose);
+        if ((pose.position.distance(m_original.position) > .0001f || pose.yaw != m_original.yaw) &&
+            system.transformConflict(target, world, false) == SceneryConflict::None)
             changed = system.setPose(target, pose);
     }
     cancel();

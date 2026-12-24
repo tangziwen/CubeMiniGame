@@ -221,6 +221,10 @@ void EditorCamera::setMode(Mode mode)
 			m_constrainFocus(focus);
 		setCityBuilderView(focus, m_cityBuilderFocusDistance);
 	}
+	else
+	{
+		updateClipPlanes();
+	}
 }
 
 EditorCamera::Mode EditorCamera::mode() const
@@ -231,7 +235,7 @@ EditorCamera::Mode EditorCamera::mode() const
 void EditorCamera::setCityBuilderView(vec3 focus, float distance)
 {
 	m_cityBuilderFocus = focus;
-	m_cityBuilderFocusDistance = std::clamp(distance, kMinFocusDistance, m_far * 0.8f);
+	m_cityBuilderFocusDistance = std::clamp(distance, kMinFocusDistance, m_baseFar * 0.8f);
 	m_pitch = std::clamp(m_pitch, kMinPitch, kShallowestPitch);
 	applyEulerRotation();
 	placeOnFocusArm();
@@ -299,6 +303,8 @@ void EditorCamera::init(Camera* cloneObj)
 	setRotateQ(cloneObj->getRotateQ());
 	setScale(vec3(1.0f, 1.0f, 1.0f));
 	cloneObj->getPerspectInfo(&m_fov, &m_aspect, &m_near, &m_far);
+	m_baseNear = m_near;
+	m_baseFar = m_far;
 	m_width = cloneObj->getWidth();
 	m_height = cloneObj->getHeight();
 	cloneObj->getPixelOffset(m_offsetPixelX, m_offsetPixelY);
@@ -331,7 +337,7 @@ void EditorCamera::orbit(float yawDelta, float pitchDelta)
 void EditorCamera::zoom(float steps, const vec3& target)
 {
 	const float oldDistance = m_cityBuilderFocusDistance;
-	m_cityBuilderFocusDistance = std::clamp(oldDistance * std::pow(m_zoomSpeed, steps), kMinFocusDistance, m_far * 0.8f);
+	m_cityBuilderFocusDistance = std::clamp(oldDistance * std::pow(m_zoomSpeed, steps), kMinFocusDistance, m_baseFar * 0.8f);
 	const vec3 shift = (target - m_cityBuilderFocus) * (1.0f - m_cityBuilderFocusDistance / oldDistance);
 	if (shift.squaredLength() > kMinProjectedLengthSq && m_surfaceRaycast)
 	{
@@ -339,7 +345,7 @@ void EditorCamera::zoom(float steps, const vec3& target)
 		const vec3 forward = getTransform().forward();
 		const vec3 eye = m_cityBuilderFocus + shift - forward * m_cityBuilderFocusDistance;
 		vec3 pivot;
-		if (m_surfaceRaycast(Ray(eye, forward), m_far * 0.8f, pivot))
+		if (m_surfaceRaycast(Ray(eye, forward), m_baseFar * 0.8f, pivot))
 		{
 			setCityBuilderView(pivot, eye.distance(pivot));
 			return;
@@ -356,8 +362,23 @@ void EditorCamera::pan(vec3 offset)
 	placeOnFocusArm();
 }
 
+void EditorCamera::updateClipPlanes()
+{
+	// Keep the original draw distance beyond the focus without extending the zoom limit.
+	// Pull the near plane out at altitude to retain precision in the D24 depth buffer.
+	const float arm = m_mode == Mode::CityBuilder ? m_cityBuilderFocusDistance : 0.f;
+	const float nearPlane = std::max(m_baseNear, std::min(0.25f, arm * 0.001f));
+	const float farPlane = m_baseFar + arm;
+	if (nearPlane == m_near && farPlane == m_far)
+		return;
+	setPerspective(m_fov, m_aspect, nearPlane, farPlane);
+	setOffsetPixel(m_offsetPixelX, m_offsetPixelY);
+	setNeedToUpdate(true);
+}
+
 void EditorCamera::placeOnFocusArm()
 {
+	updateClipPlanes();
 	setPos(m_cityBuilderFocus - getTransform().forward() * m_cityBuilderFocusDistance);
 }
 

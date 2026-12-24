@@ -68,6 +68,8 @@ struct SceneryNode
     bool isGroup() const { return definition.empty(); }
 };
 
+enum class SceneryConflict { None, Overlap, Track, Connected };
+
 class ScenerySystem
 {
   public:
@@ -82,6 +84,9 @@ class ScenerySystem
     int resolveTarget(int leaf, int context) const;
     int pick(const Ray& ray, float& distance, int ignore = 0, int moving = 0) const;
     bool socketOccupied(int owner, const ScenerySocket& target, vec3 position, int moving = 0) const;
+    SceneryConflict placementConflict(const SceneryDefinition& def, SceneryPose pose) const;
+    SceneryConflict transformConflict(int source, SceneryPose pose, bool copy) const;
+    std::vector<bool> blockedPlacements(const SceneryDefinition& def, const std::vector<SceneryPose>& poses) const;
     int childCount(int group) const;
     int place(const std::string& definition, int parent, SceneryPose world, int material = 0, int tint = 0);
     int createGroup(int member);

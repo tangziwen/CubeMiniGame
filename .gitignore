@@ -183,6 +183,7 @@ CubeEngine.pro.user
 !/Asset/**/*.matdef
 !/Asset/**/*.json
 !/Asset/Blocks/BuilderIcons.png
+!/Asset/Blocks/RailMarkers.png
 !/Asset/**/*.py
 !/Asset/**/*.md
 !/Asset/MatLibs/ReadMe.txt

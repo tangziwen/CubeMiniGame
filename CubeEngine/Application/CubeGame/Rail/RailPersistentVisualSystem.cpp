@@ -72,7 +72,7 @@ void RailStationVisual::sync(Node* visualRoot, Node* uiRoot, const RailNetwork& 
 		hide();
 		if (station.groupPosition)
 			m_nameBillboard.sync(uiRoot, *station.groupPosition + vec3(0.f, 1.05f, 0.f), station.name,
-				vec4::fromRGB(72, 77, 84, 225));
+				RailMarkerIcon::Disconnected);
 		return;
 	}
 	m_marker->setIsVisible(true);
@@ -80,7 +80,7 @@ void RailStationVisual::sync(Node* visualRoot, Node* uiRoot, const RailNetwork& 
 	m_marker->setOutlineColor(m_outlineColor);
 	m_marker->setPos(sample.position + vec3(0.0f, 0.34f, 0.0f));
 	m_nameBillboard.sync(uiRoot, sample.position + vec3(0.0f, 1.05f, 0.0f), station.name,
-		vec4::fromRGB(80, 70, 35, 225));
+		RailMarkerIcon::Station);
 	syncPickTarget(sample.position + vec3(0.0f, 0.34f, 0.0f));
 }
 
@@ -183,7 +183,7 @@ void RailRoutePointVisual::sync(Node* visualRoot, Node* uiRoot, const RailNetwor
 	m_marker->setOutlineColor(m_outlineColor);
 	m_marker->setPos(sample.position + vec3(0.0f, 0.28f, 0.0f));
 	m_nameBillboard.sync(uiRoot, sample.position + vec3(0.0f, 0.88f, 0.0f), routePoint.name,
-		vec4::fromRGB(55, 45, 75, 225));
+		RailMarkerIcon::RoutePoint);
 	syncPickTarget(sample.position + vec3(0.0f, 0.28f, 0.0f));
 }
 
@@ -345,7 +345,7 @@ void RailTrackVisualSet::ensureVisualRoot(Node* sceneRoot)
 }
 
 void RailPointVisualSet::sync(Node* sceneRoot, const RailNetwork& network, const RailAnchorManager& anchorManager,
-	const RailStationManager& stationManager, const RailRoutePointManager& routePointManager, bool showStations)
+	const RailStationManager& stationManager, const RailRoutePointManager& routePointManager, RailPointDisplay display, const RailLine* line)
 {
 	if (!sceneRoot)
 	{
@@ -354,6 +354,16 @@ void RailPointVisualSet::sync(Node* sceneRoot, const RailNetwork& network, const
 	ensureVisualRoot(sceneRoot);
 	ensureUiRoot();
 	hideUnused(stationManager, routePointManager);
+	if (display == RailPointDisplay::Hidden)
+	{
+		for (auto& visual : m_stationVisuals)
+			visual.hide();
+		for (auto& visual : m_routePointVisuals)
+			visual.hide();
+		m_labels = {};
+		return;
+	}
+	const bool showStations = display == RailPointDisplay::Overview;
 
 	for (const RailStation& station : stationManager.stations())
 	{
@@ -369,6 +379,14 @@ void RailPointVisualSet::sync(Node* sceneRoot, const RailNetwork& network, const
 		RailRoutePointVisual& visual = ensureRoutePointVisual(routePoint.id);
 		visual.sync(m_visualRoot, m_uiRoot, network, anchorManager, routePoint);
 	}
+
+    // Collect only after growing the vectors so their element addresses stay valid.
+    std::map<RailLabelLayout::Key, RailPointNameBillboard*> names;
+    for (auto& visual : m_stationVisuals)
+        names[{RailLineControlPointKind::Station, visual.stationId()}] = &visual.nameBillboard();
+    for (auto& visual : m_routePointVisuals)
+        names[{RailLineControlPointKind::RoutePoint, visual.routePointId()}] = &visual.nameBillboard();
+    m_labels.arrange(names, line, showStations);
 }
 
 void RailPointVisualSet::clear()
@@ -381,6 +399,7 @@ void RailPointVisualSet::clear()
 	{
 		visual.clearPickTarget();
 	}
+    m_labels = {};
 	m_stationVisuals.clear();
 	m_routePointVisuals.clear();
 	if (m_visualRoot)
@@ -559,7 +578,7 @@ bool RailPointVisualSet::containsRoutePoint(const RailRoutePointManager& routePo
 void RailPersistentVisualSystem::sync(Node* sceneRoot, const RailNetwork& network, const RailConfig& config,
 	const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
 	const RailRoutePointManager& routePointManager, const RailLineManager& lineManager,
-	const RailTrainManager& trainManager, bool showStations)
+	const RailTrainManager& trainManager, RailPointDisplay display, const RailLine* line)
 {
 	if (!sceneRoot)
 	{
@@ -567,7 +586,7 @@ void RailPersistentVisualSystem::sync(Node* sceneRoot, const RailNetwork& networ
 	}
 	m_trackVisuals.sync(sceneRoot, network, config, m_trackDirty);
 	m_trackDirty = false;
-	m_pointVisuals.sync(sceneRoot, network, anchorManager, stationManager, routePointManager, showStations);
+	m_pointVisuals.sync(sceneRoot, network, anchorManager, stationManager, routePointManager, display, line);
 	m_trainVisuals.sync(sceneRoot, network, lineManager, trainManager);
 }
 

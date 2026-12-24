@@ -357,6 +357,59 @@ void testGridGrouping(const rapidjson::Value& catalog)
             "station decoration extended the station's reach");
 }
 
+void testPlacementConflicts(const rapidjson::Value& catalog)
+{
+    ScenerySystem scene;
+    require(scene.loadCatalog(catalog), "placement catalog");
+    EditorState state;
+    SceneryEditingController edit;
+    edit.choose(state, "cube");
+    const SceneryPose origin{{4,2,-3},37};
+    const int cube = edit.stamp(state, scene, origin);
+    const auto revision = scene.revision();
+    auto offset = [&](vec3 p) { return origin.compose({p,0}); };
+    require(cube && !edit.stamp(state, scene, origin) && !edit.stamp(state, scene, offset({.49f,0,0})) &&
+            !edit.stamp(state, scene, {origin.position,82}) && scene.revision() == revision,
+            "overlap or rotated duplicate changed the world");
+    require(edit.stamp(state, scene, offset({.5f,0,0})) && edit.stamp(state, scene, offset({0,.5f,0})),
+            "touching or stacking a rotated cube was blocked");
+    edit.choose(state, "slab");
+    require(!edit.stamp(state, scene, offset({0,.2f,0})), "contained smaller part accepted");
+    const auto& block = *scene.findDefinition("cube");
+    const auto cells = edit.footprint(origin, offset({-1,0,0}), origin, .25f, SceneryEditingController::Brush::Row);
+    require(scene.blockedPlacements(block, cells) == std::vector<bool>({false,true,false,true,true}),
+            "row preview missed world or earlier row occupancy");
+    edit.selected = cube;
+    state.setMode(EditorMode::MoveObject);
+    require(scene.transformConflict(cube, origin, false) == SceneryConflict::None &&
+            !edit.transformSelection(state, scene, offset({.5f,0,0}).position) &&
+            scene.worldPose(cube).position.distance(origin.position) < .001f, "move ignored neighbour or hit itself");
+    state.setMode(EditorMode::DuplicateObject);
+    require(!edit.transformSelection(state, scene, origin.position) && edit.selected == cube,
+            "copy ignored its source");
+
+    const int shell = scene.place("stationShell", 0, {});
+    require(scene.transformConflict(shell, {}, false) == SceneryConflict::None &&
+            scene.transformConflict(shell, {}, true) == SceneryConflict::Overlap &&
+            scene.placementConflict(block, {{0,.125f,0}}) == SceneryConflict::None &&
+            scene.placementConflict(block, {{1,.125f,0}}) == SceneryConflict::Overlap,
+            "group shell treated as solid or ignored a member");
+    edit.choose(state, "stationShell");
+    require(!edit.stamp(state, scene, {}) && !edit.stamp(state, scene, origin),
+            "prefab preview missed a collision with a leaf");
+    scene.place("column", 0, {{10,0,0}});
+    scene.place("wedge", 0, {{15,0,0}});
+    require(scene.placementConflict(block, {{10.44f,0,.44f}}) == SceneryConflict::None &&
+            scene.placementConflict(block, {{10.40f,0,.40f}}) == SceneryConflict::Overlap &&
+            scene.placementConflict(block, {{15,.3f,-.25f}}) == SceneryConflict::None &&
+            scene.placementConflict(block, {{15,.2f,-.25f}}) == SceneryConflict::Overlap,
+            "column corners or sloped face treated as a solid box");
+    scene.place("wall", 0, {{20,0,0}});
+    edit.choose(state, "wall");
+    require(!edit.stamp(state, scene, {{20,0,0},90}) && edit.stamp(state, scene, {{21,0,1},90}),
+            "wall crossing and intentional corner not distinguished");
+}
+
 void testSceneryUnload()
 {
     Node world;
@@ -443,7 +496,9 @@ void testHandles(EditorCamera& camera, vec3 pivot)
     require(system.loadCatalog(data), "gizmo catalog failed");
     const int shell = system.place("stationShell", 0, {pivot,0});
     const int bench = system.place("bench", shell, {pivot + vec3(1,0,0),0});
-    const int loose = system.place("cube", 0, {pivot,0});
+    // Rest on the shell floor, leaving the loose cube clear of the rotating group.
+    const vec3 onFloor = pivot + vec3(-.5f,.125f,.5f);
+    const int loose = system.place("cube", 0, {onFloor,0});
     const float size = 2.f * camera.focusDistance() * std::tan(camera.getFov() * .008726646f) * 92.f / 768.f;
     auto screen = [&](float x, float z)
     {
@@ -464,12 +519,17 @@ void testHandles(EditorCamera& camera, vec3 pivot)
     gizmo.updateButton(false);
     require(gizmo.commit(system, shell, end, .5f, false), "release frame discarded the pending group rotation");
     require(system.worldPose(bench).position.distance(pivot + vec3(0,0,-1)) < .001f &&
-            system.worldPose(loose).position.distance(pivot) < .001f, "rotation scope was wrong");
+            system.worldPose(loose).position.distance(onFloor) < .001f, "rotation scope was wrong");
 
     const vec2 arrow = screen(.95f,0);
+    const int obstacle = system.place("half", 0, {onFloor + vec3(.5f,0,0),0});
+    require(gizmo.layout(camera, {pivot,0}, arrow) && gizmo.begin(*system.find(loose), arrow) &&
+            !gizmo.commit(system, loose, screen(.95f + .64f/size,0), .5f, false) &&
+            system.worldPose(loose).position.distance(onFloor) < .001f && system.remove(obstacle),
+            "blocked gizmo drag committed a colliding pose");
     require(gizmo.layout(camera, {pivot,0}, arrow) && gizmo.begin(*system.find(loose), arrow) &&
             gizmo.commit(system, loose, screen(.95f + .64f/size,0), .5f, false) &&
-            system.worldPose(loose).position.distance(pivot + vec3(.5f,0,0)) < .001f, "axis drag missed the grid");
+            system.worldPose(loose).position.distance(onFloor + vec3(.5f,0,0)) < .001f, "axis drag missed the grid");
     const auto adjusted = SceneryGizmo::offset(system.find(bench)->local, SceneryGizmo::X, .226f, .5f, true);
     require(system.setPose(bench,adjusted), "fine adjustment failed");
     system.serialize(snapshot, snapshot.GetAllocator());
@@ -480,6 +540,40 @@ void testHandles(EditorCamera& camera, vec3 pivot)
             "local-axis adjustment altered the parent or was lost on load");
 }
 
+void testRailLabelLayout()
+{
+    const vec2 viewport(1024, 768);
+    std::vector<GUILayoutRect> occupied{{{10, 350}, {278, 408}}};
+    vec2 offset;
+    for (const vec2 anchor : {vec2(450,380), vec2(510,390), vec2(570,380), vec2(2,20), vec2(1017,754)})
+    {
+        require(RailLabelLayout::place(anchor, {114, 66}, viewport, occupied, offset), "lost visible rail label");
+        const auto& item = occupied.back();
+        require(item.origin.x >= 0 && item.origin.y >= 0 && item.origin.x + item.size.x <= viewport.x &&
+                item.origin.y + item.size.y <= viewport.y, "rail controls clipped");
+        for (size_t i = 0; i + 1 < occupied.size(); ++i)
+        {
+            const auto& r = occupied[i];
+            require(item.origin.x >= r.origin.x + r.size.x || item.origin.y >= r.origin.y + r.size.y ||
+                    item.origin.x + item.size.x <= r.origin.x || item.origin.y + item.size.y <= r.origin.y,
+                    "rail controls overlap");
+        }
+    }
+    RailLabelPosition label{{}, offset, 2};
+    require(label.row(1).y == label.action(1).y && label.action(1).y - label.action(0).y > 28 &&
+            label.action(0).x - label.row(0).x > 28, "rail visit buttons ambiguous");
+    occupied = {{{378,350}, {114,66}}};
+    require(RailLabelLayout::place({529,368}, {68,36}, viewport, occupied, offset) &&
+            offset.y == 0 && offset.x > 0, "nearby visit shifted the waypoint over the track");
+    occupied = {{{434,355}, {114,66}}, {{556,355}, {114,36}}, {{495,440}, {68,36}}};
+    require(RailLabelLayout::place({529,373}, {68,36}, viewport, occupied, offset) &&
+            (offset.y > 0 || offset.y <= -80), "crowded waypoint obscured the train");
+    occupied = {{{0,0}, viewport}};
+    require(!RailLabelLayout::place({512,384}, {68,36}, viewport, occupied, offset) &&
+            !RailLabelLayout::place({-1,10}, {68,36}, viewport, occupied, offset),
+            "unreachable rail control kept a hit target");
+}
+
 void testAutoSlots()
 {
     namespace fs = std::filesystem;
@@ -487,6 +581,15 @@ void testAutoSlots()
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     require(!WorldStorage::validName("..") && !WorldStorage::validName("a/b") && WorldStorage::validName(u8"小镇"),
             "invalid autosave path handling");
+    require(WorldStorage::canCreate(dir, "World"), "fresh world rejected");
+    for (const char* folder : {"Save", "AutoSave"})
+    {
+        fs::create_directories(dir / folder / "World");
+        require(!WorldStorage::canCreate(dir, "World") && WorldStorage::canCreate(dir, "World2"),
+                "new world could replace a previous save");
+        fs::remove(dir / folder / "World");
+        fs::remove(dir / folder);
+    }
     const auto a = WorldStorage::next(dir);
     fs::create_directories(a);
     std::ofstream(a / "meta.json") << "{}";
@@ -756,6 +859,10 @@ void testStationLayout(const rapidjson::Document& catalog)
     require(extra && scenery.find(extra)->parent == group && net.segments().size()==3 &&
         std::abs(length()-4.8f)<.02f,"extension did not reuse part of existing track");
     require(!scenery.canMove(group) && !scenery.setPose(group,{{1,0,0}}),"moved externally connected station");
+    require(scenery.transformConflict(group, {{0,0,30}}, false) == SceneryConflict::Connected &&
+            scenery.transformConflict(group, {{6,0,0}}, true) == SceneryConflict::Track &&
+            scenery.transformConflict(group, {{0,0,30}}, true) == SceneryConflict::None &&
+            net.segments().size() == 3, "station preview missed a conflict or modified the network");
     const int copy = scenery.duplicate(group,{0,0,30});
     require(copy && scenery.find(copy)->name!=scenery.find(group)->name && net.segments().size()==5,
             "station copy included external connections");
@@ -827,6 +934,7 @@ void testScenery()
     require(system.loadCatalog(data), "scenery catalog failed");
     testOwnership(data);
     testGridGrouping(data);
+    testPlacementConflicts(data);
     testStationLayout(data);
     testPlannedRailway(data);
     testStationSnap(data);
@@ -942,6 +1050,11 @@ void testScenery()
     const int fence = system.place("short", copy, joined);
     require(system.find(fence)->parent == copy && system.worldPose(fence).position.distance(joined.position) < .001f,
             "socket attachment replaced the build context");
+    const auto square = Edit::footprint(root, root, {root.transform({15.5f,4,15.5f}),0}, .5f, Edit::Brush::Rectangle);
+    require(square.size() == 1024 && square.back().yaw == root.yaw &&
+            std::abs(square.back().position.y - root.position.y) < .001f &&
+            Edit::footprint(root, root, {root.transform({16,4,15.5f}),0}, .5f, Edit::Brush::Rectangle).empty(),
+            "batch limit or start plane changed");
     const SceneryPose last{root.transform({-1,0,1.5f}),root.yaw};
     require(Edit::footprint(root, root, last, .5f, Edit::Brush::Row).size() == 4 &&
             Edit::footprint(root, root, last, .5f, Edit::Brush::Rectangle).size() == 12, "incorrect rotated stamp");
@@ -961,6 +1074,9 @@ void testCameraGestures()
     const vec3 pivot(20, 4, 10);
     camera->setCityBuilderView(pivot, 42.0f);
 
+    const Camera& view = *camera;
+    require(perspective->fogReferenceDistance() == 0.f && view.fogReferenceDistance() == 42.f,
+            "only the builder should offset fog to its focus");
     testHandles(*camera, pivot);
     CameraBookmarks views;
     views.record(1, *camera);
@@ -988,6 +1104,7 @@ void testCameraGestures()
     require(pivot.distance(focus()) < 0.001f, "orbit moved the point being observed");
     require(camera->onScroll(vec2(0, -1)) && camera->focusDistance() > 42, "scroll down must zoom out");
     require(pivot.distance(focus()) < 0.001f, "centered zoom out moved the focus");
+    require(view.fogReferenceDistance() == camera->focusDistance(), "zoom left fog behind the focus");
 
     camera->onKeyPress(TZW_KEY_W);
     camera->logicUpdate(0.05f);
@@ -1004,6 +1121,16 @@ void testCameraGestures()
     loaded.unserialize(saved);
     require(!loaded.recall(0, *camera) && loaded.recall(1, *camera) && camera->getPos().distance(initial) < .001f &&
             camera->focusPosition().distance(pivot) < .001f, "camera bookmark changed after a round trip");
+    require(view.fogReferenceDistance() == 42.f, "bookmark did not restore the fog reference");
+    camera->setMode(EditorCamera::Mode::Free);
+    require(view.fogReferenceDistance() == 0.f && view.getNear() == perspective->getNear() &&
+            view.getFar() == perspective->getFar(), "free/cab camera inherited the builder view range");
+    camera->setMode(EditorCamera::Mode::CityBuilder);
+    require(view.fogReferenceDistance() == 42.f, "returning to builder lost the fog reference");
+    camera->setCityBuilderView(pivot, 1000.f);
+    camera->setCityBuilderView(pivot, 1000.f);
+    require(view.fogReferenceDistance() == 280.f && view.getFar() == 630.f && view.getNear() > .01f,
+            "zoom extended its own limit or clipped the far side of the layout");
 }
 
 void testVegetationBrush(const TerrainEditSystem& terrain, const vec3& center)
@@ -1292,6 +1419,7 @@ int main()
     try
     {
         testBuilderFeedback();
+        testRailLabelLayout();
         testAutoSlots();
         testScenery();
         testSceneryUnload();

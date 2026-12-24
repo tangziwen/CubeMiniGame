@@ -7,7 +7,6 @@
 #include "EngineSrc/Base/Node.h"
 #include "EngineSrc/Math/vec4.h"
 
-#include "2D/GUIFrame.h"
 #include <map>
 #include <string>
 
@@ -20,7 +19,7 @@ const char* EditorUiLayerName = "overlay";
 const char* EditorUiRootName = "RailEditorVisualRoot";
 constexpr int EditorUiLayerPriority = 100;
 const vec2 LineControlPointLabelSize(26.0f, 22.0f);
-const vec4 LineControlPointTextColor(1.0f, 1.0f, 1.0f, 1.0f);
+const vec4 LineControlPointTextColor = vec4::fromRGB(16, 25, 37);
 
 WorldBillboardSprite* createEditorBillboard(Node* visualRoot, const vec2& size)
 {
@@ -40,63 +39,8 @@ bool routePointExists(const RailRoutePointManager& routePointManager, RailRouteP
 	return routePointManager.routePoint(routePointId) != nullptr;
 }
 
-// Repeated visits share a world anchor. Keep the number and its remove button on the same row.
-struct VisitRows
-{
-	std::map<std::pair<RailLineControlPointKind, int>, int> counts;
-	vec2 next(const RailLineControlPoint& point)
-	{
-		const int id = point.kind == RailLineControlPointKind::Station ? point.stationId : point.routePointId;
-		return vec2(0, 30.f + 28.f * counts[{point.kind, id}]++);
-	}
-};
+using VisitRows = std::map<RailLabelLayout::Key, int>;
 
-void addSign(WorldBillboardSprite* marker, bool plus)
-{
-	auto bar = [marker](vec2 size)
-	{
-		auto* frame = GUIFrame::create(vec4(1.f,1.f,1.f,1.f), size);
-		frame->setPos2D(size * -.5f);
-		marker->addChild(frame);
-	};
-	bar({14,3});
-	if (plus)
-		bar({3,14});
-}
-
-bool resolveControlPointPosition(const RailLineControlPoint& controlPoint, const RailNetwork& network,
-	const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
-	const RailRoutePointManager& routePointManager, vec3& outPosition)
-{
-	RailAnchorId anchorId = InvalidRailAnchorId;
-	if (controlPoint.kind == RailLineControlPointKind::Station)
-	{
-		const auto* track = stationManager.platform(controlPoint.resolvedPlatform);
-        anchorId = track ? track->anchorId : stationManager.anchorForStation(controlPoint.stationId);
-	}
-	else
-	{
-		const RailRoutePoint* routePoint = routePointManager.routePoint(controlPoint.routePointId);
-		if (routePoint)
-		{
-			anchorId = routePoint->anchorId;
-		}
-	}
-
-	RailAnchorSample sample = anchorManager.sampleAnchor(network, anchorId);
-	if (!sample.valid)
-	{
-		const auto* station = controlPoint.kind == RailLineControlPointKind::Station ?
-			stationManager.station(controlPoint.stationId) : nullptr;
-		if (!station || !station->groupPosition)
-			return false;
-		outPosition = *station->groupPosition;
-		return true;
-	}
-
-	outPosition = sample.position;
-	return true;
-}
 }
 
 RailStationDeleteBillboard::RailStationDeleteBillboard(RailStationId stationId)
@@ -241,24 +185,19 @@ void RailLineAddStationBillboard::beginSync()
 	m_isUsedThisFrame = false;
 }
 
-void RailLineAddStationBillboard::sync(Node* visualRoot, const RailNetwork& network,
-	const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
-	const RailStation& station, const std::function<void(RailStationId)>& onClicked)
+void RailLineAddStationBillboard::sync(Node* visualRoot, const RailLabelPosition* label,
+	const std::function<void(RailStationId)>& onClicked)
 {
-	ensureSprite(visualRoot);
-	const RailAnchorId anchorId = stationManager.anchorForStation(station.id);
-	RailAnchorSample sample = anchorManager.sampleAnchor(network, anchorId);
-	if (!sample.valid && !station.groupPosition)
-	{
-		hide();
-		return;
-	}
-
-	m_isUsedThisFrame = true;
-	const vec3 position = sample.valid ? sample.position : *station.groupPosition;
-	m_sprite->setWorldAnchor(position + vec3(0.0f, 1.05f, 0.0f));
-	m_sprite->setColor(vec4::fromRGB(80, 190, 240));
-	m_sprite->setOnBtnClicked([stationId = station.id, onClicked](Sprite*)
+    if (!label)
+    {
+        hide();
+        return;
+    }
+    ensureSprite(visualRoot);
+    m_isUsedThisFrame = true;
+    m_sprite->setWorldAnchor(label->anchor);
+    m_sprite->setScreenOffset(label->action(0));
+	m_sprite->setOnBtnClicked([stationId = m_stationId, onClicked](Sprite*)
 	{
 		if (onClicked)
 		{
@@ -287,9 +226,7 @@ void RailLineAddStationBillboard::ensureSprite(Node* visualRoot)
 {
 	if (!m_sprite && visualRoot)
 	{
-		m_sprite = createEditorBillboard(visualRoot, vec2(24.0f, 24.0f));
-		addSign(m_sprite, true);
-		m_sprite->setScreenOffset(vec2(32,30));
+		m_sprite = RailPointNameBillboard::createMarker(visualRoot, RailMarkerIcon::Add);
 	}
 }
 
@@ -308,22 +245,19 @@ void RailLineAddRoutePointBillboard::beginSync()
 	m_isUsedThisFrame = false;
 }
 
-void RailLineAddRoutePointBillboard::sync(Node* visualRoot, const RailNetwork& network,
-	const RailAnchorManager& anchorManager, const RailRoutePoint& routePoint,
+void RailLineAddRoutePointBillboard::sync(Node* visualRoot, const RailLabelPosition* label,
 	const std::function<void(RailRoutePointId)>& onClicked)
 {
-	ensureSprite(visualRoot);
-	RailAnchorSample sample = anchorManager.sampleAnchor(network, routePoint.anchorId);
-	if (!sample.valid)
-	{
-		hide();
-		return;
-	}
-
-	m_isUsedThisFrame = true;
-	m_sprite->setWorldAnchor(sample.position + vec3(0.0f, 0.92f, 0.0f));
-	m_sprite->setColor(vec4::fromRGB(80, 220, 120));
-	m_sprite->setOnBtnClicked([routePointId = routePoint.id, onClicked](Sprite*)
+    if (!label)
+    {
+        hide();
+        return;
+    }
+    ensureSprite(visualRoot);
+    m_isUsedThisFrame = true;
+    m_sprite->setWorldAnchor(label->anchor);
+    m_sprite->setScreenOffset(label->action(0));
+	m_sprite->setOnBtnClicked([routePointId = m_routePointId, onClicked](Sprite*)
 	{
 		if (onClicked)
 		{
@@ -352,29 +286,22 @@ void RailLineAddRoutePointBillboard::ensureSprite(Node* visualRoot)
 {
 	if (!m_sprite && visualRoot)
 	{
-		m_sprite = createEditorBillboard(visualRoot, vec2(22.0f, 22.0f));
-		addSign(m_sprite, true);
-		m_sprite->setScreenOffset(vec2(32,30));
+		m_sprite = RailPointNameBillboard::createMarker(visualRoot, RailMarkerIcon::Add);
 	}
 }
 
-void RailLineRemoveControlPointBillboard::sync(Node* visualRoot, int controlPointIndex, vec2 offset,
-	const RailLineControlPoint& controlPoint, const RailNetwork& network,
-	const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
-	const RailRoutePointManager& routePointManager, const std::function<void(int)>& onClicked)
+void RailLineRemoveControlPointBillboard::sync(Node* visualRoot, int controlPointIndex,
+    const RailLabelPosition* label, int row, const std::function<void(int)>& onClicked)
 {
-	ensureSprite(visualRoot);
-	vec3 position;
-	if (!resolveControlPointPosition(controlPoint, network, anchorManager, stationManager, routePointManager, position))
-	{
-		hide();
-		return;
-	}
-
-	m_isUsedThisFrame = true;
-	m_sprite->setWorldAnchor(position + vec3(0.0f, 1.28f, 0.0f));
-	m_sprite->setScreenOffset(offset + vec2(32,0));
-	m_sprite->setColor(vec4::fromRGB(240, 120, 60));
+    if (!label)
+    {
+        hide();
+        return;
+    }
+    ensureSprite(visualRoot);
+    m_isUsedThisFrame = true;
+    m_sprite->setWorldAnchor(label->anchor);
+    m_sprite->setScreenOffset(label->action(row));
 	m_sprite->setOnBtnClicked([controlPointIndex, onClicked](Sprite*)
 	{
 		if (onClicked)
@@ -409,8 +336,7 @@ void RailLineRemoveControlPointBillboard::ensureSprite(Node* visualRoot)
 {
 	if (!m_sprite && visualRoot)
 	{
-		m_sprite = createEditorBillboard(visualRoot, vec2(24.0f, 24.0f));
-		addSign(m_sprite, false);
+		m_sprite = RailPointNameBillboard::createMarker(visualRoot, RailMarkerIcon::Remove);
 	}
 }
 
@@ -523,8 +449,8 @@ void RailEditorVisualSystem::showRoutePointBillboards(const RailNetwork& network
 	hideUnusedRoutePointDeleteBillboards(routePointManager);
 }
 
-void RailEditorVisualSystem::showLineAddControlBillboards(const RailNetwork& network,
-	const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
+void RailEditorVisualSystem::showLineAddControlBillboards(const RailLabelLayout& labels,
+	const RailStationManager& stationManager,
 	const RailRoutePointManager& routePointManager, const RailLine* selectedLine,
 	const std::function<void(RailStationId)>& onStationClicked,
 	const std::function<void(RailRoutePointId)>& onRoutePointClicked)
@@ -547,8 +473,8 @@ void RailEditorVisualSystem::showLineAddControlBillboards(const RailNetwork& net
 		{
 			continue;
 		}
-		ensureLineAddStationBillboard(station.id).sync(m_uiRoot, network, anchorManager,
-			stationManager, station, onStationClicked);
+		ensureLineAddStationBillboard(station.id).sync(m_uiRoot,
+            labels.find({RailLineControlPointKind::Station, station.id}), onStationClicked);
 	}
 	for (const RailRoutePoint& routePoint : routePointManager.routePoints())
 	{
@@ -556,15 +482,14 @@ void RailEditorVisualSystem::showLineAddControlBillboards(const RailNetwork& net
 		{
 			continue;
 		}
-		ensureLineAddRoutePointBillboard(routePoint.id).sync(m_uiRoot, network, anchorManager,
-			routePoint, onRoutePointClicked);
+		ensureLineAddRoutePointBillboard(routePoint.id).sync(m_uiRoot,
+            labels.find({RailLineControlPointKind::RoutePoint, routePoint.id}), onRoutePointClicked);
 	}
 	hideUnusedLineAddBillboards(stationManager, routePointManager);
 }
 
-void RailEditorVisualSystem::showLineRemoveControlBillboards(const RailNetwork& network,
-	const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
-	const RailRoutePointManager& routePointManager, const RailLine* line,
+void RailEditorVisualSystem::showLineRemoveControlBillboards(const RailLabelLayout& labels,
+	const RailLine* line,
 	const std::function<void(int)>& onControlPointClicked)
 {
 	if (!m_uiRoot)
@@ -589,8 +514,8 @@ void RailEditorVisualSystem::showLineRemoveControlBillboards(const RailNetwork& 
 	{
 		if (i < controlPointCount)
 		{
-			m_lineRemoveControlPointBillboards[i].sync(m_uiRoot, i, rows.next(line->controlPoints[i]), line->controlPoints[i],
-				network, anchorManager, stationManager, routePointManager, onControlPointClicked);
+			const auto id = RailLabelLayout::key(line->controlPoints[i]);
+            m_lineRemoveControlPointBillboards[i].sync(m_uiRoot, i, labels.find(id), rows[id]++, onControlPointClicked);
 		}
 		else
 		{
@@ -628,9 +553,7 @@ void RailEditorVisualSystem::clearLinePreview()
 	m_linePreviewVisual.clear();
 }
 
-void RailEditorVisualSystem::showSelectedLineControlPointLabels(const RailNetwork& network,
-	const RailAnchorManager& anchorManager, const RailStationManager& stationManager,
-	const RailRoutePointManager& routePointManager, const RailLine* line)
+void RailEditorVisualSystem::showSelectedLineControlPointLabels(const RailLabelLayout& labels, const RailLine* line)
 {
 	if (!m_uiRoot)
 	{
@@ -653,15 +576,15 @@ void RailEditorVisualSystem::showSelectedLineControlPointLabels(const RailNetwor
 			continue;
 		}
 
-		vec3 position;
-		if (!resolveControlPointPosition(line->controlPoints[i], network, anchorManager, stationManager,
-			routePointManager, position))
-		{
-			m_lineControlPointLabels[i].hide();
-			continue;
-		}
+        const auto id = RailLabelLayout::key(line->controlPoints[i]);
+        const auto* label = labels.find(id);
+        if (!label)
+        {
+            m_lineControlPointLabels[i].hide();
+            continue;
+        }
 
-		m_lineControlPointLabels[i].sync(m_uiRoot, position + vec3(0.0f, 1.28f, 0.0f), rows.next(line->controlPoints[i]),
+        m_lineControlPointLabels[i].sync(m_uiRoot, label->anchor, label->row(rows[id]++),
 			std::to_string(i + 1), backgroundColor, LineControlPointTextColor, LineControlPointLabelSize);
 	}
 }

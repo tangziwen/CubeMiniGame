@@ -42,13 +42,15 @@ class SceneryEditingController
     };
     std::vector<SocketMarker> socketMarkers;
     SceneryPlacement preview;
+    bool previewBlocked = false;
     std::string demolitionLabel, placementHint;
     void cancel();
     void choose(EditorState& state, const std::string& id);
     bool enter(EditorState& state, const ScenerySystem& system, int group);
     void leave(EditorState& state, ScenerySystem& system);
     void inspect(EditorState& state, const ScenerySystem& system, int leaf);
-    bool transformSelection(const EditorState& state, ScenerySystem& system, vec3 worldPosition);
+    bool transformSelection(const EditorState& state, ScenerySystem& system, vec3 worldPosition,
+                            const SceneryPose* snapped = nullptr);
     void deleteSelection(EditorState& state, ScenerySystem& system);
     bool removeMember(EditorState& state, ScenerySystem& system, int member, bool detach);
     bool assign(EditorState& state, ScenerySystem& system, int leaf);
@@ -66,12 +68,17 @@ class SceneryEditingController
                                                float step, Brush mode);
 
   private:
+    int placeChecked(const EditorState& state, ScenerySystem& system, const SceneryDefinition& def,
+                     SceneryPose pose, int socketOwner);
     SceneryPose gizmoAnchor(const EditorState& state, const ScenerySystem& system, float top) const;
     SceneryPlacement solve(const EditorState& state, const ScenerySystem& system, const TerrainEditSystem& terrain,
                             vec2 cursor);
     std::chrono::steady_clock::time_point m_lastClick;
     int m_lastGroup = 0;
     SceneryPose m_start;
+    unsigned m_batchRevision = 0;
+    vec3 m_batchEnd;
+    std::vector<bool> m_blockedCells;
     vec3 m_lastStamp;
 };
 }

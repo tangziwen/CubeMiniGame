@@ -19,6 +19,7 @@ set(APP_SOURCES
     CubeGame/WorldStorage.cpp
     CubeGame/LayoutWater.cpp
     CubeGame/ScenerySystem.cpp
+    CubeGame/SceneryPlacement.cpp
     CubeGame/SceneryVisuals.cpp
     CubeGame/Editor/SceneryEditingController.cpp
     CubeGame/Editor/SceneryGizmo.cpp

@@ -38,6 +38,7 @@ public:
     bool canIncludeTrack(int group, RailSegmentId segmentId) const;
     bool includeTrack(int group, RailSegmentId segmentId);
     void previewTrackInclusion(RailSegmentId segmentId, bool allowed);
+    bool canCopyStationTracks(int group, vec3 offset) const;
     bool copyStationTracks(int group, int copy, vec3 offset);
     bool moveStationTracks(int group, const SceneryPose& from, const SceneryPose& to);
     bool isolatedStation(int group) const;
@@ -95,6 +96,7 @@ public:
 	void showLineRemoveControlBillboards();
 	void hideEditorVisuals();
 	void hideAllEditorVisuals();
+	void setPointMarkersVisible(bool visible) { m_pointMarkersVisible = visible; }
 	void setLineOverviewVisible(bool isVisible);
 	void setLinePreview(RailLineId lineId);
 	void clearLinePreview();
@@ -122,6 +124,7 @@ private:
 	RailPersistentVisualSystem m_persistentVisuals;
 	RailEditorVisualSystem m_editorVisuals;
 	RailLineId m_previewLineId = InvalidRailLineId;
+	bool m_pointMarkersVisible = true;
 	bool m_lineOverviewVisible = false;
 };
 
