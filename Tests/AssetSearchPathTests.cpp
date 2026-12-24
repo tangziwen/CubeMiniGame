@@ -77,7 +77,8 @@ bool checkConfig()
     })";
     Engine* engine = Engine::shared();
     fs::current_path(root / "local");
-    if (!Engine::preSetting(root) || engine->getRootDir() != root || fs::current_path() != root / "local" ||
+    if (!Engine::preSetting(root) || engine->getRootDir() != root ||
+        engine->getSavedDataDir() != root / "SavedData" || fs::current_path() != root / "local" ||
         engine->windowMode() != WindowMode::Borderless ||
         engine->configuredWindowSize().x != 1280 || engine->configuredWindowSize().y != 720)
         return false;

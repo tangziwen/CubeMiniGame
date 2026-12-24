@@ -171,8 +171,9 @@ CubeEngine.pro.user
 
 # Project-specific directories
 .kilo/
-/Data/PlayerData/BuilderGrouping.txt
-/Data/PlayerData/AutoSave/
+/SavedData/
+/log.txt
+/Data/PlayerData/
 
 # Keep resource definitions and tools in Git. Art lives in ../CubeMiniGameAssets.
 /CubeMiniGameAssets/

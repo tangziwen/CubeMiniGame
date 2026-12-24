@@ -289,7 +289,7 @@ void GameWorld::startGame(WorldInfo worldInfo)
 
 void GameWorld::loadGame(std::string worldName, bool automatic)
 {
-	const auto folder = Engine::shared()->getRootDir() / "Data" / "PlayerData" / (automatic ? "AutoSave" : "Save") /
+	const auto folder = Engine::shared()->getSavedDataDir() / (automatic ? "AutoSave" : "Save") /
 		std::filesystem::u8path(worldName);
 	m_loadLocation = automatic ? WorldStorage::latest(folder) : folder;
 	if (m_loadLocation.empty())
@@ -374,7 +374,7 @@ void GameWorld::autosave()
 	const auto key = snapshotKey();
 	if (key == m_savedKey)
 		return;
-	const auto folder = Engine::shared()->getRootDir() / "Data" / "PlayerData" / "AutoSave" /
+	const auto folder = Engine::shared()->getSavedDataDir() / "AutoSave" /
 		std::filesystem::u8path(m_currWorldInfo.m_gameName);
 	const auto slot = WorldStorage::next(folder);
 	std::error_code error;
@@ -505,6 +505,13 @@ bool GameWorld::onKeyRelease(int keyCode)
 
 void GameWorld::init()
 {
+	const std::filesystem::path savedData = Engine::shared()->getSavedDataDir();
+	const std::filesystem::path legacy = Engine::shared()->getRootDir() / "Data/PlayerData";
+	std::error_code error;
+	if (!std::filesystem::exists(savedData, error) && !error && std::filesystem::exists(legacy, error))
+		std::filesystem::rename(legacy, savedData, error);
+	if (error)
+		tlogError("Cannot migrate %s to %s: %s", legacy.u8string().c_str(), savedData.u8string().c_str(), error.message().c_str());
 
 	m_mainMenu = GameUISystem::shared();
 	m_mainMenu->init();
@@ -564,7 +571,7 @@ void GameWorld::loadPlayerInfo()
 
 std::filesystem::path GameWorld::getWorldLocation()
 {
-	return Engine::shared()->getRootDir() / "Data" / "PlayerData" / "Save" / std::filesystem::u8path(m_currWorldInfo.m_gameName);
+	return Engine::shared()->getSavedDataDir() / "Save" / std::filesystem::u8path(m_currWorldInfo.m_gameName);
 }
 
 void GameWorld::prepare()

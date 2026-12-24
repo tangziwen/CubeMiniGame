@@ -140,8 +140,6 @@ def copy_runtime(target, bin_dir):
         shutil.copy2(PROJECT / name, target)
     shutil.copytree(PROJECT / "Data", target / "Data",
                     ignore=shutil.ignore_patterns(".*", "PlayerData", "__pycache__", "*.pyc"))
-    for name in ["Save", "Vehicles"]:
-        (target / "Data/PlayerData" / name).mkdir(parents=True, exist_ok=True)
 
 
 def ship(bin_dir, cook, package):
@@ -153,8 +151,9 @@ def ship(bin_dir, cook, package):
         if output.resolve() != output or not (output / "Binaries/CubeClient.exe").is_file():
             raise ValueError(f"Refusing to replace an unrecognized directory: {output}")
         read_config(output / CONFIG)
-        if any(p.is_file() for p in (output / "Data/PlayerData").rglob("*")):
-            raise ValueError(f"Move saved player data out of {output} before rebuilding")
+        for folder in (output / "SavedData", output / "Data/PlayerData"):
+            if any(p.is_file() for p in folder.rglob("*")):
+                raise ValueError(f"Move saved player data out of {folder} before rebuilding")
 
     # Build beside Shipping. Keep the previous build intact if cooking or copying fails.
     with tempfile.TemporaryDirectory(prefix="Shipping.tmp-", dir=PROJECT) as temp:

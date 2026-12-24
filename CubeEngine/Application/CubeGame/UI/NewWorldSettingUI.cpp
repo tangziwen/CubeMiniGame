@@ -6,7 +6,7 @@ namespace tzw
 {
 void NewWorldSettingUI::fields(GUIWindow& f)
 {
-    const auto playerData = Engine::shared()->getRootDir() / "Data" / "PlayerData";
+    const auto playerData = Engine::shared()->getSavedDataDir();
     const bool available = WorldStorage::canCreate(playerData, m_name);
     f.addTextInput("name", u8"世界名称", m_name, [this](const std::string& name) { m_name = name; });
     if (!WorldStorage::validName(m_name))

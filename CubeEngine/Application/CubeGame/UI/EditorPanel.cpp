@@ -26,7 +26,7 @@ namespace
 {
 std::filesystem::path groupingPreference()
 {
-    return Engine::shared()->getRootDir() / "Data/PlayerData/BuilderGrouping.txt";
+    return Engine::shared()->getSavedDataDir() / "BuilderGrouping.txt";
 }
 
 vec2 toScreenPosition(vec2 eventPosition)

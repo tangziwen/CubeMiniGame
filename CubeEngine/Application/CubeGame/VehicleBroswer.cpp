@@ -1,5 +1,6 @@
 #include "VehicleBroswer.h"
 #include "Engine/Engine.h"
+#include "2D/NotificationSystem.h"
 #include "BuildingSystem.h"
 #include "GameUISystem.h"
 #include <algorithm>
@@ -8,14 +9,21 @@ namespace tzw
 {
 void VehicleBroswer::open()
 {
-    refreshDir(m_dir);
+    refreshDir("Vehicles/");
 }
 void VehicleBroswer::refreshDir(std::string dir)
 {
-    const std::filesystem::path folder = Engine::shared()->getRootDir() / std::filesystem::u8path(dir);
-    m_dir = folder.generic_u8string();
+    const std::filesystem::path folder = Engine::shared()->getSavedDataDir() / std::filesystem::u8path(dir);
+    m_dir.clear();
     m_files.clear();
     std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    if (error)
+    {
+        NotificationSystem::shared()->push(u8"无法创建载具存档目录", NotificationLevel::Error);
+        return;
+    }
+    m_dir = folder.generic_u8string();
     for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
         if (it->is_regular_file(error))
             m_files.push_back(it->path().filename().u8string());
@@ -25,7 +33,7 @@ void VehicleBroswer::fields(GUIWindow& f)
 {
     f.addButton("clear", u8"清空所有载具", [] { BuildingSystem::shared()->removeAll(); });
     f.addTextInput("name", u8"文件名", m_selected, [this](const std::string& value) { m_selected = value; });
-    bool valid = !m_selected.empty() &&
+    bool valid = !m_dir.empty() && !m_selected.empty() &&
                  std::filesystem::u8path(m_selected).filename() == std::filesystem::u8path(m_selected) &&
                  m_selected != "." && m_selected != "..";
     f.addButton("load", u8"读取",

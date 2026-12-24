@@ -92,6 +92,18 @@ Keep machine-specific paths local. For a temporary in-project copy, use
 To check the default external models, run
 `python Asset/convert_legacy_tzw_materials.py --check --root ../CubeMiniGameAssets/Asset`.
 
+### Player saves
+
+The client stores player data in `SavedData/` beside `EngineConfig.json`.
+Manual saves live in `Save/<world>/`, automatic snapshots in
+`AutoSave/<world>/`, and saved vehicles in `Vehicles/`. The builder grouping
+preference is stored in `BuilderGrouping.txt`. Git ignores `SavedData/` and
+the root `log.txt`.
+
+On startup the client moves the old `Data/PlayerData/` directory to
+`SavedData/` if the new directory does not exist. If both directories exist,
+the client uses `SavedData/` and leaves the old files untouched.
+
 ### Shipping a Windows build
 
 Build the client first. Run [DoShipping.py](DoShipping.py) with 64-bit Windows
@@ -114,8 +126,10 @@ It skips packages, the project root itself, developer tools and art sources.
 
 Run `Shipping/Binaries/CubeClient.exe`. The generated `EngineConfig.json`
 references only the shipped assets and `./` for loose runtime data. The
-script includes the runtime DLLs, embedded Python standard library and `Data/`. It recreates `Shipping/` on success. Move any saves
-out of `Shipping/Data/PlayerData/` before rebuilding. The source configuration
+script includes the runtime DLLs, embedded Python standard library and `Data/`.
+It recreates `Shipping/` on success and refuses to replace it if
+`Shipping/SavedData/` or the old `Shipping/Data/PlayerData/` contains files.
+Move those files outside `Shipping/` before rebuilding. The source configuration
 and any existing project-root `asset.pkg` stay untouched.
 
 ### Some tools

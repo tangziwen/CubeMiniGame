@@ -58,6 +58,7 @@ public:
 	void setUnlimitedCursor(bool enable);
 	std::string getWorkingDirectory();
     const std::filesystem::path& getRootDir() const { return m_rootDir; }
+    std::filesystem::path getSavedDataDir() const { return m_rootDir / "SavedData"; }
 	int getMouseButton(int mouseButton);
     bool loadConfig(const std::filesystem::path& rootDir = {});
 	void saveConfig();

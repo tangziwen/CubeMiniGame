@@ -12,6 +12,6 @@ class VehicleBroswer
 
   private:
     std::vector<std::string> m_files;
-    std::string m_dir = "./Data/PlayerData/Vehicles/", m_selected;
+    std::string m_dir, m_selected;
 };
 }

@@ -69,7 +69,15 @@ namespace tzw
 	GUIFileBrowser::GUIFileBrowser(): m_isOpen(false),m_callBack(nullptr)
 	{
 		m_currSelected = "";
-		refreshDir((Engine::shared()->getRootDir() / "Data/PlayerData/Vehicles/").generic_u8string());
+		const auto folder = Engine::shared()->getSavedDataDir() / "Vehicles/";
+		std::error_code error;
+		std::filesystem::create_directories(folder, error);
+		if (error)
+		{
+			tlogError("Cannot create %s: %s", folder.u8string().c_str(), error.message().c_str());
+			return;
+		}
+		refreshDir(folder.generic_u8string());
 	}
 
 	void GUIFileBrowser::refreshDir(std::string dir)
@@ -116,7 +124,7 @@ namespace tzw
 		}
 		if(ImGui::Button(m_okBtnStr.c_str())) 
 		{
-			if(m_callBack)
+			if (m_callBack && !m_currDir.empty())
 			{
 				m_callBack(m_currDir + m_currSelected);
 			}

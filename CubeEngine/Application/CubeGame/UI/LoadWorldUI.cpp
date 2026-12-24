@@ -12,7 +12,7 @@ void LoadWorldUI::prepare()
     for (bool automatic : {false, true})
     {
         std::error_code error;
-        const auto parent = Engine::shared()->getRootDir() / "Data" / "PlayerData" / (automatic ? "AutoSave" : "Save");
+        const auto parent = Engine::shared()->getSavedDataDir() / (automatic ? "AutoSave" : "Save");
         for (std::filesystem::directory_iterator it(parent, error), end; !error && it != end; it.increment(error))
         {
             std::error_code entryError;
