@@ -9,9 +9,20 @@
 namespace tzw
 {
 	static FILE * fileHandle;
+	std::FILE* openLogFile(const char* name)
+	{
+		const std::filesystem::path dir = Engine::shared()->getRootDir() / "Logs";
+		std::error_code error;
+		std::filesystem::create_directories(dir, error);
+		std::FILE* file = nullptr;
+		if (error || _wfopen_s(&file, (dir / name).c_str(), L"w") != 0)
+			std::fprintf(stderr, "Cannot open log %s\n", (dir / name).u8string().c_str());
+		return file;
+	}
+
 	void initLogSystem()
 	{
-		_wfopen_s(&fileHandle, (Engine::shared()->getRootDir() / "log.txt").c_str(), L"w+");
+		fileHandle = openLogFile("log.txt");
 	}
 
 	void tlog(const char * pattern, ...)

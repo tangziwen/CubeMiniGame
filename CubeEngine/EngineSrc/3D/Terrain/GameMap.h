@@ -4,6 +4,7 @@
 #define LOD_SHIFT 4
 
 #include <array>
+#include <filesystem>
 #include <string>
 #include <vector>
 #include "GameMapConfig.h"
@@ -95,8 +96,8 @@ public:
 	vec2 getCenterOfMap();
 	void saveTerrain(std::string filePath);
 	void loadTerrain(std::string filePath);
-	bool serializeTerrainSnapshot(std::string manifestPath, std::string pageDataPath);
-	bool unserializeTerrainSnapshot(std::string manifestPath, std::string pageDataPath);
+	bool serializeTerrainSnapshot(const std::filesystem::path& manifestPath, const std::filesystem::path& pageDataPath);
+	bool unserializeTerrainSnapshot(const std::filesystem::path& manifestPath, const std::filesystem::path& pageDataPath);
 	vec3 getMapOffset() const;
 	int proceduralSeed() const;
 	bool isVoxelInDomain(int x, int y, int z) const;

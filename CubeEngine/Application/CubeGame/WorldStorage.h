@@ -4,6 +4,8 @@
 #include "rapidjson/document.h"
 #include <array>
 #include <filesystem>
+#include <functional>
+#include <string>
 
 namespace tzw
 {
@@ -31,9 +33,18 @@ class CameraBookmarks
     unsigned m_revision = 0;
 };
 
-// A complete slot has metadata. The other slot may contain an interrupted write.
 namespace WorldStorage
 {
+struct Snapshot
+{
+    rapidjson::Document meta, player, objects, rail;
+    bool unserialize(const std::filesystem::path& folder, const std::string& name);
+};
+
+bool validIslands(const rapidjson::Value& islands);
+bool unserializeObject(const std::filesystem::path& path, rapidjson::Document& doc);
+bool serializeManual(const std::filesystem::path& playerData, const std::string& name,
+                     const std::function<bool(const std::filesystem::path&)>& write);
 bool validName(const std::string& name);
 bool canCreate(const std::filesystem::path& playerData, const std::string& name);
 std::filesystem::path latest(const std::filesystem::path& folder);

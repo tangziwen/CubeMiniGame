@@ -13,7 +13,7 @@ class OptionPanel
 
   private:
     SDFGIVolumeSettings m_volume;
-    int m_resolution = -1, m_language = 0;
+    int m_resolution = -1;
     WindowMode m_mode = WindowMode::Windowed;
 };
 }

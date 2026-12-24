@@ -172,7 +172,12 @@ CubeEngine.pro.user
 # Project-specific directories
 .kilo/
 /SavedData/
+/Logs/
+/LocalExports/
 /log.txt
+/vulkanLog.txt
+/imgui.ini
+/Translation_*.json
 /Data/PlayerData/
 
 # Keep resource definitions and tools in Git. Art lives in ../CubeMiniGameAssets.

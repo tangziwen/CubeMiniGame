@@ -35,7 +35,7 @@ bool readConfig(const std::filesystem::path& filePath, rapidjson::Document& doc)
         tlogError("Expected Engine = CubeEngine in %s", filePath.u8string().c_str());
         return false;
     }
-    for (const char* name : {"Window", "Rendering", "Asset", "Debug", "Localization"})
+    for (const char* name : {"Window", "Rendering", "Asset", "Debug"})
     {
         if (!doc.HasMember(name) || !doc[name].IsObject())
         {
@@ -207,10 +207,6 @@ bool EngineConfig::unserialize(const std::filesystem::path& rootDir)
     config.m_isGraphicsDebugCheck = readBool(doc["Debug"], "IsGraphicsDebugCheck", false);
     config.m_shaderDebug.enabled = readBool(doc["Debug"], "ShaderDebugInfo", false);
     config.m_shaderDebug.disableOptimization = readBool(doc["Debug"], "DisableShaderOptimization", false);
-    const rapidjson::Value& localization = doc["Localization"];
-    if (localization.HasMember("Language") && localization["Language"].IsString() &&
-        localization["Language"].GetStringLength() > 0)
-        config.m_language = localization["Language"].GetString();
 
     *this = config;
     return true;
@@ -239,7 +235,6 @@ bool EngineConfig::serializeOptions(const std::filesystem::path& rootDir) const
     getOption(doc, "Rendering", "GIMethod").SetString(
         m_renderSettings.giMethod() == GIMethod::SDFGI ? "SDFGI" : "SSGI", doc.GetAllocator());
     writeSDFGI(doc, m_renderSettings.sdfgi());
-    getOption(doc, "Localization", "Language").SetString(m_language, doc.GetAllocator());
 
     rapidjson::StringBuffer buffer;
     rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);

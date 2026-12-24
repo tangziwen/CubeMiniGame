@@ -1,6 +1,5 @@
 #include "OptionPanel.h"
 #include "GameUISystem.h"
-#include "Base/TranslationMgr.h"
 #include "Rendering/GraphicsRenderer.h"
 #include <algorithm>
 #include <cstdio>
@@ -10,7 +9,6 @@ namespace tzw
 namespace
 {
 const vec2 Sizes[] = {{640, 480}, {800, 600}, {1024, 768}, {1360, 768}, {1280, 1024}, {1600, 900}, {1920, 1080}};
-const char* Languages[] = {"Chinese", "English", "Chinese_Traditional"};
 std::string resolution(vec2 size)
 {
     return std::to_string(int(size.x)) + " × " + std::to_string(int(size.y));
@@ -26,9 +24,6 @@ void OptionPanel::open()
     for (int i = 0; i < std::size(Sizes); ++i)
         if (Sizes[i].x == size.x && Sizes[i].y == size.y)
             m_resolution = i;
-    for (int i = 0; i < std::size(Languages); ++i)
-        if (Languages[i] == TranslationMgr::shared()->getCurrLanguage())
-            m_language = i;
 }
 void OptionPanel::fields(GUIWindow& f)
 {
@@ -51,10 +46,6 @@ void OptionPanel::fields(GUIWindow& f)
     }
     else
         f.addNote(u8"使用桌面分辨率");
-    std::vector<GUIChoice> languages;
-    for (int i = 0; i < std::size(Languages); ++i)
-        languages.push_back({Languages[i], Languages[i], [this, i] { m_language = i; }});
-    f.addDropDown("language", u8"语言", std::move(languages), Languages[m_language]);
     auto& settings = GraphicsRenderer::shared()->renderSettings();
     auto toggle = [&](const char* id, bool current, auto setter)
     {
@@ -107,7 +98,6 @@ void OptionPanel::fields(GUIWindow& f)
                     auto size = m_resolution < 0 ? current : Sizes[m_resolution];
                     if (size.x != current.x || size.y != current.y || m_mode != engine->windowMode())
                         engine->changeScreenSetting(int(size.x), int(size.y), m_mode);
-                    TranslationMgr::shared()->load(Languages[m_language]);
                     GraphicsRenderer::shared()->renderSettings().sdfgi().volume = m_volume;
                     engine->saveConfig();
                     GameUISystem::shared()->setWindowShow(WindowType::OPTION_MENU, false);

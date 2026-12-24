@@ -8,7 +8,6 @@
 #include "2D/imgui.h"
 #include "2D/imgui_internal.h"
 #include "2D/imnodes.h"
-#include "Base/TranslationMgr.h"
 #include "2D/IMGUISystem.h"
 
 // #define BIND_BEGIN_CLASS_PY(className) pybind11::class_<className>(m, #className)
@@ -127,7 +126,7 @@ namespace tzw
 
 	std::string translation(std::string theString)
 	{
-		return TranslationMgr::shared()->getStr(theString);
+		return theString;
 	}
 	void tlog_py(std::string myStr)
 	{

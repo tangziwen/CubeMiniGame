@@ -38,7 +38,7 @@ struct MapFixture
     {
         GAME_MAP_WIDTH_VOXELS = GAME_MAP_HEIGHT_VOXELS = GAME_MAP_DEPTH_VOXELS = 64;
         map = GameMap::shared();
-        directory = std::filesystem::temp_directory_path() / ("CubeTerrainSeamTests-"
+        directory = std::filesystem::temp_directory_path() / std::filesystem::u8path(std::string(u8"地形-CubeTerrainSeamTests-")
             + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directory(directory);
     }
@@ -91,16 +91,16 @@ struct MapFixture
         writeUint(count * 4);
         pages.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
         pages.close();
-        expect(map->unserializeTerrainSnapshot((directory / "terrain.json").string(),
-            (directory / "pages.bin").string()), "Load synthetic terrain snapshot");
+        expect(map->unserializeTerrainSnapshot(directory / "terrain.json",
+            directory / "pages.bin"), "Load synthetic terrain snapshot");
     }
 };
 
 void testTerrainTypes(MapFixture& fixture)
 {
     GameMap* map = fixture.map;
-    const std::string manifest = (fixture.directory / "terrain.json").string();
-    const std::string pages = (fixture.directory / "pages.bin").string();
+    const std::filesystem::path manifest = fixture.directory / "terrain.json";
+    const std::filesystem::path pages = fixture.directory / "pages.bin";
     // Start without any edited pages so every column must come from the selected generator.
     std::ofstream(manifest) << R"({"Version":2,"WidthVoxels":64,"HeightVoxels":64,"DepthVoxels":64,
         "BlockSize":1,"PageSize":64,"PageCount":0,"PageOrder":"LinearPageIdAscending",
@@ -197,8 +197,8 @@ void testSurfaceBrushes(MapFixture& fixture)
     brush.targetHeight = offset.y + 18.25f;
     edits.applySurfaceBrush(brush);
     expect(std::abs(height(32) - 18.25f) < 0.02f, "Cut back down to the locked plane");
-    const auto manifest = (fixture.directory / "terrain.json").string();
-    const auto pages = (fixture.directory / "pages.bin").string();
+    const auto manifest = fixture.directory / "terrain.json";
+    const auto pages = fixture.directory / "pages.bin";
     expect(map->serializeTerrainSnapshot(manifest, pages), "Save the reshaped and painted terrain");
     expect(map->unserializeTerrainSnapshot(manifest, pages), "Reload the new terrain format");
     edits.deformSphere(offset + vec3(32, 18, 32), 1.5f, 0.1f);

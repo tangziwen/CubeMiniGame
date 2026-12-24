@@ -759,7 +759,7 @@ void GameMap::loadTerrain(std::string filePath)
 	tlog("loadCount %ld", loadCount);
 }
 
-bool GameMap::serializeTerrainSnapshot(std::string manifestPath, std::string pageDataPath)
+bool GameMap::serializeTerrainSnapshot(const std::filesystem::path& manifestPath, const std::filesystem::path& pageDataPath)
 {
 	if (!m_totalBuffer)
 	{
@@ -782,7 +782,7 @@ bool GameMap::serializeTerrainSnapshot(std::string manifestPath, std::string pag
 	doc.SetObject();
 	auto& allocator = doc.GetAllocator();
 	doc.AddMember("Version", static_cast<int>(TerrainSnapshotVersion), allocator);
-	doc.AddMember("PageDataFile", rapidjson::Value(pageDataPath.c_str(), allocator), allocator);
+	doc.AddMember("PageDataFile", rapidjson::Value(pageDataPath.filename().u8string().c_str(), allocator), allocator);
 	doc.AddMember("WidthVoxels", m_widthVoxels, allocator);
 	doc.AddMember("DepthVoxels", m_depthVoxels, allocator);
 	doc.AddMember("HeightVoxels", m_heightVoxels, allocator);
@@ -796,10 +796,11 @@ bool GameMap::serializeTerrainSnapshot(std::string manifestPath, std::string pag
 	doc.AddMember("PageOrder", rapidjson::Value("LinearPageIdAscending", allocator), allocator);
 	doc.AddMember("PageCount", editedPageCount, allocator);
 
-	FILE* pageFile = fopen(pageDataPath.c_str(), "wb");
+	FILE* pageFile = nullptr;
+	_wfopen_s(&pageFile, pageDataPath.c_str(), L"wb");
 	if (!pageFile)
 	{
-		tlog("[error] can not write terrain page data %s", pageDataPath.c_str());
+		tlog("[error] can not write terrain page data %s", pageDataPath.u8string().c_str());
 		return false;
 	}
 
@@ -865,14 +866,15 @@ bool GameMap::serializeTerrainSnapshot(std::string manifestPath, std::string pag
 	ok = fclose(pageFile) == 0 && ok;
 	if (!ok)
 	{
-		tlog("[error] failed to write terrain page data %s", pageDataPath.c_str());
+		tlog("[error] failed to write terrain page data %s", pageDataPath.u8string().c_str());
 		return false;
 	}
 
-	FILE* manifestFile = fopen(manifestPath.c_str(), "wb");
+	FILE* manifestFile = nullptr;
+	_wfopen_s(&manifestFile, manifestPath.c_str(), L"wb");
 	if (!manifestFile)
 	{
-		tlog("[error] can not write terrain manifest %s", manifestPath.c_str());
+		tlog("[error] can not write terrain manifest %s", manifestPath.u8string().c_str());
 		return false;
 	}
 	char manifestBuffer[65536];
@@ -883,9 +885,10 @@ bool GameMap::serializeTerrainSnapshot(std::string manifestPath, std::string pag
 	return fclose(manifestFile) == 0 && written;
 }
 
-bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string pageDataPath)
+bool GameMap::unserializeTerrainSnapshot(const std::filesystem::path& manifestPath, const std::filesystem::path& pageDataPath)
 {
-	FILE* manifestFile = fopen(manifestPath.c_str(), "rb");
+	FILE* manifestFile = nullptr;
+	_wfopen_s(&manifestFile, manifestPath.c_str(), L"rb");
 	if (!manifestFile)
 	{
 		return false;
@@ -897,7 +900,7 @@ bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string p
 	fclose(manifestFile);
 	if (doc.HasParseError() || !doc.IsObject())
 	{
-		tlog("[error] terrain manifest parse failed %s", manifestPath.c_str());
+		tlog("[error] terrain manifest parse failed %s", manifestPath.u8string().c_str());
 		return false;
 	}
 
@@ -911,7 +914,7 @@ bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string p
 	if (!readRequiredIntField(doc, "Version", manifestVersion)
 		|| manifestVersion != static_cast<int>(TerrainSnapshotVersion))
 	{
-		tlog("[error] unsupported terrain snapshot version %s", manifestPath.c_str());
+		tlog("[error] unsupported terrain snapshot version %s", manifestPath.u8string().c_str());
 		return false;
 	}
 	if (!readRequiredIntField(doc, "WidthVoxels", manifestWidth)
@@ -921,13 +924,13 @@ bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string p
 		|| !readRequiredIntField(doc, "PageSize", manifestPageSize)
 		|| !readRequiredUintField(doc, "PageCount", manifestPageCount))
 	{
-		tlog("[error] terrain manifest missing required fields %s", manifestPath.c_str());
+		tlog("[error] terrain manifest missing required fields %s", manifestPath.u8string().c_str());
 		return false;
 	}
 	if (!doc.HasMember("PageOrder") || !doc["PageOrder"].IsString()
 		|| std::strcmp(doc["PageOrder"].GetString(), "LinearPageIdAscending") != 0)
 	{
-		tlog("[error] terrain manifest page order mismatch %s", manifestPath.c_str());
+		tlog("[error] terrain manifest page order mismatch %s", manifestPath.u8string().c_str());
 		return false;
 	}
 	if (manifestWidth != m_widthVoxels
@@ -935,12 +938,12 @@ bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string p
 		|| manifestHeight != m_heightVoxels
 		|| manifestPageSize != static_cast<int>(TerrainSnapshotPageSize))
 	{
-		tlog("[error] terrain snapshot dimensions mismatch %s", manifestPath.c_str());
+		tlog("[error] terrain snapshot dimensions mismatch %s", manifestPath.u8string().c_str());
 		return false;
 	}
 	if (std::fabs(manifestBlockSize - m_blockSize) > 0.0001f)
 	{
-		tlog("[error] terrain snapshot block size mismatch %s", manifestPath.c_str());
+		tlog("[error] terrain snapshot block size mismatch %s", manifestPath.u8string().c_str());
 		return false;
 	}
 
@@ -981,7 +984,8 @@ bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string p
 		applyProceduralSeed();
 	}
 
-	FILE* pageFile = fopen(pageDataPath.c_str(), "rb");
+	FILE* pageFile = nullptr;
+	_wfopen_s(&pageFile, pageDataPath.c_str(), L"rb");
 	if (!pageFile)
 	{
 		if (manifestPageCount != 0)
@@ -1011,7 +1015,7 @@ bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string p
 	if (!ok)
 	{
 		fclose(pageFile);
-		tlog("[error] terrain page data header mismatch %s", pageDataPath.c_str());
+		tlog("[error] terrain page data header mismatch %s", pageDataPath.u8string().c_str());
 		return false;
 	}
 
@@ -1091,7 +1095,7 @@ bool GameMap::unserializeTerrainSnapshot(std::string manifestPath, std::string p
 	fclose(pageFile);
 	if (!ok)
 	{
-		tlog("[error] terrain page data read failed %s", pageDataPath.c_str());
+		tlog("[error] terrain page data read failed %s", pageDataPath.u8string().c_str());
 	}
 	return ok;
 }

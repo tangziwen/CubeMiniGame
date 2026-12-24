@@ -17,7 +17,7 @@ def read_config(config):
     settings = json.loads(config.read_text(encoding="utf-8-sig"))
     if not isinstance(settings, dict) or settings.get("Engine") != "CubeEngine":
         raise ValueError(f"Expected Engine = CubeEngine in {config}")
-    for group in ("Window", "Rendering", "Asset", "Debug", "Localization"):
+    for group in ("Window", "Rendering", "Asset", "Debug"):
         if not isinstance(settings.get(group), dict):
             raise ValueError(f"Invalid {group} in {config}")
     return settings
@@ -51,7 +51,7 @@ def asset_files(config, settings=None):
 
         for folder, directories, names in os.walk(root, onerror=raise_walk_error):
             if Path(folder) == root:
-                directories[:] = [d for d in directories if d not in {"Shaders", "VulkanShaders"}]
+                directories[:] = [d for d in directories if d not in {"Shaders", "VulkanShaders", "Translation"}]
             directories[:] = [d for d in directories if d not in {"ArtDev", "__pycache__"} and not d.startswith(".")]
             for name in names:
                 source = Path(folder) / name

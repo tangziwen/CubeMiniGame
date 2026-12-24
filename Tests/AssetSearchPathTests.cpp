@@ -1,6 +1,8 @@
 #include "Engine/Engine.h"
+#include "Base/TranslationMgr.h"
 #include "Engine/EngineConfig.h"
 #include "Utility/file/Tfile.h"
+#include "Utility/log/Log.h"
 #include "zip/zip.h"
 #include <chrono>
 #include <cstring>
@@ -40,13 +42,11 @@ bool checkConfig()
 {
     Tfile* files = Tfile::shared();
     const fs::path root = fs::current_path();
-    fs::create_directories("local/Translation");
-    fs::create_directory("local/Texture");
+    fs::create_directories("local/Texture");
     std::ofstream("local/Texture/loose.dds") << "loose";
     fs::create_directories(L"外部 assets/Texture");
     std::ofstream("root.txt") << "root";
     std::ofstream("local/EngineConfig.json") << "wrong config";
-    std::ofstream("local/Translation/English.json") << R"({"stringList":[]})";
     std::ofstream("local/shared.txt") << "local";
     std::ofstream("local/empty-local.txt") << "";
     std::ofstream("local/empty-packed.txt") << "local";
@@ -106,12 +106,21 @@ bool checkConfig()
         icon.mangledForDDS || icon.getString() != "first")
         return false;
 
+    if (TR(u8"创建世界") != u8"创建世界" || std::strcmp(TRC("Menu"), "Menu") != 0)
+        return false;
+    for (const char* name : {"log.txt", "vulkanLog.txt"})
+    {
+        std::FILE* file = openLogFile(name);
+        if (!file || std::fclose(file) != 0 || !fs::is_regular_file(root / "Logs" / name) ||
+            fs::exists(root / name) || fs::exists(name))
+            return false;
+    }
     engine->saveConfig();
     if (fs::current_path() != root / "local" || std::ifstream("EngineConfig.json").peek() != 'w')
         return false;
     fs::current_path(root);
     EngineConfig saved;
-    if (!saved.unserialize(root) || saved.m_language != "English" || !saved.m_isGraphicsDebugCheck ||
+    if (!saved.unserialize(root) || !saved.m_isGraphicsDebugCheck ||
         !saved.m_shaderDebug.enabled || !saved.m_shaderDebug.disableOptimization ||
         !saved.m_renderSettings.sdfgiEnabled() || saved.m_renderSettings.ssgiEnabled() ||
         saved.m_renderSettings.renderThreadEnabled() || saved.m_renderSettings.occlusionCullingEnabled() ||
@@ -128,7 +137,8 @@ bool checkConfig()
     file.close();
     rapidjson::Document doc;
     doc.Parse(text.c_str());
-    if (doc.HasParseError() || !doc.HasMember("Future") || doc["Future"]["Keep"].GetInt() != 42 ||
+    if (doc.HasParseError() || !doc.HasMember("Localization") || doc["Localization"]["Language"] != "English" ||
+        !doc.HasMember("Future") || doc["Future"]["Keep"].GetInt() != 42 ||
         !doc["Rendering"]["SkyEnable"].GetBool() || doc["Rendering"]["GIMethod"] != "SDFGI" ||
         !doc["Rendering"]["GIEnable"].GetBool())
         return false;
@@ -155,7 +165,7 @@ bool checkConfig()
         return false;
 
     std::ofstream("EngineConfig.json") << R"({
-        "Engine":"CubeEngine","Window":{},"Rendering":{},"Debug":{},"Localization":{"Language":"English"},
+        "Engine":"CubeEngine","Window":{},"Rendering":{},"Debug":{},
         "Asset":{"SearchPaths":[
             {"Path":"missing.pkg","Type":"package"},
             {"Path":"a.pkg","Type":"package"},

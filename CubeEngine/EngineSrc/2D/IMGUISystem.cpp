@@ -13,6 +13,7 @@
 #include "ScriptPy/ScriptPyMgr.h"
 #include "BackEnd/RenderBackEnd.h"
 #include "Utility/file/Tfile.h"
+#include "Utility/log/Log.h"
 
 namespace tzw
 {
@@ -367,8 +368,13 @@ namespace tzw
 		ImGui::CreateContext();
 		imnodes::Initialize();
 		ImGuiIO& io = ImGui::GetIO();
-		static const std::string iniPath = (Engine::shared()->getRootDir() / "imgui.ini").u8string();
-		io.IniFilename = iniPath.c_str();
+		const std::filesystem::path ini = Engine::shared()->getSavedDataDir() / "Config/imgui.ini";
+		std::error_code error;
+		std::filesystem::create_directories(ini.parent_path(), error);
+		if (error)
+			tlogError("Cannot initialize %s: %s", ini.u8string().c_str(), error.message().c_str());
+		static const std::string iniPath = ini.u8string();
+		io.IniFilename = error ? nullptr : iniPath.c_str();
 		io.KeyMap[ImGuiKey_Tab] = TZW_KEY_TAB;                     // Keyboard mapping. ImGui will use those indices to peek into the io.KeyDown[] array.
 		io.KeyMap[ImGuiKey_LeftArrow] = TZW_KEY_LEFT;
 		io.KeyMap[ImGuiKey_RightArrow] = TZW_KEY_RIGHT;

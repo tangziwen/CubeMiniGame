@@ -1,6 +1,5 @@
 #include "Engine.h"
 #include "EngineConfig.h"
-#include "Base/TranslationMgr.h"
 #include "../Scene/SceneMgr.h"
 #include "../Texture/TextureMgr.h"
 #include "../Game/ConsolePanel.h"
@@ -186,10 +185,6 @@ bool Engine::loadConfig(const std::filesystem::path& rootDir)
     VKRenderBackEnd::shared()->setIsEnableValidation(config.m_isGraphicsDebugCheck);
     VKRenderBackEnd::shared()->setShaderDebugOptions(config.m_shaderDebug);
 
-    if (files->isExist("Translation/" + config.m_language + ".json"))
-        TranslationMgr::shared()->load(config.m_language);
-    else
-        tlogError("Cannot find Translation/%s.json for Localization.Language", config.m_language.c_str());
     return true;
 }
 
@@ -203,7 +198,6 @@ void Engine::saveConfig()
     config.m_height = int(m_configuredSize.y);
     config.m_windowMode = m_windowMode;
     config.m_renderSettings = GraphicsRenderer::shared()->renderSettings();
-    config.m_language = TranslationMgr::shared()->getCurrLanguage();
     config.serializeOptions(m_rootDir);
 }
 

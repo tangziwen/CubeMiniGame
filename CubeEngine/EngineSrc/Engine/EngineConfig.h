@@ -34,6 +34,5 @@ struct EngineConfig
     std::vector<AssetSearchPath> m_searchPaths;
     bool m_isGraphicsDebugCheck = false;
     ShaderDebugOptions m_shaderDebug;
-    std::string m_language = "Chinese";
 };
 }

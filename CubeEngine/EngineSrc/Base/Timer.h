@@ -1,5 +1,6 @@
 #pragma once
 #include "Engine/EngineDef.h"
+#include "TranslationMgr.h"
 #include <map>
 #include <functional>
 
@@ -17,5 +18,3 @@ namespace tzw {
 		int m_frame;
 	};
 } // namespace tzw
-#define TR(theString) TranslationMgr::shared()->getStr(theString)
-#define TRC(theString) TR(theString).c_str()

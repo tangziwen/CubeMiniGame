@@ -149,7 +149,6 @@ set(ENGINE_SOURCES
     Base/TAssert.cpp
     Base/Timer.cpp
     Base/TimerMgr.cpp
-    Base/TranslationMgr.cpp
     Base/uuid4.cpp
     Collision/ColliderEllipsoid.cpp
     Collision/CollisionUtility.cpp

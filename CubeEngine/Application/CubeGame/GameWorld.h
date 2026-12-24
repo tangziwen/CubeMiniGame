@@ -30,8 +30,8 @@ struct WorldInfo
 	char m_gameName[64] = "World";
 	int m_terrainProceduralType = 1;
 	int m_proceduralSeed = 1337;
-	bool save(std::string filepath);
-	void load(std::string filepath);
+	bool save(const std::filesystem::path& filepath);
+	void load(const rapidjson::Value& doc);
 };
 
 class GameWorld : public EventListener
@@ -39,14 +39,13 @@ class GameWorld : public EventListener
 public:
     static GameWorld * shared();
     void createWorld(Scene* scene, int widthVoxels, int depthVoxels, int heightVoxels, float ratio);
-	void createWorldFromFile(Scene* scene, int widthVoxels, int depthVoxels, int heightVoxels, float ratio, std::string filePath);
     vec3 worldToGrid(vec3 world);
     vec3 gridToChunk(vec3 grid);
     CubePlayer *getPlayer() const;
     void setPlayer(CubePlayer *player);
 	void onFrameUpdate(float delta) override;
     void startGame(WorldInfo worldInfo);
-	void loadGame(std::string worldName, bool automatic = false);
+	void loadGame(const std::string& name, const std::filesystem::path& path);
 	bool saveGame();
 	bool onKeyPress(int keyCode) override;
 	bool onKeyRelease(int keyCode) override;
@@ -71,14 +70,13 @@ private:
 	bool saveSnapshot(const std::filesystem::path& worldLocation);
 	void autosave();
 	std::string snapshotKey();
-	std::filesystem::path m_loadLocation;
 	std::string m_savedKey;
 	float m_saveElapsed = 0;
 	bool m_loadFailed = false;
 	CameraBookmarks m_bookmarks;
 	std::unique_ptr<LayoutWater> m_water;
-	void loadPlayerInfo();
-	std::filesystem::path getWorldLocation();
+	bool createWorldFromFile(const std::filesystem::path& path, WorldStorage::Snapshot& snapshot);
+	void loadPlayerInfo(rapidjson::Document& doc);
     Node * m_mainRoot;
     int m_currentState;
     int m_width, m_depth, m_height;

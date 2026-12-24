@@ -574,6 +574,63 @@ void testRailLabelLayout()
             "unreachable rail control kept a hit target");
 }
 
+void testManualSaves()
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / ("CubeManual-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const std::string name = u8"山谷小站";
+    const fs::path active = dir / "Save" / fs::u8path(name);
+    const fs::path backup = dir / "Backup" / fs::u8path(name);
+    int seed = 1;
+    auto write = [&](const fs::path& path)
+    {
+        std::ofstream(path / "player.json") << R"({"PlayerPos":[0,1,2],"PlayerRot":[0,0,0,1]})";
+        std::ofstream(path / "StaticObj.json") << R"({"Scenery":[],"Water":[],"Vegetation":{}})";
+        std::ofstream(path / "Rail.json") << "{}";
+        std::ofstream(path / "Terrain.json") << "{}";
+        std::ofstream(path / "TerrainPages.bin") << "pages";
+        std::ofstream(path / "meta.json") << R"({"GameMode":1,"TerrainProceduralType":0,"WorldName":")"
+                                           << name << R"(","ProceduralSeed":)" << seed << "}";
+        return true;
+    };
+    WorldStorage::Snapshot snapshot;
+    auto hasSeed = [&](const fs::path& path, int expected)
+    {
+        return snapshot.unserialize(path, name) && snapshot.meta["ProceduralSeed"].GetInt() == expected;
+    };
+    require(!WorldStorage::serializeManual(dir, "../invalid", write), "unsafe world path accepted");
+    require(WorldStorage::serializeManual(dir, name, write) && hasSeed(active, 1) && !fs::exists(backup),
+            "initial manual save failed");
+    seed = 2;
+    require(WorldStorage::serializeManual(dir, name, write) && hasSeed(active, 2) && hasSeed(backup, 1),
+            "manual save did not keep the previous world");
+    for (bool finished : {false, true})
+    {
+        require(!WorldStorage::serializeManual(dir, name, [finished](const fs::path& path)
+        {
+            std::ofstream(path / "player.json") << "{";
+            if (finished)
+                std::ofstream(path / "meta.json") << "{}";
+            return finished;
+        }), "incomplete manual save accepted");
+        require(hasSeed(active, 2) && hasSeed(backup, 1), "failed write replaced a valid world");
+    }
+    seed = 3;
+    require(WorldStorage::serializeManual(dir, name, write) && hasSeed(active, 3) && hasSeed(backup, 2),
+            "manual backup did not rotate");
+    require(!snapshot.unserialize(active, "Other"), "metadata could redirect saves into a different world");
+    std::ofstream(active / "player.json") << R"({"PlayerPos":[0],"PlayerRot":false})";
+    require(!snapshot.unserialize(active, name), "bad camera data accepted");
+    std::ofstream(active / "player.json") << "{";
+    require(!snapshot.unserialize(active, name) && hasSeed(backup, 2), "invalid JSON prevented recovery");
+    fs::remove(active / "meta.json");
+    require(!snapshot.unserialize(active, name), "missing metadata accepted");
+    fs::remove_all(active);
+    require(!WorldStorage::canCreate(dir, name) && hasSeed(backup, 2), "backup-only world could be overwritten");
+    fs::remove_all(dir);
+}
+
 void testAutoSlots()
 {
     namespace fs = std::filesystem;
@@ -582,7 +639,7 @@ void testAutoSlots()
     require(!WorldStorage::validName("..") && !WorldStorage::validName("a/b") && WorldStorage::validName(u8"小镇"),
             "invalid autosave path handling");
     require(WorldStorage::canCreate(dir, "World"), "fresh world rejected");
-    for (const char* folder : {"Save", "AutoSave"})
+    for (const char* folder : {"Save", "AutoSave", "Backup"})
     {
         fs::create_directories(dir / folder / "World");
         require(!WorldStorage::canCreate(dir, "World") && WorldStorage::canCreate(dir, "World2"),
@@ -1303,7 +1360,9 @@ void testAvatarVisit()
     std::ofstream(file) << R"({"Version":2,"WidthVoxels":)" << map.widthVoxels()
         << R"(,"HeightVoxels":)" << map.heightVoxels() << R"(,"DepthVoxels":)" << map.depthVoxels()
         << R"(,"BlockSize":1,"PageSize":64,"PageCount":0,"PageOrder":"LinearPageIdAscending"})";
-    const bool loaded = map.unserializeTerrainSnapshot(file.string(), file.string() + ".bin");
+    std::filesystem::path pages = file;
+    pages += ".bin";
+    const bool loaded = map.unserializeTerrainSnapshot(file, pages);
     std::filesystem::remove(file);
     require(loaded, "avatar terrain fixture failed");
     for (int x = 30; x <= 36; ++x)
@@ -1420,6 +1479,7 @@ int main()
     {
         testBuilderFeedback();
         testRailLabelLayout();
+        testManualSaves();
         testAutoSlots();
         testScenery();
         testSceneryUnload();

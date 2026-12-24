@@ -1,5 +1,7 @@
 #include "BuildingSystem.h"
 #include "Engine/Engine.h"
+#include "2D/NotificationSystem.h"
+#include "WorldStorage.h"
 #include "Base/Camera.h"
 #include "Scene/Scene.h"
 #include "3D/Primitive/CubePrimitive.h"
@@ -853,18 +855,19 @@ namespace tzw
 	void
 	BuildingSystem::loadVehicle(std::string filePath)
 	{
-		Vehicle * vehicle = new Vehicle();
 		rapidjson::Document doc;
-		auto data = Tfile::shared()->getData(filePath, true);
-		doc.Parse<rapidjson::kParseDefaultFlags>(data.getString().c_str());
-		if (doc.HasParseError())
+		if (!WorldStorage::unserializeObject(std::filesystem::u8path(filePath), doc) ||
+			!doc.HasMember("IslandGroup") || !doc["IslandGroup"].IsString() ||
+			!doc.HasMember("islandList") || !WorldStorage::validIslands(doc["islandList"]) || doc["islandList"].Empty() ||
+			!doc.HasMember("constraintList") || !doc["constraintList"].IsArray() ||
+			!doc.HasMember("NodeGraph") || !doc["NodeGraph"].IsObject() ||
+			!doc["NodeGraph"].HasMember("NodeList") || !doc["NodeGraph"]["NodeList"].IsArray() ||
+			!doc["NodeGraph"].HasMember("NodeLinkList") || !doc["NodeGraph"]["NodeLinkList"].IsArray())
 		{
-			tlog("[error] get json data err! %s %d offset %d",
-				filePath.c_str(),
-				doc.GetParseError(),
-				doc.GetErrorOffset());
-			exit(1);
+			NotificationSystem::shared()->push(u8"载具存档不完整或已损坏", NotificationLevel::Error);
+			return;
 		}
+		Vehicle* vehicle = new Vehicle();
 		removeLiftConnected();
 		std::vector<Island * > tmp_islandList;
 		vehicle->setIslandGroup(doc["IslandGroup"].GetString());

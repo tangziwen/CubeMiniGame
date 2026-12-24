@@ -1,5 +1,5 @@
 ![](logo.png)
-![](screen.png)
+![](Doc/Images/screen.png)
 ===================
 ### What's This?
 
@@ -97,12 +97,15 @@ To check the default external models, run
 The client stores player data in `SavedData/` beside `EngineConfig.json`.
 Manual saves live in `Save/<world>/`, automatic snapshots in
 `AutoSave/<world>/`, and saved vehicles in `Vehicles/`. The builder grouping
-preference is stored in `BuilderGrouping.txt`. Git ignores `SavedData/` and
-the root `log.txt`.
+preference and ImGui layout live in `SavedData/Config/`. Runtime logs go to
+`Logs/`. Git ignores both `SavedData/` and `Logs/`.
 
-On startup the client moves the old `Data/PlayerData/` directory to
-`SavedData/` if the new directory does not exist. If both directories exist,
-the client uses `SavedData/` and leaves the old files untouched.
+Window and graphics settings are saved to the active `EngineConfig.json`.
+The shipped client uses its own copy in `Shipping/`. The translation macros
+return the original text. The client skips dictionary loading and export.
+
+Manual saves are written to `SavedData/Pending/` before replacing the active
+world. The previous copy is kept in `SavedData/Backup/<world>/`.
 
 ### Shipping a Windows build
 

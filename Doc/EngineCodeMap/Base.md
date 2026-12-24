@@ -11,5 +11,5 @@ Core object model and low-level runtime services used by most engine modules.
 - `Singleton<T>`: lazy singleton helper used by many systems.
 - `Timer` / `TimerMgr`: timer objects pumped from `Engine::update()`.
 - `GUIDMgr` / `GuidObj`: string GUID registry for object lookup.
-- `TranslationMgr`: language table accessor behind `TR(...)`.
+- `TranslationMgr.h` keeps `TR(...)` and `TRC(...)` as source-text macros. There is no runtime dictionary or export.
 - `BlackBoard`: simple shared key/value state store.

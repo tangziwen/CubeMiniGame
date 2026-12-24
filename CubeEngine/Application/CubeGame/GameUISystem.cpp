@@ -69,16 +69,16 @@ void GameUISystem::init()
             },
             0.1f));
     };
-    m_loadWorldUI->m_onCreate = [this](std::string name, bool automatic)
+    m_loadWorldUI->m_onCreate = [this](std::string name, std::filesystem::path path)
     {
         if (LoadingUI::shared()->isVisible())
             return;
         LoadingUI::shared()->show();
         TimerMgr::shared()->addTimer(new Timer(
-            [this, name, automatic]
+            [this, name, path]
             {
                 closeAllOpenedWindow();
-                GameWorld::shared()->loadGame(name, automatic);
+                GameWorld::shared()->loadGame(name, path);
                 WorkerThreadSystem::shared()->pushMainThreadOrder(WorkerJob([] { LoadingUI::shared()->hide(); }));
             },
             0.1f));
@@ -127,12 +127,7 @@ void GameUISystem::buildEntryMenu()
     m_entry->addButton("load", TRC(u8"读取世界"), [this] { setWindowShow(WindowType::LOAD_WORLD, true); });
     m_entry->addButton("options", TRC(u8"选项"), [this] { setWindowShow(WindowType::OPTION_MENU, true); });
     m_entry->addButton("help", TRC(u8"帮助"), [this] { setWindowShow(WindowType::HELP_PAGE, true); });
-    m_entry->addButton("exit", TRC(u8"退出"),
-                       []
-                       {
-                           TranslationMgr::shared()->dump();
-                           std::exit(0);
-                       });
+    m_entry->addButton("exit", TRC(u8"退出"), [] { std::exit(0); });
 }
 
 void GameUISystem::onFrameUpdate(float delta)
@@ -236,11 +231,7 @@ void GameUISystem::windowFields(WindowType type, GUIWindow& f)
         break;
     case WindowType::CONFIRM_EXIT:
     {
-        auto quit = []
-        {
-            TranslationMgr::shared()->dump();
-            std::exit(0);
-        };
+        auto quit = [] { std::exit(0); };
         f.addNote(u8"退出前要保存当前世界吗？");
         f.addButton("saveExit", u8"保存并退出", [quit]
         {

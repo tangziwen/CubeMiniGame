@@ -107,7 +107,7 @@ bool VKRenderBackEnd::memory_type_from_properties(uint32_t typeBits, VkFlags req
     static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType, const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData, void* pUserData) {
         std::cerr << "validation layerAAAA: " << pCallbackData->pMessage << std::endl;
         if (!vulkanValidationFile)
-            _wfopen_s(&vulkanValidationFile, (Engine::shared()->getRootDir() / "vulkanLog.txt").c_str(), L"w");
+            vulkanValidationFile = openLogFile("vulkanLog.txt");
         const char * errorPattern = "Validation Error:";
         //const char * errorPattern = "Cannot call vkUpdateDescriptorSets() to perform write update";
         if (vulkanValidationFile)
